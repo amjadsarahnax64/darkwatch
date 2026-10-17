@@ -112,3 +112,9 @@ Template:
 - Real results today through 127.0.0.1:8080 (client only): tools/test_models: super-120b HTTP 200 1.0 s OK; gpt-oss-20b HTTP 200 1.4 s OK. call_llm real call: both OK (1.0 s, 1.5 s).
 - Spec reference: owner instruction 2026-10-17; 04_LLM_MODELS.md
 - Deviation from spec: yes (default chain differs from the original; owner decided)
+
+### D-016 [2026-10-17] Owner answers after phase 4 and defaults applied
+- D-011 APPROVED by the owner, option 1 (spec rules + 5-of-last-10 window for 403/429, extra block pages incl. Cloudflare "Just a moment", "Too many requests", plain image CAPTCHA; ban/challenge text only in title/h1/h2/short pages). P3.M2 confirmed by the owner: phase 3 is done. The phase-3-done tag exists (re-created at 8b6ec60's successor commit earlier); the owner decides whether to delete and re-create it.
+- model_health thresholds (D-013): reversible, so the recommended option is applied by default: keep the proposed values (404: 2 strikes/30 min, 402: 3/30 min, 429: 2/60 s, 5xx|timeout|connection: 3/2 min, other: 5/5 min). Change = edit POLICY in core/model_health.py.
+- L-003 (raw leak text to gpt-oss-20b): HARD TO UNDO once real text is sent, so NOT decided by me. Nothing real is sent before phase 8 (only synthetic samples so far); stays open in OPEN_QUESTIONS_LOCAL.
+- P4.M2: only the owner can confirm; still pending.

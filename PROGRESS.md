@@ -126,3 +126,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 66 passed; real: test_models super 200 1.0s OK, gpt-oss 200 1.4s OK; compare 5/5 valid JSON both; real call_llm OK both
 - Decisions: D-015
 - Next: acceptance phase 4, stop
+
+## [2026-10-17 18:57] Phase 4 -- Owner answers D-011 and P3.M2 logged; model_health thresholds accepted
+- What: Owner answers D-011 and P3.M2 logged; model_health thresholds accepted by default; L-003 kept open
+- Files: DECISIONS_LOCAL.md OPEN_QUESTIONS_LOCAL.md RESUME.md
+- Tests: no code change; pytest and acceptance re-run below
+- Decisions: D-016
+- Next: STOP for owner: P4.M2, L-003, tag decision
