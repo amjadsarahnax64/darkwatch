@@ -1,14 +1,15 @@
 # TODO -- current phase checklist (rewrite at the start of each phase; keep done items ticked)
 
-Current phase: 3
-Source of criteria: `bash ../scripts/phase_section.sh 3`
+Current phase: 4
+Source of criteria: `bash ../scripts/phase_section.sh 4`
 
-- [x] Phase 2 confirmed by owner (acceptance re-run PASS 2026-10-17)
-- [ ] core/rate_limiter.py + core/discord_notify.py (P3.2 P3.3 P3.4 P3.5 P3.10)
-- [ ] core/block_detector.py: detector + handle_block + startup guard (P3.6 P3.7 P3.8 P3.9)
-- [ ] acceptance_hooks.py phase-3 hooks (P3.1), pytest for phase 3
-- [ ] acceptance phase 3, auditor, proposer, tag
-- [ ] P3.M1 Discord reaches real channel (owner); P3.M2 owner confirms phase 3
+- [x] Phase 3 closed (acceptance PASS; owner said continue; D-011 answer pending)
+- [x] core/llm_client.py + core/model_health.py + config chain (P4.1-P4.4)
+- [x] llm_failure_probe hook, tests/test_llm.py (P4.5)
+- [x] tools/test_models.py/.sh, tools/compare_models.py
+- [ ] acceptance phase 4, auditor, proposer, tag
+- [ ] P4.M1 real call through the proxy (BLOCKED: proxy 8080 not running in this session -> owner starts it, then run tools/test_models.sh and tools/compare_models.py)
+- [ ] P4.M2 owner confirms phase 4
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
 1 Skeleton/env | 2 Database + watchlist | 3 Safety layer | 4 LLM access | 5 Site access | 6 Read-only scraping | 7 Backfill |

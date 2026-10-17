@@ -93,7 +93,27 @@ def llm_failure_probe():
     """Call the REAL LLM client with a fake transport that ALWAYS fails and a recording sleep.
     Return {"calls": [{"model": str}, ...] in order, "sleeps": [seconds, ...],
             "raised": "<exception class name or None>"}.  Expect LLMUnavailableError."""
-    raise NotImplementedError
+    import requests
+    from core import config, llm_client
+
+    class NoHealth:  # health isolated from the real data/ directory
+        def is_available(self, model): return True
+        def record_success(self, model): pass
+        def record_failure(self, model, kind="other", error=""): pass
+
+    calls, sleeps = [], []
+
+    def failing(base_url, model, messages, max_tokens, timeout):
+        calls.append({"model": model})
+        raise requests.ConnectionError("fake transport down")
+
+    raised = None
+    try:
+        llm_client.call_llm(config.llm_text_chain()[0], [{"role": "user", "content": "x"}],
+                            transport=failing, sleep=sleeps.append, health=NoHealth())
+    except Exception as exc:  # noqa: BLE001
+        raised = type(exc).__name__
+    return {"calls": calls, "sleeps": sleeps, "raised": raised}
 
 # ---------------------------------------------------------------- Phase 7
 def backfill_run(total_pages, stop_after, state_dir):

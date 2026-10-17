@@ -98,3 +98,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 52 passed
 - Decisions: D-012
 - Next: run the test alert once, report to owner
+
+## [2026-10-17 18:23] Phase 4 -- LLM client, model_health, configurable chain, model test and compariso
+- What: LLM client, model_health, configurable chain, model test and comparison tools
+- Files: core/llm_client.py core/model_health.py core/config.py acceptance_hooks.py tools/test_models.py tools/test_models.sh tools/compare_models.py tests/test_llm.py DECISIONS_LOCAL.md
+- Tests: pytest 62 passed; real proxy test: connection refused on 127.0.0.1:8080 (proxy not running), table not produced
+- Decisions: D-013
+- Next: acceptance phase 4

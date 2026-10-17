@@ -91,3 +91,9 @@ Template:
 - Why: owner instruction 2026-10-17; webhook token must not leak into logs.
 - Spec reference: 02_TARGET_SITE (message format deferred by the owner); owner instruction
 - Deviation from spec: no
+
+### D-013 [2026-10-17] Phase 4 -- owner instruction: keep the original chain, configurable; model comparison
+- Choice: owner said keep the ORIGINAL chain order of 04_LLM_MODELS.md (ultra, super-120b, lightning-30b, gpt-oss-20b), do NOT put the vl model first; chain and primary configurable: env DARKWATCH_LLM_CHAIN (comma list, first = primary), default = original chain, in core/config.py (llm_text_chain). Proxy URL from LLM_PROXY_URL (default http://127.0.0.1:8080/v1). nvidia/nemotron-3.5-super-vl-120b-a12b is only a probe/compare candidate (tools/test_models.py, tools/compare_models.py), not part of the chain. Owner's "continue with phase 4" is taken as the go-ahead for phase 4; the D-011 answer is still pending (current detector behaviour = option 1 stays).
+- Client design: call_llm(model, messages, ...) has no default model; requested model first (3 attempts, backoff 2**n + jitter), then the rest of the chain in order; model_health (table model_health in darkwatch.db, fail-open, thresholds PROPOSED per OPEN-8: 404 2/30min, 402 3/30min, 429 2/60s, 5xx|timeout|connection 3/2min, other 5/5min) skips dead models; empty/unexpected-shape replies are not charged to health; LLMUnavailableError only when the chain is exhausted.
+- Spec reference: 04_LLM_MODELS.md; owner instruction 2026-10-17
+- Deviation from spec: no
