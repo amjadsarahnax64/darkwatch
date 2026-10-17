@@ -55,3 +55,12 @@ Template:
 - Why: auditor showed INSERT OR REPLACE overwrote scraped columns without firing the delete trigger.
 - Spec reference: 03_DATABASE_SCHEMA raw_leaks; P2.5
 - Deviation from spec: no
+
+### D-008 [2026-10-17] Phase 2 -- watchlist alias qualification (owner-approved D-006 review)
+- Owner approved D-006 (incl. المطلع with المطران alias; Beit Jala government merged into Al-Hussein) and asked: (1) city-qualify generic English aliases, (2) add full-phrase Arabic aliases, review other categories for the same problem, list changes.
+- Changed (owner-requested): Baptist Hospital -> Baptist Hospital Gaza; Holy Family Hospital -> ... Bethlehem; St Joseph Hospital -> ... Jerusalem; Sheikh Zayed Hospital -> ... Ramallah. Added Arabic aliases: مجمع الشفاء الطبي (Shifa), مجمع ناصر الطبي (Nasser), المستشفى المعمداني (Al-Ahli Arab).
+- Changed (my review, same problem): Hospitals: Al-Shifa/Shifa Hospital -> ...Gaza; Nasser Hospital -> Nasser Hospital Gaza, Nasser Medical Complex -> ...Khan Yunis; Al-Razi Eye Hospital -> ...Ramallah; Al-Awda -> ...Gaza; Al-Ittihad -> ...Nablus; Princess Alia -> ...Hebron; Red Crescent Maternity -> ...Jerusalem; Al-Zaatari Maternity -> ...Hebron. Ministries: all 16 English aliases now start "Palestinian Ministry of ...". Banks: National Bank/TNB -> "National Bank Palestine" (TNB dropped); Housing Bank, Arab Bank, Cairo Amman Bank, Bank of Jordan, Jordan Ahli Bank -> "... Palestine". Universities: AAUP (collides with the US professors association) -> "Arab American University Jenin"; PPU dropped; Al-Istiqlal University -> "... Jericho". Other: PEX and PMA acronyms dropped; Ooredoo bare alias dropped; Wataniya -> "Wataniya Mobile Palestine"; Hadara -> "Hadara Palestine".
+- NOT changed, flagged for owner/phase 8: the Arabic canonical names of ministries (وزارة الصحة...), the Jordanian-bank Arabic names (البنك العربي, بنك الإسكان, بنك الأردن...), حضارة (a bare common Arabic word), جامعة الاستقلال, البنك الوطني: generic across countries. Phase 8 matching must treat them as hints unless context (.ps, +970, Palestinian city) confirms, per the brief's generic-word rule.
+- Result: 116 entries, 116 watchlist_terms rows; no entry added or removed.
+- Spec reference: owner instruction 2026-10-17; spec/project_docs/seed/watchlist_content_approved.md
+- Deviation from spec: no

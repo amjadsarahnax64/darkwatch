@@ -56,3 +56,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 2: 22 pass 0 fail; pytest 10 passed
 - Decisions: none new
 - Next: tag phase 2, stop for owner
+
+## [2026-10-17 17:49] Phase 2 -- Watchlist alias qualification and Arabic aliases (D-008)
+- What: Watchlist alias qualification and Arabic aliases (D-008)
+- Files: config/watchlist.yaml DECISIONS_LOCAL.md RESUME.md
+- Tests: seed: 116 rows == 116 yaml items; pytest 10 passed
+- Decisions: D-008
+- Next: acceptance phase 2, stop for owner

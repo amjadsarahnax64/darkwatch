@@ -6,6 +6,6 @@
 - Next exact action: STOP; wait for owner; then phase 3
 - Files in flight: none
 - Failing criteria now: none (3 MANUAL pending)
-- Known issues / blockers: owner to review D-005 (key/value checkpoints, no page column), D-006 (watchlist wording), D-007
+- Known issues / blockers: D-008 flagged generic Arabic names for phase 8 matching
 - Last acceptance run: phase 2 PASS
 - Owner confirmations so far: phase 1 confirmed
