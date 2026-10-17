@@ -144,7 +144,7 @@ def handle_block(reason, *, url="", data_dir=None, db_path=None, notify=None, pr
         except Exception as exc:  # noqa: BLE001
             printer(f"could not record alert in DB: {type(exc).__name__}")
     try:
-        notify(message)
+        notify(discord_notify.format_block_alert(reason, block_source(url)))
     except Exception as exc:  # noqa: BLE001
         printer(f"Discord alert failed: {type(exc).__name__}")
     if flag_error is not None:

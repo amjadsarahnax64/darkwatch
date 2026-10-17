@@ -91,3 +91,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 3: 25 pass 0 fail; pytest 50 passed
 - Decisions: none new
 - Next: tag phase 3, stop for owner
+
+## [2026-10-17 18:05] Phase 3 -- Discord: no URL leak, fixed alert format, send_test_alert tool
+- What: Discord: no URL leak, fixed alert format, send_test_alert tool
+- Files: core/discord_notify.py core/block_detector.py tools/send_test_alert.py tests/test_safety.py DECISIONS_LOCAL.md
+- Tests: pytest 52 passed
+- Decisions: D-012
+- Next: run the test alert once, report to owner

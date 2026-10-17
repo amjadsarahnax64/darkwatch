@@ -85,3 +85,9 @@ Template:
 - Why: audit concerns (ordinary pages halting the system; missed Cloudflare/DDoS-Guard/image captcha).
 - Spec reference: 02_TARGET_SITE_darkforums.md "Block Detection"; audit log phase 3
 - Deviation from spec: no (window rule and Cloudflare/DDoS-Guard/"too many requests" are additions; owner to confirm)
+
+### D-012 [2026-10-17] Phase 3 -- Discord alert format and no-leak rule (owner instruction for P3.M1)
+- Choice: fixed one-line format `[DarkWatch][SEVERITY] event | k=v | ... | time=YYYY-MM-DD HH:MM:SSZ` (UTC), operational alerts only, no leak content. Block alert: `[DarkWatch][CRITICAL] block detected | site=darkforums | source=mock|real | reason=<code> | time=...`. send_alert sends the text as given (no prefix). Failures log/return only the exception class name or `HTTP <code>`, never str(exc) or the URL (requests exceptions embed the full webhook URL); test added. tools/test_discord.py replaced by tools/send_test_alert.py (prints only OK/FAILED + detail, sends "DarkWatch test alert - ignore", does not touch BLOCKED.flag).
+- Why: owner instruction 2026-10-17; webhook token must not leak into logs.
+- Spec reference: 02_TARGET_SITE (message format deferred by the owner); owner instruction
+- Deviation from spec: no

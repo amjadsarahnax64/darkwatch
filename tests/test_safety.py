@@ -122,6 +122,7 @@ def test_block_effects_flag_alert_discord_banner(tmp_path, capsys):
         mon.check(obs(url="http://127.0.0.1:8765/t", html="<div class='g-recaptcha'></div>"))
     assert (tmp_path / "BLOCKED.flag").read_text().splitlines()[0] == "source=mock"
     assert len(sent) == 1 and "BLOCK DETECTED" in capsys.readouterr().out
+    assert sent[0].startswith("[DarkWatch][CRITICAL] block detected | site=darkforums | source=mock | reason=captcha_or_human_check | time=")
     row = db.connect(main_db).execute("SELECT alert_type, severity FROM alerts").fetchone()
     assert tuple(row) == ("system_block", "critical")
     with pytest.raises(bd.BlockedError):  # startup / further requests refused while the flag exists
@@ -154,7 +155,7 @@ def test_discord_uses_env_and_never_raises(monkeypatch):
     calls = []
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://hook.invalid/x")
     assert discord_notify.send_alert("hi", sender=lambda url, text: calls.append((url, text)))
-    assert calls[0][0] == "https://hook.invalid/x" and "URGENT" in calls[0][1]
+    assert calls[0] == ("https://hook.invalid/x", "hi")
     assert discord_notify.send_alert("hi", sender=lambda *_: 1 / 0) is False
 
 
@@ -165,3 +166,31 @@ def test_flag_write_failure_still_alerts(tmp_path):
     with pytest.raises(OSError):
         bd.handle_block("t", data_dir=bad, notify=sent.append, printer=lambda *_: None)
     assert sent
+
+
+def test_discord_never_leaks_webhook(monkeypatch, caplog):
+    import logging
+    import requests
+    secret_url = "https://discord.invalid/api/webhooks/123/SECRET_TOKEN"
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", secret_url)
+
+    def raising_post(url, **kw):  # like requests: the exception text contains the full URL
+        raise requests.ConnectionError(f"HTTPSConnectionPool: Max retries exceeded with url: {url}")
+
+    monkeypatch.setattr(requests, "post", raising_post)
+    with caplog.at_level(logging.DEBUG):
+        ok, detail = discord_notify.send_alert_status("x")
+    assert not ok and detail == "ConnectionError"
+    assert "SECRET_TOKEN" not in detail and "SECRET_TOKEN" not in caplog.text
+
+    class Resp:
+        status_code = 404
+    monkeypatch.setattr(requests, "post", lambda url, **kw: Resp())
+    with caplog.at_level(logging.DEBUG):
+        ok, detail = discord_notify.send_alert_status("x")
+    assert (ok, detail) == (False, "HTTP 404") and "SECRET_TOKEN" not in caplog.text
+
+
+def test_format_alert():
+    text = discord_notify.format_alert("critical", "script stopped", site="darkforums")
+    assert text.startswith("[DarkWatch][CRITICAL] script stopped | site=darkforums | time=")
