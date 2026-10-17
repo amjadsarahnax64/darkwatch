@@ -95,6 +95,9 @@ CREATE TABLE IF NOT EXISTS alerts (
   severity TEXT CHECK (severity IN ('normal','critical')),
   message TEXT, created_at DATETIME, acknowledged BOOLEAN NOT NULL DEFAULT 0
 );
+-- one Palestine alert and one deep-analysis row per leak (a later full pass UPDATES the row, never a second alert)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_one_palestine_per_leak ON alerts(leak_id) WHERE alert_type = 'palestine_leak';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_deep_one_per_leak ON palestine_deep_analysis(leak_id);
 CREATE TABLE IF NOT EXISTS watchlist_terms (
   id INTEGER PRIMARY KEY, term TEXT NOT NULL,
   term_type TEXT CHECK (term_type IN ('domain','company','city','bank','keyword','university',

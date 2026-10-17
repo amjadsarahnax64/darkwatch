@@ -322,3 +322,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: none (docs/decisions only)
 - Decisions: D-037
 - Next: read phase 10 and start
+
+## [2026-10-17 23:09] Phase 10 -- Full pass on revealed leaks and Palestine pipeline (alert + deep analy
+- What: Full pass on revealed leaks and Palestine pipeline (alert + deep analysis), israel_only reclassification
+- Files: core/leak_analyzer.py core/palestine_pipeline.py core/db.py tools/run_analysis.py tests/test_phase10.py tests/test_phase8.py DECISIONS_LOCAL.md phases/10_full_analysis_palestine/NOTES.md
+- Tests: pytest tests/test_phase10.py 15 passed; real proxy demo on invented leaks OK
+- Decisions: D-038
+- Next: full tests + acceptance phase 10

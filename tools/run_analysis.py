@@ -52,6 +52,7 @@ def main(argv=None):
     ap.add_argument("--demo-synthetic", action="store_true")
     ap.add_argument("--db")
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--full", action="store_true", help="with --demo-synthetic: also reveal two demo leaks (invented hidden part) and run the FULL pass + Palestine pipeline")
     args = ap.parse_args(argv)
     if args.demo_synthetic:
         path = Path(tempfile.mkdtemp(prefix="dw_demo_")) / "demo.db"
@@ -69,6 +70,21 @@ def main(argv=None):
     for lid, reason in result.failed:
         print(f"  failed leak {lid}: {reason}")
     report(conn, labels)
+    if args.full and args.demo_synthetic:
+        hidden = {2: "\n\n[hidden content]\nThe revealed part lists customer contacts with +970 599 111 222 and mail @tel-aviv-store-example.ps, "
+                     "so the shop also ships to Ramallah.",
+                  3: "\n\n[hidden content]\nThe revealed part is a plain list of Israeli customers, nothing else."}
+        for lid, extra in hidden.items():
+            conn.execute("UPDATE leaks SET description = description || ?, hidden_content_status = 'revealed' WHERE id = ?", (extra, lid))
+        conn.commit()
+        full = leak_analyzer.run_full(conn, watchlist.load_entries(conn))
+        print(f"full pass: analyzed={full.analyzed} failed={len(full.failed)} unavailable={len(full.unavailable)} stopped={full.stopped_reason}")
+        for lid, reason in full.failed:
+            print(f"  failed leak {lid}: {reason}")
+        print("palestine alerts:", [tuple(r) for r in conn.execute("SELECT leak_id, severity FROM alerts WHERE alert_type = 'palestine_leak'")])
+        print("deep-analysis rows:", conn.execute("SELECT COUNT(*) FROM palestine_deep_analysis").fetchone()[0])
+        for r in conn.execute("SELECT leak_id, pass_type, geo_classification g, palestine_confidence c FROM leak_analysis WHERE pass_type = 'full'"):
+            print(f"  leak {r['leak_id']} full pass: {r['g']} {r['c']:.2f}")
     return 0
 
 

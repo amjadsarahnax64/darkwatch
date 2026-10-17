@@ -119,11 +119,29 @@ def add_leak(conn, ext, title, body, origin="live", published="2026-01-01 00:00:
                         (dedup.ensure_site(conn), ext, title, body, origin, published)).lastrowid
 
 
+def deep_answer(messages, **override):
+    """A valid deep-analysis answer whose evidence is a real quote of the post (taken from the prompt)."""
+    post = messages[1]["content"].split("<<<POST\n", 1)[1].split("\nPOST>>>", 1)[0]
+    data = {"cause_analysis": "probably a misconfigured database", "impact_analysis": "customers exposed",
+            "affected_entities": [{"name": "Example Shop", "type": "company", "country": "Palestine"}], "evidence": post.strip()[:30]}
+    data.update(override)
+    return json.dumps(data)
+
+
 class FakeLLM:
-    def __init__(self, replies):
-        self.replies, self.calls = replies, []
+    """Scripted analysis answers (in call order). Calls of the Palestine pipeline (deep analysis) are answered
+    automatically and recorded separately, so the scripted list only covers the analysis passes."""
+
+    def __init__(self, replies, deep=None):
+        self.replies, self.calls, self.deep_calls, self.deep = replies, [], [], deep
 
     def __call__(self, model, messages, max_tokens=1000, **kw):
+        if messages[0]["content"].startswith("You are an analyst"):
+            self.deep_calls.append((model, messages, kw))
+            reply = self.deep(messages) if callable(self.deep) else (self.deep if self.deep is not None else deep_answer(messages))
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
         self.calls.append((model, messages, kw))
         reply = self.replies[len(self.calls) - 1] if isinstance(self.replies, list) else self.replies
         if isinstance(reply, Exception):
@@ -156,7 +174,7 @@ def test_live_leak_cases(conn):
     labels = {r["leak_id"]: r["geo_classification"] for r in conn.execute("SELECT leak_id, geo_classification FROM leak_analysis")}
     assert labels[ids["israel_only"]] == "israel_only" and labels[ids["ambiguous"]] == "ambiguous"
     assert conn.execute("SELECT COUNT(*) FROM geo_ambiguous_log").fetchone()[0] == 1
-    assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 0
+    assert [r[0] for r in conn.execute("SELECT alert_type FROM alerts")] == ["palestine_leak"]  # only the palestine leak raises one (D-038)
     assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE pass_type='preliminary'").fetchone()[0] == 5
     assert all(c[2].get("sensitive") is True for c in llm.calls)  # real leak text is always marked sensitive (D-017)
 

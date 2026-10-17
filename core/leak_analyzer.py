@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from core import checkpoints, config, geo, llm_client, reply_filter, watchlist
+from core import checkpoints, config, geo, llm_client, palestine_pipeline, reply_filter, watchlist
 from core.llm_client import LLMUnavailableError
 
 MAX_TEXT_CHARS = 6000
@@ -79,10 +79,14 @@ def _strings(value, name):
     return [x[:200] for x in value[:30]]
 
 
-def parse_analysis(reply):
-    """Strictly validate the model's JSON. Raises AnalysisFailed (never guesses missing numbers) and nothing else."""
+def parse_analysis(reply, text=None):
+    """Strictly validate the model's JSON. Raises AnalysisFailed (never guesses missing numbers) and nothing else.
+    With `text` (the FULL pass) the evidence is mandatory and must really be a quote from that text."""
     try:
-        return _parse_analysis(reply)
+        data = _parse_analysis(reply)
+        if text is not None and not palestine_pipeline.evidence_in_text(data.get("evidence", ""), text):
+            raise AnalysisFailed("evidence missing or not a quote from the text")
+        return data
     except AnalysisFailed:
         raise
     except (ValueError, OverflowError, TypeError, KeyError) as exc:  # NaN/inf/huge numbers, odd shapes
@@ -122,15 +126,15 @@ def _parse_analysis(reply):
         "summary": str(data.get("summary", ""))[:1000], "evidence": str(data.get("evidence", ""))[:500]}
 
 
-def _insert_analysis(conn, leak_pk, f):
+def _insert_analysis(conn, leak_pk, f, pass_type="preliminary"):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     with conn:
         cur = conn.execute(
             "INSERT INTO leak_analysis (leak_id, pass_type, category, severity_score, sector_tag, palestine_flag, "
             "palestine_confidence, palestine_reasoning, israel_signal_flag, israel_signal_confidence, geo_ambiguous, "
             "geo_classification, countries, companies_mentioned, data_types, matched_watchlist_terms, summary, evidence, "
-            "model_used, analyzed_at) VALUES (?, 'preliminary', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (leak_pk, f.get("category"), f.get("severity_score"), f.get("sector_tag"), int(f["palestine_confidence"] >= geo.PALESTINE_MIN_CONFIDENCE),
+            "model_used, analyzed_at) VALUES (?, ?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (leak_pk, pass_type, f.get("category"), f.get("severity_score"), f.get("sector_tag"), int(f["palestine_confidence"] >= geo.PALESTINE_MIN_CONFIDENCE),
              f["palestine_confidence"], f.get("palestine_reasoning"), int(f["israel_signal_flag"]), f.get("israel_signal_confidence"),
              int(f["geo"] == geo.AMBIGUOUS), f["geo"], json.dumps(f.get("countries", []), ensure_ascii=False),
              json.dumps(f.get("companies_mentioned", []), ensure_ascii=False), json.dumps(f.get("data_types", []), ensure_ascii=False),
@@ -150,11 +154,15 @@ def save_geo_result(conn, leak_pk, palestine_confidence, israel_signal):
     return label
 
 
-def analyze_leak(conn, leak, entries, *, call=None, model=None):
-    """Analyse one stored leak (a Row with id, title, description). Returns an Outcome; run_preliminary also guards it."""
+def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preliminary"):
+    """Analyse one stored leak (a Row with id, title, description). Returns an Outcome; the run_* batches also guard it.
+    pass_type 'full' = the FULL text of a revealed leak (visible + hidden part): evidence required, no reply decision."""
     call = call or llm_client.call_llm
     match = watchlist.match(f"{leak['title'] or ''}\n{leak['description'] or ''}"[:MAX_MATCH_CHARS], entries)
     messages = build_messages(leak["title"] or "", leak["description"] or "", match)
+    if pass_type == "full":
+        messages[0] = {"role": "system", "content": SYSTEM_PROMPT + " This is the FULL pass over the complete text including the part revealed by a "
+                                                                 "reply: re-check the Israel signal too. `evidence` is MANDATORY: a short VERBATIM quote from the post."}
     chosen = model or config.llm_text_chain()[0]
     try:
         reply = call(chosen, messages, 1500, sensitive=True)  # real leak text: allow-listed models only (D-017)
@@ -163,7 +171,7 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None):
     except Exception as exc:  # noqa: BLE001
         return Outcome("failed", leak["id"], reason=type(exc).__name__)
     try:
-        data = parse_analysis(reply)
+        data = parse_analysis(reply, text=f"{leak['title'] or ''}\n{leak['description'] or ''}" if pass_type == "full" else None)
     except AnalysisFailed as exc:
         return Outcome("failed", leak["id"], reason=str(exc))
     israel_flag = data["israel_signal_flag"] or bool(match.context.israel_signals)  # an explicit mention in the text counts
@@ -171,7 +179,16 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None):
     data.update(geo=label, israel_signal_flag=israel_flag, matched=match.confirmed, model=chosen)
     if israel_flag and not data["israel_signal_confidence"]:
         data["israel_signal_confidence"] = 1.0
-    _insert_analysis(conn, leak["id"], data)
+    _insert_analysis(conn, leak["id"], data, pass_type)
+    pipeline = None
+    if label == geo.PALESTINE:  # automatic, no manual condition (preliminary or full); other labels end silently
+        try:
+            pipeline = palestine_pipeline.run_pipeline(conn, leak, f"{leak['title'] or ''}\n\n{leak['description'] or ''}",
+                                                       severity_score=data.get("severity_score"), call=call, model=model)
+        except Exception:  # noqa: BLE001 - the analysis above is kept; run_pending retries the deep part
+            pipeline = None
+    if pass_type == "full":
+        return Outcome("analyzed", leak["id"], label, None, pipeline["deep"] if pipeline else "")
     decision = reply_filter.decide(match, label, data["reply_interest"])
     if match.weak_hint_only:  # never silently dropped: a silent negative log entry for the owner's review (names only)
         with conn:
@@ -180,7 +197,7 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None):
                          (leak["id"], data["palestine_confidence"], data.get("israel_signal_confidence"),
                           "generic watchlist name(s) without a strong Palestinian signal: " + ", ".join(match.weak_hint_only[:5])))
     reply_filter.apply_decision(conn, leak["id"], decision)
-    return Outcome("analyzed", leak["id"], label, decision)
+    return Outcome("analyzed", leak["id"], label, decision, pipeline["deep"] if pipeline else "")
 
 
 def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
@@ -215,5 +232,41 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
             outages = 0
             result.failed.append((leak["id"], outcome.reason))
             key = f"analysis_failed:{leak['id']}"
+            checkpoints.set(conn, key, int(checkpoints.get(conn, key, 0) or 0) + 1)
+    return result
+
+
+def run_full(conn, entries=None, *, limit=None, call=None, model=None):
+    """FULL pass (pass_type='full') on every `revealed` leak that has no full analysis yet: the complete text (visible +
+    revealed part), one LLM call, mandatory verbatim evidence, Israel signal re-checked. A revealed israel_only leak whose
+    Palestine confidence reaches 0.70 is reclassified `palestine` (pipeline + alert); otherwise it stays israel_only,
+    silently (decision 16). Same failure rules as run_preliminary."""
+    entries = entries if entries is not None else watchlist.load_entries(conn)
+    given_up = {int(k.split(":", 1)[1]) for (k,) in conn.execute("SELECT key FROM checkpoints WHERE key LIKE 'analysis_failed_full:%' AND CAST(value AS INTEGER) >= ?",
+                                                              (MAX_ANALYSIS_ATTEMPTS,))}
+    rows = conn.execute("SELECT l.* FROM leaks l WHERE l.hidden_content_status = 'revealed' AND NOT EXISTS (SELECT 1 FROM leak_analysis a "
+                        "WHERE a.leak_id = l.id AND a.pass_type = 'full') ORDER BY l.id" + (f" LIMIT {int(limit)}" if limit else "")).fetchall()
+    result, outages = BatchResult(), 0
+    result.gave_up = sorted(given_up)
+    for leak in rows:
+        if leak["id"] in given_up:
+            continue
+        try:
+            outcome = analyze_leak(conn, leak, entries, call=call, model=model, pass_type="full")
+        except Exception as exc:  # noqa: BLE001
+            outcome = Outcome("failed", leak["id"], reason=type(exc).__name__)
+        if outcome.status == "analyzed":
+            outages = 0
+            result.analyzed += 1
+        elif outcome.status == "unavailable":
+            result.unavailable.append(leak["id"])
+            outages += 1
+            if outages >= MAX_CONSECUTIVE_LLM_FAILURES:
+                result.stopped_reason = "llm_unavailable"
+                break
+        else:
+            outages = 0
+            result.failed.append((leak["id"], outcome.reason))
+            key = f"analysis_failed_full:{leak['id']}"
             checkpoints.set(conn, key, int(checkpoints.get(conn, key, 0) or 0) + 1)
     return result
