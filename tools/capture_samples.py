@@ -122,6 +122,30 @@ def _save_raw(name, html):
     path.chmod(0o600)
 
 
+RAW_ORDER = ("login_page.html", "list_page_anonymous.html", "list_page.html", "thread_before_reply.html")
+
+
+def sanitize_raw_dir(own_host, user, cred, fixture_dir=None):
+    """(Re)build the sanitised fixtures from data/raw_html/ (no network). Returns {name: path}."""
+    fixture_dir = Path(fixture_dir) if fixture_dir else FIXTURE_DIR
+    fixture_dir.mkdir(parents=True, exist_ok=True)
+    mapper, lines, saved = sanitize_html.NumberMapper(), [], {}
+    for name in RAW_ORDER:
+        raw = RAW_DIR / name
+        if not raw.is_file():
+            continue
+        report = sanitize_html.SanitizeReport()
+        clean = sanitize_html.sanitize(raw.read_text(encoding="utf-8"), username=user, own_host=own_host,
+                                       mapper=mapper, report=report)
+        if sanitize_html.leftover_secrets(clean, [user, cred]):
+            raise CaptureStop(f"{name}: secrets left after sanitising, not saved")
+        (fixture_dir / name).write_text(clean, encoding="utf-8")
+        lines.extend(report.lines(name))
+        saved[name] = str(fixture_dir / name)
+    (fixture_dir / "SANITIZATION_REPORT.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return saved
+
+
 def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=True, notify=None,
         session_path=None, fixture_dir=None, strict=True):
     """Execute the capture. Returns {fixture name: path}. Raises CaptureStop / BlockedError / RealSiteRefused."""
@@ -134,8 +158,6 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
     monitor = block_detector.BlockMonitor(data_dir=data_dir, notify=notify, detector=detector)
     sel = selectors.load()
     pages, saved = [0], {}
-    mapper, report = sanitize_html.NumberMapper(), sanitize_html.SanitizeReport()
-    report_lines = []
 
     def get(session, url, logged_in=False, **kw):
         if pages[0] >= MAX_PAGES:
@@ -146,13 +168,6 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
 
     def keep(name, result):
         _save_raw(name, result.html)
-        file_report = sanitize_html.SanitizeReport()
-        clean = sanitize_html.sanitize(result.html, username=user, own_host=own_host, mapper=mapper, report=file_report)
-        report_lines.extend(file_report.lines(name))
-        if sanitize_html.leftover_secrets(clean, [user, cred]):
-            raise CaptureStop(f"{name}: secrets left after sanitising, not saved")
-        fixture_dir.mkdir(parents=True, exist_ok=True)
-        (fixture_dir / name).write_text(clean, encoding="utf-8")
         saved[name] = str(fixture_dir / name)
 
     with fetch.BrowserSession(None, headless=headless) as session:
@@ -190,8 +205,7 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
             raise CaptureStop("no thread link found on the list page")
         keep("thread_before_reply.html", get(session, thread_url, logged_in=True))
         session.save_state(session_path)
-    fixture_dir.mkdir(parents=True, exist_ok=True)
-    (fixture_dir / "SANITIZATION_REPORT.txt").write_text("\n".join(report_lines) + "\n", encoding="utf-8")
+    sanitize_raw_dir(own_host, user, cred, fixture_dir)
     return saved
 
 
@@ -199,12 +213,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--go", action="store_true", help="really contact the real site (owner said go)")
     ap.add_argument("--list-path", default=LIST_PATH_DEFAULT)
+    ap.add_argument("--resanitize", action="store_true", help="rebuild the sanitised fixtures from data/raw_html (no network)")
     ap.add_argument("--purge-raw", action="store_true", help="delete data/raw_html after the fixtures are verified")
     args = ap.parse_args()
     if args.purge_raw:
         for p in RAW_DIR.glob("*.html"):
             p.unlink()
         print("raw html purged")
+        return 0
+    if args.resanitize:
+        load_dotenv(ROOT / ".env")
+        saved = sanitize_raw_dir(urlparse(os.environ[site_guard.REAL_URL_ENV]).hostname, os.environ[USER_ENV], os.environ[CRED_ENV])
+        print("re-sanitised:", ", ".join(sorted(saved)))
         return 0
     print("PLAN (max %d pages, 1 login POST, read-only):" % MAX_PAGES)
     for n, method, url, why in plan(args.list_path):

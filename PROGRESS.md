@@ -189,3 +189,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_capture.py 11 passed
 - Decisions: D-022
 - Next: acquire site lock, run capture_samples --go, report
+
+## [2026-10-17 19:38] Phase 6 -- Real sample capture executed (5 requests, no block), sanitised fixture
+- What: Real sample capture executed (5 requests, no block), sanitised fixtures untracked, report prepared
+- Files: tools/capture_samples.py tools/sanitize_html.py DECISIONS_LOCAL.md RESUME.md (fixtures untracked)
+- Tests: pytest tests/test_capture.py 11 passed; real capture exit 0; resanitize offline
+- Decisions: D-023
+- Next: owner reviews fixtures; then parsers

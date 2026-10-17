@@ -158,3 +158,9 @@ Template:
 - Sanitizer rewritten for this policy: text nodes kept only if all words are generic UI/calendar vocabulary (digit runs of 3+ masked with 7), otherwise placeholder; attribute values other than structural ones (class, id, name, type, rel...) become REDACTED; URLs keep only structural words (query keys, extensions, vocabulary, words repeated in 5+ URLs), numbers mapped to fake numbers of the same length (consistent across files); foreign-host links replaced; script/link hosts kept (needed for block-detector fixtures) and listed in the report. SANITIZATION_REPORT.txt (counts and kept vocabulary only, never replaced values) is written next to the fixtures.
 - Spec reference: owner decision 12/14, PILOT_GATE.md exception, owner message 2026-10-17
 - Deviation from spec: no
+
+### D-023 [2026-10-17] Phase 6 -- real sample capture done (owner GO, D-022)
+- Result: 4 real pages + 1 login POST (5 requests, cap 6), no 403/429/CAPTCHA/Cloudflare challenge, no BLOCKED.flag, lock released. Real login worked (no 2FA). Files (sanitised, UNTRACKED via .git/info/exclude): tests/fixtures/real_html/{login_page,list_page_anonymous,list_page,thread_before_reply}.html + SANITIZATION_REPORT.txt; raw in data/raw_html/ (700/600, gitignored) kept until the owner reviews. Session saved to SESSION_STORAGE_PATH (600).
+- First pass of the sanitizer kept slug words repeated in many thread URLs (company-like words); fixed (URL words now only fixed structural vocabulary or query keys) and the fixtures were rebuilt offline from the raw files with `capture_samples.py --resanitize` (no extra request).
+- Spec reference: owner decisions 12/14, D-022
+- Deviation from spec: no

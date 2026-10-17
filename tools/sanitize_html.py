@@ -6,8 +6,7 @@ attribute names and structural attribute values. Everything that can carry real 
     pure numbers are masked; anything else becomes a placeholder (titles, bodies, authors, companies)
   * attribute values (title, alt, aria-*, data-*, value, content, on*...) -> REDACTED
   * tokens (my_post_key, csrf...), usernames, emails, IPs, inline scripts, comments -> removed
-  * URLs: letters-words kept only if structural (query keys, extensions, vocabulary, or repeated in >= 5
-    different URLs of the page); numbers mapped to fake numbers of the same length (consistent across
+  * URLs: letter-words kept only if structural (query keys, extensions, fixed vocabulary); numbers mapped to fake numbers of the same length (consistent across
     the files of one capture); links to other hosts -> https://external.invalid/N
 SanitizeReport counts what was replaced (never the replaced values). leftover_secrets() is the final scan.
 """
@@ -45,8 +44,9 @@ URL_KEEP_ALWAYS = {"php", "html", "htm", "css", "js", "png", "jpg", "jpeg", "gif
                    "member", "showthread", "forumdisplay", "usercp", "search", "newreply", "newthread", "thread",
                    "forum", "user", "post", "profile", "archive", "misc", "captcha", "register", "index", "style",
                    "images", "image", "assets", "static", "inc", "jscripts", "cache", "themes", "lang", "https", "http",
-                   "www", "com", "net", "org", "io", "as", "cdn", "min", "ver", "v", "databases", "database"}
-URL_REPEAT_MIN = 5
+                   "www", "com", "net", "org", "io", "as", "cdn", "min", "ver", "v", "databases", "database", "darkforums",
+                   "forumdisplay", "newpost", "lastpost", "whoposted", "prefix", "datecut", "rows", "id", "finduser",
+                   "replyto", "reputation", "send", "private", "admin", "usercp", "awards", "newthread", "pid", "uid"}
 
 
 class NumberMapper:
@@ -103,14 +103,7 @@ def _text_rule(text, mapper, report):
     return f"placeholder text ({len(stripped)} chars)" if len(stripped) > LONG_TEXT else "placeholder"
 
 
-def _url_words(values):
-    counts = Counter()
-    for value in values:
-        counts.update(set(w.lower() for w in WORD.findall(value)))
-    return {w for w, n in counts.items() if n >= URL_REPEAT_MIN}
-
-
-def _clean_url(value, own_host, mapper, repeated, report, external_ok, counter):
+def _clean_url(value, own_host, mapper, report, external_ok, counter):
     host = urlparse(value).hostname if value else None
     if host and own_host and host != own_host:
         if external_ok:
@@ -122,7 +115,7 @@ def _clean_url(value, own_host, mapper, repeated, report, external_ok, counter):
 
     def word(m):
         w = m.group(0)
-        if w.lower() in URL_KEEP_ALWAYS or w.lower() in repeated:
+        if w.lower() in URL_KEEP_ALWAYS or m.end() < len(value) and value[m.end()] == "=":  # structural word or query key
             report.kept_url_words.add(w.lower())
             return w
         report.c["URL words replaced"] += 1
@@ -141,8 +134,6 @@ def sanitize(html, *, username="", own_host=None, extra_secrets=(), mapper=None,
         if not script.get("src") and script.string:
             script.string = "/* removed */"
             report.c["inline script bodies removed"] += 1
-    url_values = [t[a] for t in soup.find_all(True) for a in URL_ATTRS if isinstance(t.get(a), str)]
-    repeated = _url_words(set(url_values))
     counter = [0]
     for tag in soup.find_all(True):
         is_hidden_token = tag.name == "input" and tag.get("type", "").lower() == "hidden" and TOKEN_NAME.search(tag.get("name", ""))
@@ -154,7 +145,7 @@ def sanitize(html, *, username="", own_host=None, extra_secrets=(), mapper=None,
             low = attr.lower()
             if low in URL_ATTRS:
                 external_ok = tag.name in ("script", "link")
-                tag.attrs[attr] = _clean_url(value, own_host, mapper, repeated, report, external_ok, counter)
+                tag.attrs[attr] = _clean_url(value, own_host, mapper, report, external_ok, counter)
             elif low in ("class", "id", "for", "name"):
                 if low == "name" and TOKEN_NAME.search(value):
                     pass
