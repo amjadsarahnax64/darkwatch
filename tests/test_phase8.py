@@ -247,3 +247,60 @@ def test_stored_threads_get_their_origin(conn):
     t = ThreadData("t-60", "60", "http://x/60", "title", body_text="body")
     dedup.store_thread(conn, dedup.ensure_site(conn), t, origin="backfill")
     assert conn.execute("SELECT origin FROM leaks WHERE external_id='t-60'").fetchone()[0] == "backfill"
+
+
+# ---- audit follow-ups -------------------------------------------------------------------------------------
+def test_generic_arabic_words_do_not_confirm(tmp_path):
+    from scripts import seed_watchlist
+    path = tmp_path / "w.db"
+    seed_watchlist.seed(path)
+    entries = watchlist.load_entries(db.connect(path))
+    generic = watchlist.match("بيع رقم جوال سعودي وقاعدة بيانات", entries)
+    assert generic.confirmed == [] and "جوال" in generic.hints
+    assert watchlist.match("Jawwal customers", entries).confirmed == ["جوال"]  # the brand alias still confirms
+    assert watchlist.match("جوال +970599123456", entries).confirmed == ["جوال"]  # hint-only + Palestinian context
+
+
+def test_arabic_clitic_prefixes_still_match():
+    entries = [{"name": "بنك فلسطين", "aliases": [], "type": "bank"}]
+    for text in ("بيانات بنك فلسطين", "ببنك فلسطين", "لبنك فلسطين", "وبنك فلسطين"):
+        assert watchlist.match(text, entries).confirmed == ["بنك فلسطين"], text
+    assert watchlist.match("بنك فلسطينيات", entries).confirmed == []  # still a token boundary on the right
+
+
+def test_odd_numbers_in_answers_are_item_failures_not_crashes():
+    base = json.loads(answer(0.5, interest="low"))
+    for bad in ('{"palestine_confidence": NaN}', '{"palestine_confidence": Infinity}', json.dumps({**base, "palestine_confidence": 10 ** 400}),
+                json.dumps({**base, "palestine_confidence": True}), json.dumps({**base, "palestine_confidence": "0.9"})):
+        with pytest.raises(leak_analyzer.AnalysisFailed):
+            leak_analyzer.parse_analysis(bad)
+    nan_severity = json.dumps({**base, "severity_score": 1}).replace("1,", "NaN,", 1)
+    assert leak_analyzer.parse_analysis(nan_severity)["severity_score"] is None  # soft field: empty, no crash
+
+
+def test_poison_item_is_retried_only_three_times(conn):
+    lid = add_leak(conn, "t-70", "x", "body")
+    for _ in range(5):
+        result = leak_analyzer.run_preliminary(conn, WL, call=FakeLLM("not json"))
+    assert result.gave_up == [lid]
+    llm = FakeLLM(answer(0.9, interest="high"))
+    assert leak_analyzer.run_preliminary(conn, WL, call=llm).analyzed == 0 and not llm.calls  # left alone, not sent again
+
+
+def test_matching_is_capped_on_very_long_text(conn):
+    import time
+    lid = add_leak(conn, "t-71", "x", "paltel " + "ا" * 3_000_000)
+    started = time.time()
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM(answer(0.1)))
+    assert time.time() - started < 10 and status_of(conn, lid)[1] == "a_confirmed"
+
+
+def test_only_an_explicit_false_makes_a_call_non_sensitive(tmp_path):
+    from core import llm_client
+    from core.model_health import ModelHealth
+    seen = []
+    for flag in (0, None, ""):
+        with pytest.raises(LLMUnavailableError):
+            llm_client.call_llm("openai/gpt-oss-20b", [], sensitive=flag, chain=["openai/gpt-oss-20b"],
+                                transport=lambda *a: seen.append(a) or "x", health=ModelHealth(tmp_path / "h.db"))
+    assert not seen

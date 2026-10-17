@@ -73,7 +73,7 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
         raise ValueError("call_llm: model must be named explicitly")
     chain = list(chain or config.llm_text_chain())
     order = [model] + [m for m in chain if m != model]
-    if sensitive:
+    if sensitive is not False:  # only an explicit False marks synthetic text; 0/None/"" stay sensitive
         # D-017: real leak text only to allow-listed models; if none of them can answer, fail (the caller
         # re-queues the item). Never fall back to a model outside the list.
         allowed = set(config.llm_sensitive_allowlist())

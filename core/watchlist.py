@@ -34,8 +34,14 @@ def load_entries(conn):
     return [{"name": r[0], "aliases": json.loads(r[1] or "[]"), "type": r[2], "hint_only": bool(r[3])} for r in rows]
 
 
+ARABIC_PREFIXES = "وفبلك"  # single-letter clitics (and, so, in/with, to, like) that glue onto the next word
+
+
 def _exact(term, text):
-    return bool(term) and re.search(rf"(?<![\w]){re.escape(term)}(?![\w])", text) is not None
+    if not term:
+        return False
+    prefix = f"[{ARABIC_PREFIXES}]?" if "\u0600" <= term[0] <= "\u06ff" else ""
+    return re.search(rf"(?<![\w]){prefix}{re.escape(term)}(?![\w])", text) is not None
 
 
 def _fuzzy(term, tokens):

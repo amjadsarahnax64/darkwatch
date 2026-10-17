@@ -273,3 +273,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_phase8.py 32 passed (live vs backfill identical outcomes)
 - Decisions: D-032 (supersedes D-030 point 2)
 - Next: wait for the auditor, then acceptance, proposer (ask it to correct P7-E resolution), tag
+
+## [2026-10-17 22:17] Phase 8 -- Audit follow-ups: generic Arabic names hint-only, text cap, strict par
+- What: Audit follow-ups: generic Arabic names hint-only, text cap, strict parsing, poison-item cap, Arabic clitics, strict sensitive flag
+- Files: config/watchlist.yaml core/leak_analyzer.py core/watchlist.py core/llm_client.py tests/test_phase8.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_phase8.py 38 passed; seed 116 rows
+- Decisions: D-033
+- Next: full tests, acceptance, proposer, tag

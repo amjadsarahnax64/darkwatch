@@ -52,12 +52,12 @@ items:
   - {type: university, name: جامعة فلسطين, language: ar, aliases: [Palestine University]}
   - {type: university, name: جامعة فلسطين الدولية, language: ar, aliases: [Palestine International University]}
   - {type: university, name: جامعة فلسطين التقنية خضوري, language: ar, aliases: [Palestine Technical University Kadoorie, خضوري]}
-  - {type: university, name: الجامعة الأهلية, language: ar, aliases: []}
+  - {type: university, name: الجامعة الأهلية, hint_only: true, language: ar, aliases: []}
   - {type: university, name: جامعة الاستقلال, hint_only: true, language: ar, aliases: [Al-Istiqlal University Jericho, Palestine Al-Istiqlal University]}
   - {type: university, name: جامعة دار الكلمة, language: ar, aliases: [Dar al-Kalima University]}
   # --- telecom
   - {type: telecom, name: بالتل, language: ar, aliases: [Paltel, Paltel Group]}
-  - {type: telecom, name: جوال, language: ar, aliases: [Jawwal]}
+  - {type: telecom, name: جوال, hint_only: true, language: ar, aliases: [Jawwal]}
   - {type: telecom, name: أوريدو فلسطين, language: ar, aliases: [Ooredoo Palestine, وطنية موبايل, Wataniya Mobile Palestine]}
   - {type: telecom, name: حضارة, hint_only: true, language: ar, aliases: [Hadara Palestine]}
   # --- government
@@ -95,11 +95,11 @@ items:
   - {type: hospital, name: مستشفى العروب, language: ar, aliases: [Al-Arroub Hospital]}
   - {type: hospital, name: مستشفى رام الله الحكومي, language: ar, aliases: [Ramallah Government Hospital, Ramallah Hospital, مجمع فلسطين الطبي]}
   - {type: hospital, name: مستشفى خالد الجراحي, language: ar, aliases: [Khalid Al-Jarrahi Hospital]}
-  - {type: hospital, name: مستشفى الرازي للعيون, language: ar, aliases: [Al-Razi Eye Hospital Ramallah]}
-  - {type: hospital, name: مستشفى الشيخ زايد, language: ar, aliases: [Sheikh Zayed Hospital Ramallah]}
+  - {type: hospital, name: مستشفى الرازي للعيون, hint_only: true, language: ar, aliases: [Al-Razi Eye Hospital Ramallah]}
+  - {type: hospital, name: مستشفى الشيخ زايد, hint_only: true, language: ar, aliases: [Sheikh Zayed Hospital Ramallah]}
   - {type: hospital, name: مستشفى رفيديا, language: ar, aliases: [Rafidia Hospital, Rafidia Surgical Hospital]}
   - {type: hospital, name: المستشفى الوطني نابلس, language: ar, aliases: [Al-Watani Hospital Nablus, National Hospital Nablus]}
-  - {type: hospital, name: مستشفى الاتحاد, language: ar, aliases: [Al-Ittihad Hospital Nablus]}
+  - {type: hospital, name: مستشفى الاتحاد, hint_only: true, language: ar, aliases: [Al-Ittihad Hospital Nablus]}
   - {type: hospital, name: مستشفى جامعة النجاح الوطنية, language: ar, aliases: [An-Najah National University Hospital]}
   - {type: hospital, name: مستشفى طولكرم الحكومي, language: ar, aliases: [Tulkarm Government Hospital, Thabet Thabet Hospital]}
   - {type: hospital, name: مستشفى الهلال الأحمر طولكرم, language: ar, aliases: [Red Crescent Hospital Tulkarm]}
@@ -110,7 +110,7 @@ items:
   - {type: hospital, name: مستشفى الشفاء, language: ar, aliases: [Al-Shifa Hospital Gaza, Shifa Hospital Gaza, مجمع الشفاء الطبي]}
   - {type: hospital, name: مستشفى ناصر, language: ar, aliases: [Nasser Hospital Gaza, Nasser Medical Complex Khan Yunis, مجمع ناصر الطبي]}
   - {type: hospital, name: المستشفى الأهلي العربي, language: ar, aliases: [Al-Ahli Arab Hospital, Baptist Hospital Gaza, المستشفى المعمداني]}
-  - {type: hospital, name: مستشفى العودة, language: ar, aliases: [Al-Awda Hospital Gaza]}
+  - {type: hospital, name: مستشفى العودة, hint_only: true, language: ar, aliases: [Al-Awda Hospital Gaza]}
   - {type: hospital, name: مستشفى الصحة النفسية غزة, language: ar, aliases: [Gaza Mental Health Hospital]}
   - {type: hospital, name: الهلال الأحمر الفلسطيني, language: ar, aliases: [Palestine Red Crescent Society, PRCS]}
   # --- domains

@@ -7,14 +7,17 @@ LLMUnavailableError and the leak simply stays un-analysed, i.e. re-queued for th
 Writes only leak_analysis, geo_ambiguous_log and leaks.hidden_content_status/reply_layer; raw_leaks is never touched.
 """
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from core import config, geo, llm_client, reply_filter, watchlist
+from core import checkpoints, config, geo, llm_client, reply_filter, watchlist
 from core.llm_client import LLMUnavailableError
 
 MAX_TEXT_CHARS = 6000
+MAX_MATCH_CHARS = 20000  # watchlist/context matching never runs on more than this (cost grows with length)
+MAX_ANALYSIS_ATTEMPTS = 3  # an item whose answers are unusable is retried this many times, then left alone
 MAX_CONSECUTIVE_LLM_FAILURES = 3
 REPLY_INTERESTS = ("high", "medium", "low")
 
@@ -52,6 +55,7 @@ class BatchResult:
     unavailable: list = field(default_factory=list)  # leak ids left for the next run (re-queued)
     queued: int = 0
     archived: int = 0
+    gave_up: list = field(default_factory=list)  # leak ids skipped: unusable answers MAX_ANALYSIS_ATTEMPTS times
     stopped_reason: str = "completed"
 
 
@@ -64,7 +68,7 @@ def build_messages(title, body, match):
 
 
 def _num(value, name, lo, hi):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not lo <= float(value) <= hi:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not lo <= float(value) <= hi:  # NaN fails the comparison
         raise AnalysisFailed(f"{name} invalid")
     return float(value)
 
@@ -76,7 +80,16 @@ def _strings(value, name):
 
 
 def parse_analysis(reply):
-    """Strictly validate the model's JSON. Raises AnalysisFailed (never guesses missing numbers)."""
+    """Strictly validate the model's JSON. Raises AnalysisFailed (never guesses missing numbers) and nothing else."""
+    try:
+        return _parse_analysis(reply)
+    except AnalysisFailed:
+        raise
+    except (ValueError, OverflowError, TypeError, KeyError) as exc:  # NaN/inf/huge numbers, odd shapes
+        raise AnalysisFailed(type(exc).__name__) from exc
+
+
+def _parse_analysis(reply):
     cleaned = re.sub(r"```(?:json)?", "", reply or "").strip()
     match = re.search(r"\{.*\}", cleaned, re.S)
     if not match:
@@ -91,7 +104,8 @@ def parse_analysis(reply):
         if not isinstance(data.get(key), bool):
             raise AnalysisFailed(f"{key} invalid")
     severity = data.get("severity_score")  # secondary field (nullable): clamp a number, otherwise leave it empty
-    severity = max(1, min(10, round(severity))) if isinstance(severity, (int, float)) and not isinstance(severity, bool) else None
+    severity = (max(1, min(10, round(severity))) if isinstance(severity, (int, float)) and not isinstance(severity, bool)
+                and math.isfinite(severity) else None)
     interest = data.get("reply_interest")
     if interest not in REPLY_INTERESTS:
         raise AnalysisFailed("reply_interest invalid")
@@ -137,9 +151,9 @@ def save_geo_result(conn, leak_pk, palestine_confidence, israel_signal):
 
 
 def analyze_leak(conn, leak, entries, *, call=None, model=None):
-    """Analyse one stored leak (a Row with id, title, description, origin). Never raises for an item failure."""
+    """Analyse one stored leak (a Row with id, title, description). Returns an Outcome; run_preliminary also guards it."""
     call = call or llm_client.call_llm
-    match = watchlist.match(f"{leak['title'] or ''}\n{leak['description'] or ''}", entries)
+    match = watchlist.match(f"{leak['title'] or ''}\n{leak['description'] or ''}"[:MAX_MATCH_CHARS], entries)
     messages = build_messages(leak["title"] or "", leak["description"] or "", match)
     chosen = model or config.llm_text_chain()[0]
     try:
@@ -167,10 +181,15 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
     """Analyse every leak that has no preliminary analysis yet. One bad item never stops the batch; three LLM
     outages in a row stop it (the rest is retried by the next run)."""
     entries = entries if entries is not None else watchlist.load_entries(conn)
+    given_up = {int(k.split(":", 1)[1]) for (k,) in conn.execute("SELECT key FROM checkpoints WHERE key LIKE 'analysis_failed:%' AND CAST(value AS INTEGER) >= ?",
+                                                              (MAX_ANALYSIS_ATTEMPTS,))}
     rows = conn.execute("SELECT l.* FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM leak_analysis a WHERE a.leak_id = l.id "
                         "AND a.pass_type = 'preliminary') ORDER BY l.id" + (f" LIMIT {int(limit)}" if limit else "")).fetchall()
     result, outages = BatchResult(), 0
+    result.gave_up = sorted(given_up)
     for leak in rows:
+        if leak["id"] in given_up:
+            continue
         try:
             outcome = analyze_leak(conn, leak, entries, call=call, model=model)
         except Exception as exc:  # noqa: BLE001 - defensive: nothing may stop the batch
@@ -189,4 +208,6 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
         else:
             outages = 0
             result.failed.append((leak["id"], outcome.reason))
+            key = f"analysis_failed:{leak['id']}"
+            checkpoints.set(conn, key, int(checkpoints.get(conn, key, 0) or 0) + 1)
     return result
