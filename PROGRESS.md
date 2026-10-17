@@ -133,3 +133,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: no code change; pytest and acceptance re-run below
 - Decisions: D-016
 - Next: STOP for owner: P4.M2, L-003, tag decision
+
+## [2026-10-17 18:57] Phase 4 -- Fix: restore L-001 and L-002 owner answers overwritten by a bulk edit
+- What: Fix: restore L-001 and L-002 owner answers overwritten by a bulk edit
+- Files: OPEN_QUESTIONS_LOCAL.md
+- Tests: none (text only)
+- Decisions: none
+- Next: STOP for owner
