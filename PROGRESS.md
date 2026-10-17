@@ -231,3 +231,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: check_fixtures: 20 threads, 1 post/1 image/2 code blocks, RESULT OK; raw_html empty
 - Decisions: D-027
 - Next: start phase 7
+
+## [2026-10-17 21:36] Phase 7 -- Backfill: resumable read-only loop, checkpoints, manual-start tool, ho
+- What: Backfill: resumable read-only loop, checkpoints, manual-start tool, hook, mock kill/resume test
+- Files: core/backfill.py core/checkpoints.py tools/run_backfill.py acceptance_hooks.py tests/test_backfill.py DECISIONS_LOCAL.md phases/07_backfill/NOTES.md
+- Tests: pytest 162 passed incl. SIGKILL+resume against the mock
+- Decisions: D-028
+- Next: acceptance phase 7

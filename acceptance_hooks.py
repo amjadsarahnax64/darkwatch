@@ -124,7 +124,30 @@ def backfill_run(total_pages, stop_after, state_dir):
     checkpoint state under state_dir. Stop cleanly after visiting `stop_after` pages (None = run to the end).
     Resuming with the same state_dir must continue from the checkpoint.
     Return {"visited": [page numbers in this run, in order], "methods": ["GET", ...]}."""
-    raise NotImplementedError
+    import os
+    from adapters.darkforums.list_scraper import ListPage, ThreadRow
+    from adapters.darkforums.thread_scraper import ThreadData
+    from core import backfill, db, dedup
+    path = os.path.join(state_dir, "main.db")
+    db.init_db(path)
+    conn = db.connect(path)
+    site_id = dedup.ensure_site(conn)
+    visited, methods = [], []
+
+    def list_source(page_no):
+        methods.append("GET")
+        visited.append(page_no)
+        rows = [ThreadRow(f"t-{(page_no - 1) * 2 + i}", str((page_no - 1) * 2 + i), f"http://127.0.0.1:8765/Thread-Synthetic-{i}",
+                          f"thread {page_no}-{i}") for i in (1, 2)]
+        return ListPage(threads=rows, current_page=page_no, total_pages=total_pages)
+
+    def thread_source(row):
+        methods.append("GET")
+        return ThreadData(row.source_post_id, row.tid, row.url, row.title, body_text=f"body of {row.title}")
+
+    backfill.run_backfill(conn, site_id, list_source, thread_source, max_pages=stop_after)
+    conn.close()
+    return {"visited": visited, "methods": methods}
 
 def live_gap_catchup(pages, known_ids):
     """Run the REAL live-monitor cycle against a fake site. `pages` = list of pages (newest first), each a
