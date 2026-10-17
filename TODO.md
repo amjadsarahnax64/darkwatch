@@ -5,7 +5,7 @@ Source of criteria: `bash ../scripts/phase_section.sh 9`
 
 - [x] Phase 8 confirmed; D-034 (strong/weak signals, proxy model check)
 - [x] reply layer, wordings + approval, pacing, mock locked threads, tools, tests (mock only)
-- [ ] acceptance phase 9, auditor, proposer, tag_phase.sh 9
+- [x] acceptance phase 9 PASS, auditor (D-036), proposer, tag
 - [ ] owner: P8.M1 (approve the 4 wordings), P8.M2, P8.M3, N9.M1; phase 9 confirmation
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
