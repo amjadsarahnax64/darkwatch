@@ -16,6 +16,7 @@ def control(mock, **kw):
 @pytest.fixture
 def capture(site, mock, tmp_path, monkeypatch):
     monkeypatch.setattr(cap, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(cap, "COUNT_FILE", tmp_path / "default_count.txt")
     sent = []
 
     def go(**kw):
@@ -95,3 +96,26 @@ def test_sanitizer_scan():
     html = "<input type='hidden' name='my_post_key' value='SECRETKEY99'><p>hello bob</p>"
     clean = sanitize_html.sanitize(html, username="bob", own_host="x.example")
     assert not sanitize_html.leftover_secrets(clean, ["bob", "SECRETKEY99"])
+
+
+def test_extra_thread_uses_session_counts_and_stops_on_block(capture, mock, site, tmp_path, monkeypatch):
+    cap_count = tmp_path / "count.txt"
+    saved = capture()
+    assert saved
+    # a real-structure list page stands in for the saved raw list page
+    raw_list = tmp_path / "list_real_like.html"
+    raw_list.write_text("<table><tr class='inline_row'><td><span class='rf_tprefix'>DATABASE</span>"
+                        "<span id='tid_100'><a href='/showthread.php?tid=7'>x</a></span></td></tr></table>")
+    cap_count.write_text("5")
+    out = cap.run_extra_thread(mock.base_url, data_dir=site, notify=capture.sent.append, session_path=str(tmp_path / "sess.json"),
+                               fixture_dir=tmp_path / "fix2", count_file=cap_count, list_raw=raw_list)
+    assert "thread_leak_unlock.html" in out and cap_count.read_text() == "6"
+    with pytest.raises(cap.CaptureStop, match="cap"):  # the 7th request is refused before any network call
+        cap.run_extra_thread(mock.base_url, data_dir=site, session_path=str(tmp_path / "sess.json"),
+                             count_file=cap_count, list_raw=raw_list)
+    control(mock, mode="403")
+    cap_count.write_text("5")
+    with pytest.raises(block_detector.BlockedError):
+        cap.run_extra_thread(mock.base_url, data_dir=site, notify=capture.sent.append, session_path=str(tmp_path / "sess.json"),
+                             count_file=cap_count, list_raw=raw_list)
+    assert (site / "BLOCKED.flag").exists()

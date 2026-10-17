@@ -196,3 +196,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_capture.py 11 passed; real capture exit 0; resanitize offline
 - Decisions: D-023
 - Next: owner reviews fixtures; then parsers
+
+## [2026-10-17 19:45] Phase 6 -- Extra-thread capture mode with persistent request cap
+- What: Extra-thread capture mode with persistent request cap
+- Files: tools/capture_samples.py tests/test_capture.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_capture.py 12 passed
+- Decisions: D-024
+- Next: acquire lock, run --go --extra-thread (request 6 of 6)

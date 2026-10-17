@@ -164,3 +164,10 @@ Template:
 - First pass of the sanitizer kept slug words repeated in many thread URLs (company-like words); fixed (URL words now only fixed structural vocabulary or query keys) and the fixtures were rebuilt offline from the raw files with `capture_samples.py --resanitize` (no extra request).
 - Spec reference: owner decisions 12/14, D-022
 - Deviation from spec: no
+
+### D-024 [2026-10-17] Phase 6 -- extra thread capture (request 6 of 6), owner GO
+- Owner answers: do not commit tests/fixtures/real_html/ until told; fetch ONE more regular leak thread (request 6 of 6), no reply, no link, no download, strict stop-at-first-block, raw only in data/raw_html/, no titles/text in console or report (structure only); keep the date format dd-mm-yy, hh:mm AM/PM as is (parser + test); then write the parsers against the REAL structure and update the mock to match it, old mock tests must keep passing; show the phase 6 manual checklist before finishing.
+- Finding: the first thread captured earlier (an admin archive thread) was NOT a list row: the first-thread-link rule picked a link from outside the rows. The real list has 20 regular `tr.inline_row` rows (no sticky rows on that page). New rule: first `tr.inline_row` that carries `.rf_tprefix`, link in `span[id^=tid_] a`.
+- Total real-request cap is now persisted (data/capture_request_count.txt, gitignored): 5 used, this run is the 6th; further requests are refused by the tool.
+- Spec reference: owner message 2026-10-17, D-022/D-023
+- Deviation from spec: no

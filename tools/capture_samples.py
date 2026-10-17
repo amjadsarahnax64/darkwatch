@@ -122,7 +122,31 @@ def _save_raw(name, html):
     path.chmod(0o600)
 
 
-RAW_ORDER = ("login_page.html", "list_page_anonymous.html", "list_page.html", "thread_before_reply.html")
+RAW_ORDER = ("login_page.html", "list_page_anonymous.html", "list_page.html", "thread_before_reply.html",
+             "thread_leak_unlock.html")
+COUNT_FILE = config.DATA_DIR / "capture_request_count.txt"  # total real requests across capture runs (cap MAX_PAGES)
+
+
+def _read_count(count_file=None):
+    f = Path(count_file) if count_file else COUNT_FILE
+    return int(f.read_text().strip()) if f.is_file() else 0
+
+
+def _write_count(n, count_file=None):
+    f = Path(count_file) if count_file else COUNT_FILE
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(str(n))
+
+
+def _leak_thread_link(list_html, page_url):
+    """First regular list row that carries a thread prefix badge: structure-based, from the REAL list page."""
+    soup = BeautifulSoup(list_html, "html.parser")
+    for row in soup.select("tr.inline_row"):
+        if row.select_one(".rf_tprefix"):
+            link = row.select_one("span[id^=tid_] a[href]")
+            if link:
+                return urljoin(page_url, link["href"])
+    return None
 
 
 def sanitize_raw_dir(own_host, user, cred, fixture_dir=None):
@@ -206,13 +230,42 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
         keep("thread_before_reply.html", get(session, thread_url, logged_in=True))
         session.save_state(session_path)
     sanitize_raw_dir(own_host, user, cred, fixture_dir)
+    _write_count(_read_count() + pages[0])
     return saved
+
+
+def run_extra_thread(real_base_url, *, data_dir=None, headless=True, notify=None, session_path=None,
+                     fixture_dir=None, count_file=None, list_raw=None):
+    """ONE more GET (a regular leak thread picked from the saved raw list page) with the saved session.
+
+    No reply, no link, no download. Strict block detection (first block signal stops, no retry).
+    Counts against the total cap of MAX_PAGES real requests over all capture runs.
+    """
+    load_dotenv(ROOT / ".env")
+    user, cred = os.environ[USER_ENV], os.environ[CRED_ENV]
+    session_path = session_path or auth.session_path()
+    if _read_count(count_file) + 1 > MAX_PAGES:
+        raise CaptureStop(f"total request cap {MAX_PAGES} reached ({_read_count(count_file)} used)")
+    raw_list = Path(list_raw) if list_raw else RAW_DIR / "list_page.html"
+    if not raw_list.is_file() or not os.path.isfile(session_path):
+        raise CaptureStop("saved raw list page or session missing")
+    url = _leak_thread_link(raw_list.read_text(encoding="utf-8"), real_base_url.rstrip("/") + "/")
+    if not url:
+        raise CaptureStop("no regular leak thread row found on the saved list page")
+    detector = block_detector.BlockDetector(status_streak_limit=0)
+    monitor = block_detector.BlockMonitor(data_dir=data_dir, notify=notify, detector=detector)
+    with fetch.BrowserSession(session_path, headless=headless) as session:
+        _write_count(_read_count(count_file) + 1, count_file)  # counted before the request goes out
+        result = fetch.fetch_page(url, session=session, data_dir=data_dir, monitor=monitor, sample_mode=True, logged_in=True)
+    _save_raw("thread_leak_unlock.html", result.html)
+    return sanitize_raw_dir(urlparse(real_base_url).hostname, user, cred, fixture_dir)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--go", action="store_true", help="really contact the real site (owner said go)")
     ap.add_argument("--list-path", default=LIST_PATH_DEFAULT)
+    ap.add_argument("--extra-thread", action="store_true", help="with --go: fetch ONE more regular leak thread (request 6 of 6)")
     ap.add_argument("--resanitize", action="store_true", help="rebuild the sanitised fixtures from data/raw_html (no network)")
     ap.add_argument("--purge-raw", action="store_true", help="delete data/raw_html after the fixtures are verified")
     args = ap.parse_args()
@@ -235,7 +288,10 @@ def main():
     try:
         check_preconditions()
         load_dotenv(ROOT / ".env")
-        saved = run(os.environ[site_guard.REAL_URL_ENV], list_path=args.list_path)
+        if args.extra_thread:
+            saved = run_extra_thread(os.environ[site_guard.REAL_URL_ENV])
+        else:
+            saved = run(os.environ[site_guard.REAL_URL_ENV], list_path=args.list_path)
     except (CaptureStop, block_detector.BlockedError, site_guard.RealSiteRefused) as exc:
         print("STOPPED:", type(exc).__name__, str(exc)[:200])
         return 2
