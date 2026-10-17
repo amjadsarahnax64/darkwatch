@@ -34,6 +34,16 @@ def ensure_site(conn, name="darkforums", base_url=""):
         return conn.execute("INSERT INTO sites (name, base_url, requires_login) VALUES (?,?,1)", (name, base_url)).lastrowid
 
 
+def _enqueue_links(conn, leak_id, links):
+    errors = 0
+    for url in links:  # one bad link never stops the thread
+        try:
+            agent_db.enqueue_link(conn, leak_id, "visible", url)
+        except Exception:  # noqa: BLE001
+            errors += 1
+    return errors
+
+
 def store_thread(conn, site_id, thread, scrape_run_id=None):
     """Store one scraped thread. Links are enqueued as quarantined text rows; images stay URLs."""
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -49,7 +59,16 @@ def store_thread(conn, site_id, thread, scrape_run_id=None):
         if cur.rowcount == 0:
             conn.execute("UPDATE leaks SET last_seen_at = ? WHERE site_id = ? AND external_id = ?",
                          (now, site_id, thread.source_post_id))
-            return StoreResult("duplicate", thread.source_post_id)
+            existing = conn.execute("SELECT id FROM leaks WHERE site_id = ? AND external_id = ?",
+                                    (site_id, thread.source_post_id)).fetchone()
+            leak_id = existing[0] if existing else None
+        if cur.rowcount == 0:
+            errors = 0
+            if leak_id and thread.links and not conn.execute(
+                    "SELECT 1 FROM leak_links WHERE leak_id = ? LIMIT 1", (str(leak_id),)).fetchone():
+                errors = _enqueue_links(conn, leak_id, thread.links)  # a crash after the leak row left it without links
+                conn.commit()
+            return StoreResult("duplicate", thread.source_post_id, leak_id=leak_id, link_errors=errors)
         raw_id = cur.lastrowid
         twin = conn.execute("SELECT id FROM raw_leaks WHERE content_hash = ? AND id != ? ORDER BY id LIMIT 1",
                             (digest, raw_id)).fetchone()
@@ -60,11 +79,6 @@ def store_thread(conn, site_id, thread, scrape_run_id=None):
             (site_id, thread.source_post_id, raw_id, thread.title, thread.body_text, thread.author, thread.posted_at,
              thread.download_link, thread.url, digest, json.dumps(thread.images), thread.hidden_content_status,
              now, now)).lastrowid
-    errors = 0
-    for url in thread.links:  # one bad link never stops the thread
-        try:
-            agent_db.enqueue_link(conn, leak_id, "visible", url)
-        except Exception:  # noqa: BLE001
-            errors += 1
+    errors = _enqueue_links(conn, leak_id, thread.links)
     conn.commit()
     return StoreResult("new", thread.source_post_id, raw_id, leak_id, twin[0] if twin else None, errors)

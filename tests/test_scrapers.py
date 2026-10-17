@@ -166,3 +166,15 @@ def test_scrape_mock_end_to_end_is_read_only_and_idempotent(site, mock, tmp_path
     log = requests.get(mock.base_url + "/__mock/state").json()["log"]
     assert not [e for e in log if e[0] != "GET"]  # read-only: no POST while scraping
     assert not [e for e in log if ".png" in e[1]]  # images are recorded, never fetched
+
+
+def test_strict_twelve_hour_clock():
+    assert parse_forum_datetime("14-10-26, 13:00 PM", NOW) is None
+    assert parse_forum_datetime("14-10-26, 00:30 AM", NOW) is None
+
+
+def test_duplicate_path_retries_links_after_a_crash(conn):
+    site = dedup.ensure_site(conn)
+    dedup.store_thread(conn, site, sample_thread(links=[]))   # leak stored, links lost
+    again = dedup.store_thread(conn, site, sample_thread(links=["https://example.invalid/f"]))
+    assert again.status == "duplicate" and conn.execute("SELECT COUNT(*) FROM leak_links").fetchone()[0] == 1

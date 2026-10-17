@@ -11,6 +11,8 @@ UNITS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 7 * 8640
 
 
 def _to_24h(hour, minute, meridiem):
+    if not 1 <= int(hour) <= 12:
+        raise ValueError("hour out of range for a 12-hour clock")
     hour = int(hour) % 12 + (12 if meridiem.lower() == "pm" else 0)
     return hour, int(minute)
 

@@ -17,6 +17,7 @@ def control(mock, **kw):
 def capture(site, mock, tmp_path, monkeypatch):
     monkeypatch.setattr(cap, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(cap, "COUNT_FILE", tmp_path / "default_count.txt")
+    (tmp_path / "default_count.txt").write_text("0")
     sent = []
 
     def go(**kw):
@@ -68,7 +69,20 @@ def test_wrong_credentials_not_retried(capture, mock, monkeypatch):
     assert len(posts(mock)) == 1
 
 
-def test_page_cap(capture, mock, monkeypatch):
+def test_total_cap_counts_blocked_and_failed_runs(capture, mock, site, tmp_path):
+    control(mock, mode="403")
+    with pytest.raises(block_detector.BlockedError):
+        capture()
+    assert int((tmp_path / "default_count.txt").read_text()) == 1  # the blocked request was counted
+    (site / "BLOCKED.flag").unlink()
+    (tmp_path / "default_count.txt").write_text("6")
+    control(mock, mode="normal", reset_log=True)
+    with pytest.raises(cap.CaptureStop, match="cap"):  # budget used up: no request goes out at all
+        capture()
+    assert requests.get(mock.base_url + "/__mock/state").json()["log"] == []
+
+
+def test_page_cap_inside_one_run(capture, mock, monkeypatch, tmp_path):
     monkeypatch.setattr(cap, "MAX_PAGES", 3)
     with pytest.raises(cap.CaptureStop, match="cap"):
         capture()

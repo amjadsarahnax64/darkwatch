@@ -103,15 +103,38 @@ def _text_rule(text, mapper, report):
     return f"placeholder text ({len(stripped)} chars)" if len(stripped) > LONG_TEXT else "placeholder"
 
 
+def _clean_slugs(path):
+    """Thread-<slug> / User-<name> style segments: keep the first word (and the section name), mask the rest."""
+    out = []
+    for seg in path.split("/"):
+        if "-" in seg and not seg.startswith("http"):
+            head, *rest = seg.split("-")
+            if head.lower() == "user":
+                seg = head + "-x"
+            else:
+                seg = "-".join([head] + [r if r.lower() in ("database", "databases") else "x" for r in rest])
+        out.append(seg)
+    return "/".join(out)
+
+
+def parsed_scheme(value):
+    return urlparse(value).scheme or "https"
+
+
 def _clean_url(value, own_host, mapper, report, external_ok, counter):
     host = urlparse(value).hostname if value else None
     if host and own_host and host != own_host:
         if external_ok:
             report.script_hosts.add(host)
-            return value
+            return f"{parsed_scheme(value)}://{host}/x"
         counter[0] += 1
         report.c["URLs to other hosts replaced"] += 1
         return f"https://external.invalid/{counter[0]}"
+
+    parsed = urlparse(value)
+    path_end = len(value.split("?", 1)[0].split("#", 1)[0])
+    value = _clean_slugs(value[:path_end]) + value[path_end:]
+    path_end = len(value.split("?", 1)[0].split("#", 1)[0])
 
     def word(m):
         w = m.group(0)

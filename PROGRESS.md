@@ -210,3 +210,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 148 passed (old mock tests included)
 - Decisions: D-025
 - Next: acceptance phase 6
+
+## [2026-10-17 19:54] Phase 6 -- Audit follow-ups: total request budget before every request, stricter 
+- What: Audit follow-ups: total request budget before every request, stricter slug sanitising, link retry on duplicates, strict 12h clock
+- Files: tools/capture_samples.py tools/sanitize_html.py core/dedup.py adapters/darkforums/dates.py tests/test_capture.py tests/test_scrapers.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_scrapers.py tests/test_capture.py 41 passed
+- Decisions: D-026
+- Next: full tests, acceptance phase 6, proposer, tag

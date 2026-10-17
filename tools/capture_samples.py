@@ -171,7 +171,7 @@ def sanitize_raw_dir(own_host, user, cred, fixture_dir=None):
 
 
 def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=True, notify=None,
-        session_path=None, fixture_dir=None, strict=True):
+        session_path=None, fixture_dir=None, strict=True, count_file=None):
     """Execute the capture. Returns {fixture name: path}. Raises CaptureStop / BlockedError / RealSiteRefused."""
     load_dotenv(ROOT / ".env")
     user, cred = os.environ[USER_ENV], os.environ[CRED_ENV]
@@ -183,10 +183,15 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
     sel = selectors.load()
     pages, saved = [0], {}
 
-    def get(session, url, logged_in=False, **kw):
-        if pages[0] >= MAX_PAGES:
-            raise CaptureStop(f"page cap {MAX_PAGES} reached")
+    def spend():
+        """Check and persist the TOTAL request budget before every request (GET or the login POST)."""
+        if _read_count(count_file) + 1 > MAX_PAGES:
+            raise CaptureStop(f"total request cap {MAX_PAGES} reached ({_read_count(count_file)} used)")
+        _write_count(_read_count(count_file) + 1, count_file)
         pages[0] += 1
+
+    def get(session, url, logged_in=False, **kw):
+        spend()
         return fetch.fetch_page(url, session=session, data_dir=data_dir, monitor=monitor, sample_mode=True,
                                 logged_in=logged_in, **kw)
 
@@ -211,9 +216,7 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
         form.update({uf: user, pf: cred})
         if rf:
             form[rf] = "yes"
-        pages[0] += 1  # the single login POST
-        if pages[0] > MAX_PAGES:
-            raise CaptureStop("page cap reached")
+        spend()  # the single login POST
         post = fetch.fetch_page(action, method="POST", data=form, session=session, data_dir=data_dir, monitor=monitor,
                                 sample_mode=True, allow_login_post=True)
         if any(t.lower() in post.html.lower() for t in sel["twofactor_text"]):
@@ -230,7 +233,6 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
         keep("thread_before_reply.html", get(session, thread_url, logged_in=True))
         session.save_state(session_path)
     sanitize_raw_dir(own_host, user, cred, fixture_dir)
-    _write_count(_read_count() + pages[0])
     return saved
 
 
