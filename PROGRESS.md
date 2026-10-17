@@ -287,3 +287,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 8: 21 pass 0 fail; pytest 209 passed
 - Decisions: none new
 - Next: tag phase 8, stop for owner
+
+## [2026-10-17 22:32] Phase 9 -- Phase 8 confirmed; strong/weak signals (D-034), proxy model check, tes
+- What: Phase 8 confirmed; strong/weak signals (D-034), proxy model check, tests
+- Files: core/context_signals.py core/watchlist.py core/reply_filter.py core/leak_analyzer.py core/llm_client.py tools/compare_models.py tests/test_phase8.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_phase8.py tests/test_llm.py 69 passed
+- Decisions: D-034
+- Next: phase 9 build

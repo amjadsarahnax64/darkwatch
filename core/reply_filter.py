@@ -33,6 +33,10 @@ def decide(match, geo, reply_interest):
         return Decision(QUEUED, "b_palestine", "labelled palestine")
     if geo == ISRAEL_ONLY:
         return Decision(QUEUED, "c_israel_only", "israel_only (decision 16)")
+    if match.weak_hint_only:
+        # a generic multi-country name without a .ps domain / +970 number: ambiguous, logged for review by the
+        # analyzer, never auto-replied on that evidence (D-034). Palestine / israel_only labels above still queue.
+        return Decision(ARCHIVED, "archive", "generic hint-only name without a strong Palestinian signal (logged for review)")
     if geo == AMBIGUOUS or match.hints or reply_interest in ("high", "medium"):
         return Decision(QUEUED, "b_lenient", "lenient pick (ambiguous / hint / interest)")
     return Decision(ARCHIVED, "archive", "not relevant")

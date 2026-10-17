@@ -4,7 +4,8 @@ alias (or canonical name) on token boundaries = CONFIRMED, for confirming entry 
 (company, bank, university, hospital, government, telecom). domain/phone_prefix/currency/keyword/city/
 israel_signal entries never confirm; they are context for the LLM. Fuzzy (rapidfuzz >= 85) is a HINT only.
 Entries flagged hint_only (generic multi-country names, D-009) match as hints; a hint-only match plus a
-Palestinian context signal counts as confirmed. Hint-only leaks are never dropped: they stay visible in `hints`.
+STRONG Palestinian signal (.ps domain or +970 number, D-034) counts as confirmed; without it the leak is
+logged for review and never auto-replied. Hint-only leaks are never dropped: they stay visible in `hints`.
 """
 import json
 import re
@@ -24,6 +25,7 @@ FUZZY_MIN_LENGTH = 5
 class MatchResult:
     confirmed: list = field(default_factory=list)  # canonical names
     hints: list = field(default_factory=list)  # canonical names (fuzzy or hint-only)
+    weak_hint_only: list = field(default_factory=list)  # generic names matched WITHOUT a strong signal: review, never auto-reply
     context: ContextSignals = field(default_factory=ContextSignals)
     reasons: dict = field(default_factory=dict)  # canonical -> why
 
@@ -70,12 +72,13 @@ def match(text, entries):
             result.confirmed.append(name)
             result.reasons[name] = "alias match"
         elif _exact(canonical, norm):
-            if hint_only and not context.palestine_signals:
+            if hint_only and not context.strong_signals:  # only a .ps domain or a +970 number promotes a generic name (D-034)
                 result.hints.append(name)
-                result.reasons[name] = "hint-only name (generic), no Palestinian context"
+                result.weak_hint_only.append(name)
+                result.reasons[name] = "hint-only name (generic), no strong Palestinian signal"
             else:
                 result.confirmed.append(name)
-                result.reasons[name] = "hint-only name + Palestinian context" if hint_only else "name match"
+                result.reasons[name] = "hint-only name + strong Palestinian signal" if hint_only else "name match"
         elif any(_fuzzy(t, tokens) for t in [canonical, *aliases]):
             result.hints.append(name)
             result.reasons[name] = "fuzzy hint"

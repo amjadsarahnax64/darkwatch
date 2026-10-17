@@ -173,6 +173,12 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None):
         data["israel_signal_confidence"] = 1.0
     _insert_analysis(conn, leak["id"], data)
     decision = reply_filter.decide(match, label, data["reply_interest"])
+    if match.weak_hint_only:  # never silently dropped: a silent negative log entry for the owner's review (names only)
+        with conn:
+            conn.execute("INSERT INTO geo_ambiguous_log (leak_id, created_at, source, palestine_confidence, israel_signal_confidence, evidence) "
+                         "VALUES (?, datetime('now'), 'reply_decision', ?, ?, ?)",
+                         (leak["id"], data["palestine_confidence"], data.get("israel_signal_confidence"),
+                          "generic watchlist name(s) without a strong Palestinian signal: " + ", ".join(match.weak_hint_only[:5])))
     reply_filter.apply_decision(conn, leak["id"], decision)
     return Outcome("analyzed", leak["id"], label, decision)
 

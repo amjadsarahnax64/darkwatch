@@ -23,6 +23,10 @@ class LLMUnavailableError(Exception):
 NO_RETRY_KINDS = ('not_found', 'payment')
 
 
+class ModelMismatchError(LLMUnavailableError):
+    """Real leak text came back from a model that is not on the allow-list (D-017, detection after the fact)."""
+
+
 class EmptyReply(Exception):
     """200 OK with no usable content: a content problem, not an outage (never charged to health)."""
 
@@ -51,7 +55,7 @@ def _http_transport(base_url, model, messages, max_tokens, timeout):
         raise EmptyReply("unexpected response shape") from exc
     if not (text or "").strip():
         raise EmptyReply("empty content")
-    return text
+    return text, resp.json().get("model")
 
 
 def _classify(exc):
@@ -92,7 +96,13 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
             continue
         for attempt in range(attempts):
             try:
-                text = transport(base_url, name, messages, max_tokens, timeout)
+                result = transport(base_url, name, messages, max_tokens, timeout)
+                text, returned = result if isinstance(result, tuple) else (result, None)
+                if sensitive is not False and returned and returned.strip().lower() not in {m.lower() for m in config.llm_sensitive_allowlist()}:
+                    # the proxy answered with another model than the one asked: discard the answer, never retry
+                    # or fall back (the caller re-queues the item). Names only in the log, never any text.
+                    log.warning("model mismatch for real leak text: asked %s, proxy returned %s; result discarded", name, returned)
+                    raise ModelMismatchError(f"proxy returned {returned!r} for {name!r}; result discarded")
                 health.record_success(name)
                 return text
             except EmptyReply as exc:  # not an outage: no health charge, no point retrying quickly

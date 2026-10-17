@@ -65,7 +65,8 @@ def test_real_watchlist_entries_from_the_db(tmp_path):
 
 def test_context_signals_and_israel_is_a_separate_category():
     s = find_signals("dump from ramallah: user@shop.ps, +970 599 123456, price 500 ₪, west bank")
-    assert {"domain .ps", "phone +970/+972", "shekel", "west bank"} <= set(s.palestine_signals) and not s.israel_signals
+    assert {"domain .ps", "phone +970"} == set(s.strong_signals)
+    assert {"shekel", "west bank", "city ramallah"} <= set(s.weak_signals) and not s.israel_signals
     il = find_signals("Israeli customers from Tel Aviv, shop.co.il")
     assert il.israel_signals and not il.palestine_signals
 
@@ -180,8 +181,8 @@ def test_backfill_leaks_get_exactly_the_same_outcome_as_live_leaks(tmp_path):
         leak_analyzer.run_preliminary(c, WL + HINT, call=FakeLLM([a for *_, a in cases]))
         outcomes[origin] = [status_of(c, i) for i in range(1, len(cases) + 1)]
     assert outcomes["live"] == outcomes["backfill"]
-    assert [o[1] for o in outcomes["backfill"]] == ["b_palestine", "a_confirmed", "c_israel_only", "b_lenient", "b_lenient", "archive", "b_lenient"]
-    assert [o[0] for o in outcomes["backfill"]].count("skipped_low_interest") == 1  # only the irrelevant one: archive_no_reply
+    assert [o[1] for o in outcomes["backfill"]] == ["b_palestine", "a_confirmed", "c_israel_only", "b_lenient", "archive", "archive", "b_lenient"]
+    assert [o[0] for o in outcomes["backfill"]].count("skipped_low_interest") == 2  # the irrelevant one + the generic hint-only name (archive_no_reply, logged for review)
 
 
 def test_reply_queue_priority_live_first_then_backfill_oldest_last(conn):
@@ -304,3 +305,69 @@ def test_only_an_explicit_false_makes_a_call_non_sensitive(tmp_path):
             llm_client.call_llm("openai/gpt-oss-20b", [], sensitive=flag, chain=["openai/gpt-oss-20b"],
                                 transport=lambda *a: seen.append(a) or "x", health=ModelHealth(tmp_path / "h.db"))
     assert not seen
+
+
+# ---- D-034: strong vs weak Palestinian signals; generic hint-only names ------------------------------------
+@pytest.mark.parametrize("text,strong", [
+    ("وزارة الصحة staff mail a@health.gov.ps", True), ("وزارة الصحة staff mail a@clinic.edu.ps", True),
+    ("وزارة الصحة staff +970599123456", True), ("وزارة الصحة staff 00970 59 123456", True),
+    ("وزارة الصحة staff +972 54 123456", False), ("وزارة الصحة employees paid in shekel ₪", False),
+    ("وزارة الصحة employees Jerusalem and Ramallah", False), ("وزارة الصحة employees West Bank and Gaza", False),
+    ("وزارة الصحة employees 0599123456", False)])
+def test_only_a_ps_domain_or_plus970_promotes_a_generic_name(text, strong):
+    r = watchlist.match(text, HINT)
+    assert (r.confirmed == ["وزارة الصحة"]) is strong
+    if not strong:
+        assert r.hints == ["وزارة الصحة"] and r.weak_hint_only == ["وزارة الصحة"]  # visible, never dropped
+
+
+def test_generic_name_without_strong_signal_is_logged_for_review_and_never_auto_replied(conn):
+    lid = add_leak(conn, "t-80", "ministry staff", "وزارة الصحة employees salaries in shekel, Jerusalem office")
+    strong = add_leak(conn, "t-81", "ministry staff", "وزارة الصحة employees mail a@health.gov.ps")
+    leak_analyzer.run_preliminary(conn, WL + HINT, call=FakeLLM([answer(0.4, interest="high"), answer(0.4, interest="low")]))
+    assert status_of(conn, lid) == ("skipped_low_interest", "archive")  # not queued even though the LLM was interested
+    log = conn.execute("SELECT source, evidence FROM geo_ambiguous_log WHERE leak_id = ?", (lid,)).fetchall()
+    assert [r["source"] for r in log] == ["reply_decision"] and "وزارة الصحة" in log[0]["evidence"]
+    assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE leak_id = ?", (lid,)).fetchone()[0] == 1  # stored and analysed
+    assert status_of(conn, strong) == ("queued", "a_confirmed") and not conn.execute(
+        "SELECT 1 FROM geo_ambiguous_log WHERE leak_id = ?", (strong,)).fetchone()
+
+
+def test_independent_palestine_evidence_still_queues_a_generic_name_leak(conn):
+    lid = add_leak(conn, "t-82", "x", "وزارة الصحة data from a ramallah clinic")
+    leak_analyzer.run_preliminary(conn, WL + HINT, call=FakeLLM(answer(0.92, interest="high")))
+    assert status_of(conn, lid) == ("queued", "b_palestine")  # the model's palestine label is separate evidence
+
+
+# ---- P8-C / D-017: the model the proxy reports must be allow-listed for real leak text ----------------------
+def test_model_returned_by_the_proxy_is_checked_after_the_fact(tmp_path, caplog):
+    import logging
+    from core import llm_client
+    from core.model_health import ModelHealth
+    allowed = "nvidia/nemotron-3-super-120b-a12b"
+    calls = []
+
+    def swapped(base, model, msgs, mt, to):
+        calls.append(model)
+        return "SECRET REPLY TEXT", "openai/gpt-oss-20b"  # the proxy answered with another model
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(llm_client.ModelMismatchError) as err:
+            llm_client.call_llm(allowed, [], chain=[allowed, "openai/gpt-oss-20b"], transport=swapped, sleep=lambda s: None,
+                                health=ModelHealth(tmp_path / "h.db"))
+    assert isinstance(err.value, LLMUnavailableError) and len(calls) == 1  # discarded, no retry, no fallback
+    assert "SECRET REPLY TEXT" not in caplog.text and "SECRET REPLY TEXT" not in str(err.value)
+    assert "gpt-oss-20b" in caplog.text
+    ok = llm_client.call_llm(allowed, [], chain=[allowed], transport=lambda *a: ("fine", allowed), health=ModelHealth(tmp_path / "h2.db"))
+    assert ok == "fine"
+    no_field = llm_client.call_llm(allowed, [], chain=[allowed], transport=lambda *a: ("fine", None), health=ModelHealth(tmp_path / "h3.db"))
+    assert no_field == "fine"  # a proxy that reports no model cannot be checked (documented limit)
+    synthetic = llm_client.call_llm(allowed, [], sensitive=False, chain=[allowed], transport=lambda *a: ("fine", "openai/gpt-oss-20b"),
+                                    health=ModelHealth(tmp_path / "h4.db"))
+    assert synthetic == "fine"  # synthetic text may come from any model
+
+
+def test_analyzer_requeues_a_mismatched_answer_and_stores_nothing(conn):
+    from core import llm_client
+    lid = add_leak(conn, "t-83", "x", "body")
+    result = leak_analyzer.run_preliminary(conn, WL, call=FakeLLM(llm_client.ModelMismatchError("proxy returned another model")))
+    assert result.unavailable == [lid] and conn.execute("SELECT COUNT(*) FROM leak_analysis").fetchone()[0] == 0

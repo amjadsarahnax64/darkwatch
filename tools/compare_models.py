@@ -59,7 +59,7 @@ def run_sample(model, text, transport=None):
         reply = transport(config.LLM_PROXY_URL, model, [{"role": "user", "content": PROMPT + text}], 1500, config.LLM_TIMEOUT_S)
     except Exception as exc:  # noqa: BLE001
         return {"valid": False, "signal": "-", "seconds": time.time() - started, "error": type(exc).__name__}
-    valid, signal = parse_signal(reply)
+    valid, signal = parse_signal(reply[0] if isinstance(reply, tuple) else reply)
     return {"valid": valid, "signal": signal, "seconds": time.time() - started, "error": ""}
 
 
