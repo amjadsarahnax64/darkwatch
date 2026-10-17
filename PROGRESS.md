@@ -343,3 +343,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: git clean at 9c1dbe2; pytest 273 passed; run_acceptance --phase 10: 17 pass 0 fail
 - Decisions: none new
 - Next: tag phase 10, stop for owner
+
+## [2026-10-18 00:13] Phase 11 -- Dashboard on 127.0.0.1:8090 (read-only, offline, escaped) with alert r
+- What: Dashboard on 127.0.0.1:8090 (read-only, offline, escaped) with alert review states
+- Files: dashboard/ core/alert_states.py core/db.py tools/run_dashboard.py tests/test_dashboard.py DECISIONS_LOCAL.md phases/11_dashboard/NOTES.md
+- Tests: pytest tests/test_dashboard.py 23 passed (real server, injection payloads)
+- Decisions: D-040
+- Next: full tests + acceptance phase 11

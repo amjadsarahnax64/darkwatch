@@ -1,0 +1,230 @@
+"""DarkWatch dashboard: a READ-ONLY viewer over the main database.
+
+* reads through a read-only SQLite connection (mode=ro + query_only); the single write it can trigger (an alert's review
+  state) is delegated to core.alert_states, so no write SQL lives in this package;
+* binds to loopback only (see dashboard/server.py), never 8080/8081, no external scripts, fonts or images (offline);
+* every text that can come from a leak (titles, authors, alert messages, quotes, hidden content, links, file names...)
+  is rendered through Jinja autoescape; links found in leaks are shown as plain text, NEVER as clickable <a href>;
+* israel_only leaks have their own section with no banner/alert styling (decision 6); the ambiguous list is a plain list.
+"""
+import hashlib
+import hmac
+from contextlib import contextmanager
+import json
+import secrets
+import sqlite3
+from pathlib import Path
+from urllib.parse import urlparse
+
+from flask import Flask, abort, redirect, render_template, request, url_for
+
+from core import alert_states, block_detector, checkpoints, config, db, reply_variants, site_guard
+from adapters.darkforums import reply, selectors
+
+PAGE_SIZE = 50
+ALLOWED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+
+
+def _like(text):
+    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def create_app(db_path=None, data_dir=None, port=None):
+    app = Flask(__name__)
+    app.config["DB_PATH"] = str(db_path or db.DB_PATH)
+    app.config["DATA_DIR"] = Path(data_dir) if data_dir else config.DATA_DIR
+    app.config["CSRF_SECRET"] = secrets.token_bytes(32)
+    app.config["EXPECTED_PORT"] = port
+    app.jinja_env.autoescape = True
+
+    @contextmanager
+    def read():
+        conn = sqlite3.connect(f"file:{app.config['DB_PATH']}?mode=ro", uri=True, timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only=ON")
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def csrf_token():
+        return hmac.new(app.config["CSRF_SECRET"], b"alert-state", hashlib.sha256).hexdigest()
+
+    @app.before_request
+    def only_loopback_host():
+        host = (request.host or "").rsplit(":", 1)[0]
+        if host not in ALLOWED_HOSTS:  # DNS-rebinding protection: only the loopback names are served
+            abort(400)
+
+    @app.after_request
+    def headers(resp):
+        resp.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
+                                                   "base-uri 'none'; frame-ancestors 'none'")
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.context_processor
+    def common():
+        blocked = block_detector.is_blocked(app.config["DATA_DIR"])
+        return {"blocked": blocked, "csrf": csrf_token(),
+                "blocked_info": (block_detector.flag_path(app.config["DATA_DIR"]).read_text(errors="replace")[:300] if blocked else "")}
+
+    def page_args():
+        try:
+            page = max(1, int(request.args.get("page", 1)))
+        except ValueError:
+            page = 1
+        return page, (page - 1) * PAGE_SIZE
+
+    # ------------------------------------------------------------------ overview
+    @app.get("/")
+    def overview():
+        with read() as c:
+            one = lambda q, *a: c.execute(q, a).fetchone()[0]  # noqa: E731
+            counts = {
+                "leaks": one("SELECT COUNT(*) FROM leaks"), "backfill": one("SELECT COUNT(*) FROM leaks WHERE origin = 'backfill'"),
+                "analysed": one("SELECT COUNT(DISTINCT leak_id) FROM leak_analysis"),
+                "queued": one("SELECT COUNT(*) FROM leaks WHERE hidden_content_status = 'queued'"),
+                "revealed": one("SELECT COUNT(*) FROM leaks WHERE hidden_content_status = 'revealed'"),
+                "urgent_palestine": one("SELECT COUNT(*) FROM urgent_leaks WHERE geo_classification = 'palestine'"),
+                "urgent_israel": one("SELECT COUNT(*) FROM urgent_leaks WHERE geo_classification = 'israel_only'"),
+                "attention": one("SELECT COUNT(*) FROM leaks WHERE needs_manual_attention = 1"),
+                "ambiguous": one("SELECT COUNT(*) FROM geo_ambiguous_log"),
+            }
+            alert_counts = {r["state"]: r["n"] for r in c.execute("SELECT state, COUNT(*) AS n FROM alerts WHERE alert_type = 'palestine_leak' GROUP BY state")}
+            system_open = one("SELECT COUNT(*) FROM alerts WHERE alert_type != 'palestine_leak' AND state = 'new'")
+            backfill = {"last_page": checkpoints.get(c, "backfill_list_last_page", "-")}
+            health = [dict(r) for r in c.execute("SELECT model, status, consecutive_failures, last_error FROM model_health ORDER BY model")]
+        return render_template("overview.html", counts=counts, alert_counts=alert_counts, system_open=system_open, backfill=backfill,
+                               health=health, status=_system_status(app, read))
+
+    # ------------------------------------------------------------------ alerts
+    @app.get("/alerts")
+    def alerts():
+        state = request.args.get("state", "")
+        with read() as c:
+            where, args = ("AND a.state = ?", [state]) if state in alert_states.STATES else ("", [])
+            palestine = c.execute(f"SELECT a.*, l.title AS leak_title FROM alerts a LEFT JOIN leaks l ON l.id = a.leak_id "
+                                  f"WHERE a.alert_type = 'palestine_leak' {where} ORDER BY a.id DESC LIMIT 200", args).fetchall()
+            system = c.execute(f"SELECT a.* FROM alerts a WHERE a.alert_type != 'palestine_leak' {where} ORDER BY a.id DESC LIMIT 200", args).fetchall()
+        return render_template("alerts.html", palestine=palestine, system=system, states=alert_states.STATES, selected=state)
+
+    @app.post("/alerts/<int:alert_id>/state")
+    def alert_state(alert_id):
+        if not hmac.compare_digest(request.form.get("csrf", ""), csrf_token()):
+            abort(403)
+        new_state = request.form.get("state", "")
+        if new_state not in alert_states.STATES:
+            abort(400)
+        if not alert_states.set_state(app.config["DB_PATH"], alert_id, new_state, request.form.get("note", "")):
+            abort(404)
+        return redirect(url_for("alerts"), code=303)
+
+    # ------------------------------------------------------------------ urgent view (+ israel_only section)
+    @app.get("/urgent")
+    def urgent():
+        with read() as c:
+            palestine = c.execute("SELECT id, title, actor, published_at, origin, hidden_content_status FROM urgent_leaks "
+                                  "WHERE geo_classification = 'palestine' ORDER BY id DESC LIMIT 200").fetchall()
+            israel = c.execute("SELECT id, title, actor, published_at, origin, hidden_content_status FROM urgent_leaks "
+                               "WHERE geo_classification = 'israel_only' ORDER BY id DESC LIMIT 200").fetchall()
+        return render_template("urgent.html", palestine=palestine, israel=israel)
+
+    # ------------------------------------------------------------------ leaks
+    @app.get("/leaks")
+    def leaks():
+        page, offset = page_args()
+        q, geo_f, status_f, origin_f = (request.args.get(k, "").strip() for k in ("q", "geo", "status", "origin"))
+        clauses, args = [], []
+        if q:
+            clauses.append("(l.title LIKE ? ESCAPE '\\' OR l.description LIKE ? ESCAPE '\\' OR l.actor LIKE ? ESCAPE '\\')")
+            args += [_like(q)] * 3
+        if status_f:
+            clauses.append("l.hidden_content_status = ?")
+            args.append(status_f)
+        if origin_f in ("live", "backfill"):
+            clauses.append("l.origin = ?")
+            args.append(origin_f)
+        if geo_f:
+            clauses.append("(SELECT geo_classification FROM leak_analysis a WHERE a.leak_id = l.id ORDER BY a.analyzed_at DESC, a.id DESC LIMIT 1) = ?")
+            args.append(geo_f)
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with read() as c:
+            total = c.execute(f"SELECT COUNT(*) FROM leaks l {where}", args).fetchone()[0]
+            rows = c.execute(f"SELECT l.id, l.title, l.actor, l.published_at, l.origin, l.hidden_content_status, l.needs_manual_attention, "
+                             f"(SELECT geo_classification FROM leak_analysis a WHERE a.leak_id = l.id ORDER BY a.analyzed_at DESC, a.id DESC LIMIT 1) AS geo "
+                             f"FROM leaks l {where} ORDER BY l.id DESC LIMIT ? OFFSET ?", [*args, PAGE_SIZE, offset]).fetchall()
+        return render_template("leaks.html", rows=rows, total=total, page=page, pages=max(1, -(-total // PAGE_SIZE)),
+                               q=q, geo=geo_f, status=status_f, origin=origin_f)
+
+    @app.get("/leaks/<int:leak_id>")
+    def leak_detail(leak_id):
+        with read() as c:
+            leak = c.execute("SELECT * FROM leaks WHERE id = ?", (leak_id,)).fetchone()
+            if leak is None:
+                abort(404)
+            raw = c.execute("SELECT hidden_body_text_raw, hidden_links_raw, reply_status FROM raw_leaks WHERE id = ?", (leak["raw_leak_id"],)).fetchone()
+            analyses = c.execute("SELECT * FROM leak_analysis WHERE leak_id = ? ORDER BY analyzed_at DESC, id DESC", (leak_id,)).fetchall()
+            deep = c.execute("SELECT * FROM palestine_deep_analysis WHERE leak_id = ?", (leak_id,)).fetchone()
+            alerts_ = c.execute("SELECT * FROM alerts WHERE leak_id = ? ORDER BY id DESC", (leak_id,)).fetchall()
+            links = c.execute("SELECT url, found_in FROM leak_links WHERE leak_id = ? ORDER BY id", (str(leak_id),)).fetchall()
+            interactions = c.execute("SELECT * FROM site_interactions WHERE leak_id = ? ORDER BY id", (leak_id,)).fetchall()
+            ambiguous = c.execute("SELECT * FROM geo_ambiguous_log WHERE leak_id = ? ORDER BY id", (leak_id,)).fetchall()
+        entities, evidence = [], ""
+        if deep and deep["affected_entities"]:
+            try:
+                stored = json.loads(deep["affected_entities"])
+                entities, evidence = stored.get("entities", []), stored.get("evidence", "")
+            except (ValueError, AttributeError):
+                entities = []
+        try:
+            images = json.loads(leak["images_json"] or "[]")
+        except ValueError:
+            images = []
+        return render_template("leak.html", leak=leak, raw=raw, analyses=analyses, deep=deep, entities=entities, evidence=evidence,
+                               alerts=alerts_, links=links, images=images, interactions=interactions, ambiguous=ambiguous)
+
+    # ------------------------------------------------------------------ attention / geo review / replies
+    @app.get("/attention")
+    def attention():
+        with read() as c:
+            rows = c.execute("SELECT id, title, hidden_content_status, reply_note, origin FROM leaks WHERE needs_manual_attention = 1 ORDER BY id DESC LIMIT 200").fetchall()
+        return render_template("attention.html", rows=rows)
+
+    @app.get("/geo-review")
+    def geo_review():
+        with read() as c:
+            rows = c.execute("SELECT g.*, l.title FROM geo_ambiguous_log g LEFT JOIN leaks l ON l.id = g.leak_id ORDER BY g.id DESC LIMIT 200").fetchall()
+        return render_template("geo_review.html", rows=rows)
+
+    @app.get("/replies")
+    def replies():
+        with read() as c:
+            rows = c.execute("SELECT s.*, l.title FROM site_interactions s LEFT JOIN leaks l ON l.id = s.leak_id ORDER BY s.id DESC LIMIT 200").fetchall()
+            caps = {"reason": reply.check_caps(c, real_host=True)}
+            queue = [dict(r) for r in c.execute("SELECT id, title, origin, reply_layer FROM leaks WHERE hidden_content_status = 'queued' ORDER BY id LIMIT 100")]
+        return render_template("replies.html", rows=rows, caps=caps, queue=queue,
+                               limits={"hour": config.REPLY_MAX_PER_HOUR, "day": config.REPLY_MAX_PER_DAY, "first_hour": config.REPLY_FIRST_HOUR_MAX})
+
+    @app.get("/healthz")
+    def healthz():
+        return "ok", 200, {"Content-Type": "text/plain; charset=utf-8"}
+
+    return app
+
+
+def _system_status(app, read):
+    data_dir = app.config["DATA_DIR"]
+    return {
+        "blocked_flag": block_detector.is_blocked(data_dir),
+        "pilot_gate_open": site_guard.gate_open(data_dir),
+        "pilot_done": (data_dir / site_guard.DONE_FLAG).exists(),
+        "reply_switch": config.ENABLE_AUTO_REPLY,
+        "kill_reply": config.is_killed("reply"), "kill_backfill": config.is_killed("backfill"), "kill_live": config.is_killed("live"),
+        "wordings_approved": reply_variants.is_approved(),
+        "hidden_structure_known": reply.structure_known(selectors.load()),
+        "llm_chain": list(config.llm_text_chain()), "llm_standby": list(config.llm_standby_models()),
+        "sensitive_allowlist": list(config.llm_sensitive_allowlist()),
+    }

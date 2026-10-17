@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% block title %}overview{% endblock %}
+{% block body %}
+<h2>Overview</h2>
+<section class="cards">
+<div class="card"><b>{{ counts.leaks }}</b> leaks ({{ counts.backfill }} from backfill)</div>
+<div class="card"><b>{{ counts.analysed }}</b> analysed</div>
+<div class="card"><b>{{ counts.queued }}</b> queued for reply</div>
+<div class="card"><b>{{ counts.revealed }}</b> revealed</div>
+<div class="card"><b>{{ counts.urgent_palestine }}</b> Palestine (urgent)</div>
+<div class="card"><b>{{ counts.urgent_israel }}</b> israel_only (separate section, no alert)</div>
+<div class="card"><b>{{ counts.attention }}</b> need attention</div>
+<div class="card"><b>{{ counts.ambiguous }}</b> in the geo review list</div>
+</section>
+<h3>Palestine alerts by review state</h3>
+<p>{% for s in ['new', 'seen', 'confirmed', 'false_positive'] %}<a href="{{ url_for('alerts', state=s) }}">{{ s }}: {{ alert_counts.get(s, 0) }}</a> &nbsp; {% endfor %}
+&nbsp; system alerts still new: {{ system_open }}</p>
+<h3>System status</h3>
+<table class="kv">
+<tr><td>BLOCKED.flag</td><td>{{ 'PRESENT (everything stopped)' if status.blocked_flag else 'none' }}</td></tr>
+<tr><td>Pilot gate</td><td>{{ 'open' if status.pilot_gate_open else 'closed' }}{% if status.pilot_done %} (pilot done){% endif %}</td></tr>
+<tr><td>Auto-reply switch</td><td>{{ 'ON' if status.reply_switch else 'OFF' }}; kill flags: reply={{ status.kill_reply }}, backfill={{ status.kill_backfill }}, live={{ status.kill_live }}</td></tr>
+<tr><td>Reply wordings approved by the owner</td><td>{{ status.wordings_approved }}</td></tr>
+<tr><td>Hidden-content structure known (real site)</td><td>{{ status.hidden_structure_known }} {% if not status.hidden_structure_known %}(real replies are impossible){% endif %}</td></tr>
+<tr><td>Backfill checkpoint (last page)</td><td>{{ backfill.last_page }}</td></tr>
+<tr><td>LLM chain (active)</td><td dir="ltr">{{ status.llm_chain | join(', ') }}</td></tr>
+<tr><td>LLM standby</td><td dir="ltr">{{ status.llm_standby | join(', ') }}</td></tr>
+<tr><td>Real leak text may go only to</td><td dir="ltr">{{ status.sensitive_allowlist | join(', ') }}</td></tr>
+</table>
+<h3>Model health</h3>
+{% if health %}<table><tr><th>model</th><th>status</th><th>failures</th><th>last error</th></tr>
+{% for h in health %}<tr><td dir="ltr">{{ h.model }}</td><td>{{ h.status }}</td><td>{{ h.consecutive_failures }}</td><td dir="auto">{{ h.last_error }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No health records yet.</p>{% endif %}
+{% endblock %}

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DarkWatch - {% block title %}dashboard{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{% if blocked %}
+<div class="blocked-banner" role="alert"><strong>BLOCK DETECTED - ALL ACTIVITY STOPPED.</strong> data/BLOCKED.flag exists. The owner must check the situation and delete the flag by hand.
+<span dir="auto" class="flagtext">{{ blocked_info }}</span></div>
+{% endif %}
+<header><h1>DarkWatch</h1>
+<nav>
+<a href="{{ url_for('overview') }}">Overview</a>
+<a href="{{ url_for('alerts') }}">Alerts</a>
+<a href="{{ url_for('urgent') }}">Urgent</a>
+<a href="{{ url_for('leaks') }}">Leaks</a>
+<a href="{{ url_for('attention') }}">Needs attention</a>
+<a href="{{ url_for('geo_review') }}">Geo review</a>
+<a href="{{ url_for('replies') }}">Replies</a>
+</nav></header>
+<main>{% block body %}{% endblock %}</main>
+<footer>Local dashboard (127.0.0.1) - read-only viewer; the only action is the review state of an alert.</footer>
+</body>
+</html>

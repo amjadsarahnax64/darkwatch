@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% import "_macros.html" as m %}{% block title %}alerts{% endblock %}
+{% block body %}
+<h2>Alerts</h2>
+<p>Filter: <a href="{{ url_for('alerts') }}">all</a>{% for s in states %} | <a href="{{ url_for('alerts', state=s) }}">{{ s }}</a>{% endfor %}{% if selected %} (showing: {{ selected }}){% endif %}</p>
+<section id="palestine-alerts"><h3>Palestine alerts</h3>
+{% if palestine %}<table><tr><th>#</th><th>severity</th><th>state</th><th>message</th><th>leak</th><th>created</th><th>review</th></tr>
+{% for a in palestine %}<tr class="sev-{{ a.severity }}"><td>{{ a.id }}</td><td>{{ a.severity }}</td><td>{{ m.state_badge(a.state) }}</td><td dir="auto">{{ a.message }}</td>
+<td>{% if a.leak_id %}{{ m.leak_link(a.leak_id, a.leak_title) }}{% endif %}</td><td>{{ a.created_at }}</td><td>{{ m.state_form(a, csrf) }}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">None.</p>{% endif %}</section>
+<section id="system-alerts"><h3>System alerts</h3>
+{% if system %}<table><tr><th>#</th><th>type</th><th>severity</th><th>state</th><th>message</th><th>created</th><th>review</th></tr>
+{% for a in system %}<tr><td>{{ a.id }}</td><td>{{ a.alert_type }}</td><td>{{ a.severity }}</td><td>{{ m.state_badge(a.state) }}</td><td dir="auto">{{ a.message }}</td><td>{{ a.created_at }}</td><td>{{ m.state_form(a, csrf) }}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">None.</p>{% endif %}</section>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% macro leak_link(id, title) %}<a href="{{ url_for('leak_detail', leak_id=id) }}" dir="auto">{{ title or ('leak #' ~ id) }}</a>{% endmacro %}
+{% macro state_badge(state) %}<span class="badge state-{{ state }}">{{ state }}</span>{% endmacro %}
+{% macro state_form(alert, csrf) %}
+<form method="post" action="{{ url_for('alert_state', alert_id=alert['id']) }}" class="inline">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{% for s in ['new', 'seen', 'confirmed', 'false_positive'] %}<button name="state" value="{{ s }}"{% if alert['state'] == s %} disabled{% endif %}>{{ s }}</button>{% endfor %}
+</form>
+{% endmacro %}

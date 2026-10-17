@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% import "_macros.html" as m %}{% block title %}replies{% endblock %}
+{% block body %}
+<h2>Replies</h2>
+<p>Pacing limits (decision 18): {{ limits.hour }} per hour, {{ limits.first_hour }} in the first hour, {{ limits.day }} per day. Real-host cap state: {{ caps.reason or 'no cap reached' }}.</p>
+<h3>Reply queue ({{ queue | length }}, in database order)</h3>
+{% if queue %}<ul>{% for q in queue %}<li>{{ m.leak_link(q.id, q.title) }} - {{ q.origin }} / {{ q.reply_layer }}</li>{% endfor %}</ul>{% else %}<p class="muted">Empty.</p>{% endif %}
+<h3>Sent / attempted</h3>
+{% if rows %}<table><tr><th>#</th><th>when</th><th>status</th><th>wording</th><th>thread</th><th>leak</th></tr>
+{% for r in rows %}<tr><td>{{ r.id }}</td><td>{{ r.performed_at }}</td><td>{{ r.status }}</td><td dir="auto">{{ r.reply_variant }}</td><td>{{ r.thread_id }}</td><td>{% if r.leak_id %}{{ m.leak_link(r.leak_id, r.title) }}{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">No replies yet.</p>{% endif %}
+{% endblock %}

@@ -93,7 +93,8 @@ CREATE TABLE IF NOT EXISTS alerts (
   alert_type TEXT CHECK (alert_type IN
     ('palestine_leak','system_block','session_expired','captcha_detected','script_stopped')),
   severity TEXT CHECK (severity IN ('normal','critical')),
-  message TEXT, created_at DATETIME, acknowledged BOOLEAN NOT NULL DEFAULT 0
+  message TEXT, created_at DATETIME, acknowledged BOOLEAN NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'new', state_updated_at DATETIME, state_note TEXT
 );
 -- one Palestine alert and one deep-analysis row per leak (a later full pass UPDATES the row, never a second alert)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_one_palestine_per_leak ON alerts(leak_id) WHERE alert_type = 'palestine_leak';
@@ -126,6 +127,14 @@ CREATE TABLE IF NOT EXISTS model_health (
   model TEXT PRIMARY KEY, consecutive_failures INTEGER NOT NULL DEFAULT 0,
   status TEXT CHECK (status IN ('healthy','unhealthy')), cooldown_until DATETIME, last_error TEXT
 );
+
+-- owner review state of an alert: new | seen | confirmed | false_positive (validated by triggers so migrated tables are covered too)
+CREATE TRIGGER IF NOT EXISTS alerts_state_valid_insert BEFORE INSERT ON alerts
+WHEN NEW.state NOT IN ('new','seen','confirmed','false_positive')
+BEGIN SELECT RAISE(ABORT, 'invalid alert state'); END;
+CREATE TRIGGER IF NOT EXISTS alerts_state_valid_update BEFORE UPDATE OF state ON alerts
+WHEN NEW.state NOT IN ('new','seen','confirmed','false_positive')
+BEGIN SELECT RAISE(ABORT, 'invalid alert state'); END;
 
 -- raw layer is immutable: only reply_status / hidden_* may change; rows are never deleted
 CREATE TRIGGER IF NOT EXISTS raw_leaks_no_scraped_update
@@ -197,6 +206,10 @@ def _migrate(conn):
         conn.execute("ALTER TABLE leaks ADD COLUMN origin TEXT NOT NULL DEFAULT 'live'")
     if "reply_layer" not in leak_cols:
         conn.execute("ALTER TABLE leaks ADD COLUMN reply_layer TEXT")
+    alert_cols = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
+    for column, ddl in (("state", "TEXT NOT NULL DEFAULT 'new'"), ("state_updated_at", "DATETIME"), ("state_note", "TEXT")):
+        if column not in alert_cols:  # migration note: older databases get the alert-state columns here (D-040)
+            conn.execute(f"ALTER TABLE alerts ADD COLUMN {column} {ddl}")
     if "needs_manual_attention" not in leak_cols:
         conn.execute("ALTER TABLE leaks ADD COLUMN needs_manual_attention BOOLEAN NOT NULL DEFAULT 0")
     if "reply_note" not in leak_cols:
