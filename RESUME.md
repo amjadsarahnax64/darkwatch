@@ -1,11 +1,11 @@
 # RESUME -- where I am
 
-- Current phase: 2
-- Status: DONE and confirmed by owner conditional on acceptance PASS (see Last acceptance run); next is phase 3
-- Last completed step: hint_only watchlist (D-009), raw_leaks duplicate insert skipped via RAISE(IGNORE)
-- Next exact action: if acceptance phase 2 PASS, re-tag not needed (phase-2-done exists); start phase 3 (safety layer)
+- Current phase: 3
+- Status: IN PROGRESS (just started)
+- Last completed step: phase 2 confirmed by owner (acceptance PASS after D-009)
+- Next exact action: write core/rate_limiter.py and core/discord_notify.py
 - Files in flight: none
-- Failing criteria now: none
-- Known issues / blockers: phase 6 must use INSERT OR IGNORE + cursor.rowcount; phase 8 hint-only rule in D-009
-- Last acceptance run: see below
-- Owner confirmations so far: phases 1 and 2 (phase 2 if re-run PASS)
+- Failing criteria now: unknown
+- Known issues / blockers: phase 6 must use INSERT OR IGNORE + cursor.rowcount; phase 8 hint-only rule (D-009)
+- Last acceptance run: phase 2 PASS
+- Owner confirmations so far: phases 1, 2
