@@ -186,3 +186,11 @@ Template:
 - Raw HTML in data/raw_html/ NOT purged: deletion cannot be undone (the request budget is used up), so the owner decides; recommendation: purge after the owner has reviewed and approved the sanitised fixtures.
 - Spec reference: audit log phase 6
 - Deviation from spec: no
+
+### D-027 [2026-10-17] Phase 6 confirmed; raw HTML purged; hidden-content decision (option C is FINAL)
+- Owner confirmed phase 6 (P6.M2) after reviewing the rebuilt sanitised fixtures (only generic UI vocabulary, no names or titles, nothing tracked). Fixtures stay UNTRACKED until the owner says otherwise (later decision whether to commit them).
+- data/raw_html/ was deleted with `capture_samples.py --purge-raw` (0 files left). The real-request counter stays at 6/6, so the capture tool can no longer contact the site; the raw pages cannot be recreated (re-sanitising is no longer possible, the current fixtures are final unless a new capture is allowed).
+- Owner check tool for P6.M1: `.venv/bin/python tools/check_fixtures.py` (offline, prints counts and field names only). Result today: list 20 threads, 0 errors; thread_leak_unlock: 1 post, 1 image, 2 code blocks; hidden_content_status pending.
+- HIDDEN-CONTENT DECISION (owner, FINAL, option C): the real hidden-content / reply-to-unlock markup stays unknown until a locked thread is seen in phase 9 / the pilot. FAIL CLOSED: in phase 9, if the hidden-content structure is not known (selectors.hidden_content_css empty or the reveal page cannot be recognised), the system NEVER replies automatically; it records the thread as needing manual attention, alerts the owner (dashboard alert, no Discord unless it is an operational emergency) and waits. Phase 9 must implement and test this guard (reply refused while the structure is unknown).
+- Spec reference: owner message 2026-10-17; D-025
+- Deviation from spec: no

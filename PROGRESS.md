@@ -224,3 +224,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 6: 19 pass 0 fail; pytest 151 passed
 - Decisions: none new
 - Next: tag phase 6, stop for owner
+
+## [2026-10-17 21:33] Phase 6 -- Phase 6 confirmed by owner; raw HTML purged; fixture check tool; hidde
+- What: Phase 6 confirmed by owner; raw HTML purged; fixture check tool; hidden-content option C recorded
+- Files: tools/check_fixtures.py DECISIONS_LOCAL.md
+- Tests: check_fixtures: 20 threads, 1 post/1 image/2 code blocks, RESULT OK; raw_html empty
+- Decisions: D-027
+- Next: start phase 7
