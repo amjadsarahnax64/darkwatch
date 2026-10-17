@@ -1,11 +1,11 @@
 # RESUME -- where I am
 
 - Current phase: 3
-- Status: IN PROGRESS (safety layer built, acceptance not yet run)
-- Last completed step: rate_limiter, block_detector, discord_notify, hooks, tests (40 passed)
-- Next exact action: auditor + proposer for phase 3, tag, STOP. P3.M1 owner runs: .venv/bin/python tools/test_discord.py
+- Status: DONE - waiting for owner confirmation (P3.M1 Discord check, P3.M2)
+- Last completed step: acceptance phase 3 PASS (25/25), auditor concerns fixed (D-011), proposer done
+- Next exact action: STOP; wait for owner; then phase 4 (LLM access)
 - Files in flight: none
-- Failing criteria now: unknown
-- Known issues / blockers: phase 6 must use INSERT OR IGNORE + cursor.rowcount; phase 8 hint-only rule (D-009)
-- Last acceptance run: phase 2 PASS
+- Failing criteria now: none (2 MANUAL pending)
+- Known issues / blockers: D-011 additions need owner OK; phase 5 must route every request through one function (guard + limiter + loopback/gate + detector)
+- Last acceptance run: phase 3 PASS
 - Owner confirmations so far: phases 1, 2

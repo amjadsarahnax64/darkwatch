@@ -52,3 +52,30 @@ P2-E. Record the checkpoints deviation as an OPEN question
 - What: add OPEN_QUESTIONS_LOCAL entry: checkpoints has no page column (D-005) while the checklist expects resume-by-page; propose key convention `backfill:<forum>:page` and test resume from a stored value now rather than in phase 7.
 - Why: audit CONCERN; cheap to settle before the backfill code exists.
 - Cost: one entry + one test. Risk: none. Conflicts: none.
+
+## Phase 3 proposals (safety layer) -- proposer, 2026-10-17
+
+P3-A. Real-HTML regression corpus for the block detector (before phase 5 wires fetch_page)
+- What: after the phase 6 sample capture, add the cleaned real pages (list, thread, login) as "must NOT trip" fixtures to tests/test_safety.py; add synthetic "must trip" fixtures for Cloudflare 503 "Just a moment", DDoS-Guard, Error 1020, image CAPTCHA, "Too many requests".
+- Why: D-011 patterns are tuned on invented HTML; the real login page may load a captcha script (D-011 item 5 would then halt the system on every login). Better to learn this offline than during the pilot.
+- Cost: ~1 hour, fixtures + 10 test lines. Risk: low. Conflicts: none (owner decision 12 allows the capture; fixtures are sanitized).
+
+P3-B. Single mandatory fetch path with a test that proves it
+- What: in phase 5, route every request (GET, login POST, reply POST, image fetch, redirects) through one function that does guard_startup, wait_turn, loopback/PILOT_GATE check, then block_detector.inspect; add a test that greps the source for any direct requests/httpx/urllib call outside that module.
+- Why: audit CONCERN-3: the safety layer has no production caller yet; one bypassing call defeats rate limiting and block detection.
+- Cost: ~40 lines. Risk: low. Conflicts: none (matches CLAUDE.md fetch_page rule).
+
+P3-C. Shared block state across processes
+- What: persist the 403/429 window in data/rate_limiter.db (second table) or a small file so Backfill, Live Monitor and reply workers share one streak; also store last request kind so read-after-reply is spaced by the reply delay.
+- Why: D-011 leaves the streak per process (3 processes could each see 2 of 403 and never trip) and the limiter spaces a read after a reply by only 2-5 s. Both reduce caution, which the owner rules say to avoid.
+- Cost: ~50 lines + concurrent test. Risk: low-medium (must keep BEGIN EXCLUSIVE short). Conflicts: P3.3 says one row, id=1 CHECK for the limiter table; add a separate table, do not alter that one. Needs owner OK since D-011 deferred it.
+
+P3-D. Owner confirmation of D-011 additions and Discord drill
+- What: ask the owner to approve the added rules (5-of-10 window, Cloudflare/DDoS-Guard phrases, captcha script on login = block) and to run tools for the webhook test (P3.M1); also add an end-to-end test of a "BLOCKED.flag present -> every entry point (backfill, live, reply, dashboard worker launcher) refuses" for each future entry point as they appear.
+- Why: D-011 says "owner may change"; P3.M1 is still pending. Also a flag-removal procedure (who deletes it and what to check first) should be written in TROUBLESHOOTING-style docs for the owner.
+- Cost: owner time 5 min; doc 10 lines. Risk: none. Conflicts: none.
+
+P3-E. Time source and clock-safety for the limiter
+- What: use time.monotonic only where cross-process is not needed, but keep wall-clock in the DB with a clamp: if last_request_at is in the future by more than max delay (clock jump, WSL resume), treat it as now. Add a test with a future timestamp.
+- Why: WSL2 clocks jump after sleep; a future timestamp would stall all requests for hours, or a past one would allow a burst.
+- Cost: ~10 lines + test. Risk: low. Conflicts: none.
