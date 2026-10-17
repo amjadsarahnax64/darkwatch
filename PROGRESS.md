@@ -63,3 +63,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: seed: 116 rows == 116 yaml items; pytest 10 passed
 - Decisions: D-008
 - Next: acceptance phase 2, stop for owner
+
+## [2026-10-17 17:53] Phase 2 -- hint_only watchlist, duplicate-safe raw_leaks insert (D-009)
+- What: hint_only watchlist, duplicate-safe raw_leaks insert (D-009)
+- Files: config/watchlist.yaml core/db.py scripts/seed_watchlist.py tests/test_db.py DECISIONS_LOCAL.md RESUME.md
+- Tests: pytest 12 passed; seed 116 rows, 24 hint_only
+- Decisions: D-009
+- Next: run acceptance phase 2, then phase 3

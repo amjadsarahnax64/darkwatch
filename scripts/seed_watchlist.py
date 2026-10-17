@@ -36,9 +36,9 @@ def seed(db_path=None, yaml_path=YAML_PATH):
         with conn:
             conn.execute("DELETE FROM watchlist_terms")
             conn.executemany(
-                "INSERT INTO watchlist_terms (term, term_type, canonical, aliases_json, language) VALUES (?,?,?,?,?)",
+                "INSERT INTO watchlist_terms (term, term_type, canonical, aliases_json, language, hint_only) VALUES (?,?,?,?,?,?)",
                 [(normalize_text(i["name"]), i["type"], i["name"],
-                  json.dumps(i.get("aliases") or [], ensure_ascii=False), i.get("language", "ar"))
+                  json.dumps(i.get("aliases") or [], ensure_ascii=False), i.get("language", "ar"), int(bool(i.get("hint_only"))))
                  for i in items])
         return conn.execute("SELECT COUNT(*) FROM watchlist_terms").fetchone()[0]
     finally:

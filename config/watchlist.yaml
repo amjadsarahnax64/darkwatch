@@ -1,5 +1,6 @@
 # Approved watchlist content: ../spec/project_docs/seed/watchlist_content_approved.md (owner-approved).
 # One entry = one canonical item. aliases: any alias match = confirmed match (after normalization).
+# hint_only: true = the canonical (generic, multi-country) name only hints; its qualified aliases still confirm.
 # Seeded into watchlist_terms by scripts/seed_watchlist.py (COUNT(*) must equal the number of entries).
 items:
   # --- cities
@@ -23,18 +24,18 @@ items:
   - {type: keyword, name: السلطة الفلسطينية, language: ar, aliases: [Palestinian Authority]}
   # --- banks
   - {type: bank, name: بنك فلسطين, language: ar, aliases: [Bank of Palestine]}
-  - {type: bank, name: البنك الوطني, language: ar, aliases: [National Bank Palestine]}
+  - {type: bank, name: البنك الوطني, hint_only: true, language: ar, aliases: [National Bank Palestine]}
   - {type: bank, name: بنك الاستثمار الفلسطيني, language: ar, aliases: [Palestine Investment Bank]}
   - {type: bank, name: مصرف الصفا, language: ar, aliases: [Al-Safa Bank, بنك الصفا]}
   - {type: bank, name: بنك القدس, language: ar, aliases: [Bank of Jerusalem]}
   - {type: bank, name: البنك الإسلامي الفلسطيني, language: ar, aliases: [Palestine Islamic Bank, بنك فلسطين الإسلامي]}
   - {type: bank, name: البنك الإسلامي العربي, language: ar, aliases: [Arab Islamic Bank]}
   - {type: bank, name: البنك الوطني الإسلامي, language: ar, aliases: [National Islamic Bank]}
-  - {type: bank, name: البنك العربي, language: ar, aliases: [Arab Bank Palestine]}
-  - {type: bank, name: بنك القاهرة عمان, language: ar, aliases: [Cairo Amman Bank Palestine]}
-  - {type: bank, name: بنك الإسكان, language: ar, aliases: [Housing Bank Palestine]}
-  - {type: bank, name: بنك الأردن, language: ar, aliases: [Bank of Jordan Palestine]}
-  - {type: bank, name: البنك الأهلي الأردني, language: ar, aliases: [Jordan Ahli Bank Palestine]}
+  - {type: bank, name: البنك العربي, hint_only: true, language: ar, aliases: [Arab Bank Palestine]}
+  - {type: bank, name: بنك القاهرة عمان, hint_only: true, language: ar, aliases: [Cairo Amman Bank Palestine]}
+  - {type: bank, name: بنك الإسكان, hint_only: true, language: ar, aliases: [Housing Bank Palestine]}
+  - {type: bank, name: بنك الأردن, hint_only: true, language: ar, aliases: [Bank of Jordan Palestine]}
+  - {type: bank, name: البنك الأهلي الأردني, hint_only: true, language: ar, aliases: [Jordan Ahli Bank Palestine]}
   - {type: company, name: بورصة فلسطين, language: ar, aliases: [Palestine Exchange]}
   # --- universities
   - {type: university, name: جامعة بيرزيت, language: ar, aliases: [Birzeit University, بيرزيت]}
@@ -52,30 +53,30 @@ items:
   - {type: university, name: جامعة فلسطين الدولية, language: ar, aliases: [Palestine International University]}
   - {type: university, name: جامعة فلسطين التقنية خضوري, language: ar, aliases: [Palestine Technical University Kadoorie, خضوري]}
   - {type: university, name: الجامعة الأهلية, language: ar, aliases: []}
-  - {type: university, name: جامعة الاستقلال, language: ar, aliases: [Al-Istiqlal University Jericho, Palestine Al-Istiqlal University]}
+  - {type: university, name: جامعة الاستقلال, hint_only: true, language: ar, aliases: [Al-Istiqlal University Jericho, Palestine Al-Istiqlal University]}
   - {type: university, name: جامعة دار الكلمة, language: ar, aliases: [Dar al-Kalima University]}
   # --- telecom
   - {type: telecom, name: بالتل, language: ar, aliases: [Paltel, Paltel Group]}
   - {type: telecom, name: جوال, language: ar, aliases: [Jawwal]}
   - {type: telecom, name: أوريدو فلسطين, language: ar, aliases: [Ooredoo Palestine, وطنية موبايل, Wataniya Mobile Palestine]}
-  - {type: telecom, name: حضارة, language: ar, aliases: [Hadara Palestine]}
+  - {type: telecom, name: حضارة, hint_only: true, language: ar, aliases: [Hadara Palestine]}
   # --- government
-  - {type: government, name: وزارة الداخلية, language: ar, aliases: [Palestinian Ministry of Interior]}
-  - {type: government, name: وزارة الخارجية والمغتربين, language: ar, aliases: [Palestinian Ministry of Foreign Affairs and Expatriates]}
-  - {type: government, name: وزارة المالية, language: ar, aliases: [Palestinian Ministry of Finance]}
-  - {type: government, name: وزارة التربية والتعليم العالي, language: ar, aliases: [Palestinian Ministry of Education and Higher Education]}
-  - {type: government, name: وزارة الصحة, language: ar, aliases: [Palestinian Ministry of Health]}
-  - {type: government, name: وزارة الاقتصاد الوطني, language: ar, aliases: [Palestinian Ministry of National Economy]}
-  - {type: government, name: وزارة العمل, language: ar, aliases: [Palestinian Ministry of Labour]}
-  - {type: government, name: وزارة الزراعة, language: ar, aliases: [Palestinian Ministry of Agriculture]}
-  - {type: government, name: وزارة النقل والمواصلات, language: ar, aliases: [Palestinian Ministry of Transport]}
-  - {type: government, name: وزارة الاتصالات وتكنولوجيا المعلومات, language: ar, aliases: [Palestinian Ministry of Telecommunications and Information Technology]}
-  - {type: government, name: وزارة الأشغال العامة والإسكان, language: ar, aliases: [Palestinian Ministry of Public Works and Housing]}
-  - {type: government, name: وزارة الحكم المحلي, language: ar, aliases: [Palestinian Ministry of Local Government]}
-  - {type: government, name: وزارة العدل, language: ar, aliases: [Palestinian Ministry of Justice]}
-  - {type: government, name: وزارة الأوقاف والشؤون الدينية, language: ar, aliases: [Palestinian Ministry of Awqaf and Religious Affairs]}
-  - {type: government, name: وزارة شؤون القدس, language: ar, aliases: [Palestinian Ministry of Jerusalem Affairs]}
-  - {type: government, name: وزارة شؤون الأسرى والمحررين, language: ar, aliases: [Palestinian Ministry of Prisoners and Ex-Prisoners Affairs]}
+  - {type: government, name: وزارة الداخلية, hint_only: true, language: ar, aliases: [Palestinian Ministry of Interior]}
+  - {type: government, name: وزارة الخارجية والمغتربين, hint_only: true, language: ar, aliases: [Palestinian Ministry of Foreign Affairs and Expatriates]}
+  - {type: government, name: وزارة المالية, hint_only: true, language: ar, aliases: [Palestinian Ministry of Finance]}
+  - {type: government, name: وزارة التربية والتعليم العالي, hint_only: true, language: ar, aliases: [Palestinian Ministry of Education and Higher Education]}
+  - {type: government, name: وزارة الصحة, hint_only: true, language: ar, aliases: [Palestinian Ministry of Health]}
+  - {type: government, name: وزارة الاقتصاد الوطني, hint_only: true, language: ar, aliases: [Palestinian Ministry of National Economy]}
+  - {type: government, name: وزارة العمل, hint_only: true, language: ar, aliases: [Palestinian Ministry of Labour]}
+  - {type: government, name: وزارة الزراعة, hint_only: true, language: ar, aliases: [Palestinian Ministry of Agriculture]}
+  - {type: government, name: وزارة النقل والمواصلات, hint_only: true, language: ar, aliases: [Palestinian Ministry of Transport]}
+  - {type: government, name: وزارة الاتصالات وتكنولوجيا المعلومات, hint_only: true, language: ar, aliases: [Palestinian Ministry of Telecommunications and Information Technology]}
+  - {type: government, name: وزارة الأشغال العامة والإسكان, hint_only: true, language: ar, aliases: [Palestinian Ministry of Public Works and Housing]}
+  - {type: government, name: وزارة الحكم المحلي, hint_only: true, language: ar, aliases: [Palestinian Ministry of Local Government]}
+  - {type: government, name: وزارة العدل, hint_only: true, language: ar, aliases: [Palestinian Ministry of Justice]}
+  - {type: government, name: وزارة الأوقاف والشؤون الدينية, hint_only: true, language: ar, aliases: [Palestinian Ministry of Awqaf and Religious Affairs]}
+  - {type: government, name: وزارة شؤون القدس, hint_only: true, language: ar, aliases: [Palestinian Ministry of Jerusalem Affairs]}
+  - {type: government, name: وزارة شؤون الأسرى والمحررين, hint_only: true, language: ar, aliases: [Palestinian Ministry of Prisoners and Ex-Prisoners Affairs]}
   - {type: government, name: سلطة النقد الفلسطينية, language: ar, aliases: [Palestine Monetary Authority]}
   - {type: government, name: الجهاز المركزي للإحصاء الفلسطيني, language: ar, aliases: [Palestinian Central Bureau of Statistics, PCBS]}
   - {type: government, name: هيئة الأراضي الفلسطينية, language: ar, aliases: [Palestinian Land Authority]}

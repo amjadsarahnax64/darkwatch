@@ -64,3 +64,11 @@ Template:
 - Result: 116 entries, 116 watchlist_terms rows; no entry added or removed.
 - Spec reference: owner instruction 2026-10-17; spec/project_docs/seed/watchlist_content_approved.md
 - Deviation from spec: no
+
+### D-009 [2026-10-17] Phase 2 -- hint-only watchlist names (owner-approved) and phase 6/8 rules
+- Choice: new yaml field `hint_only: true` and column `watchlist_terms.hint_only` (BOOLEAN default 0; init_db adds it to older DB files). It marks the generic canonical NAME only; the entry's qualified aliases (e.g. "Palestinian Ministry of Health", "Arab Bank Palestine") still confirm. 24 entries flagged: the 16 ministries (وزارة ...), البنك العربي, بنك الإسكان, بنك الأردن, البنك الأهلي الأردني, بنك القاهرة عمان, حضارة, جامعة الاستقلال, البنك الوطني. Row count unchanged: 116 yaml items = 116 rows.
+- Phase 8 rule (owner): a hint-only match never triggers an automatic reply by itself; the leak goes to the lenient LLM layer (layer b) together with the hint. Hint + a Palestinian context signal (.ps, gov.ps, edu.ps, +970/+972, shekel, a West Bank or Gaza city) = confirmed match. Hint-only leaks are never silently dropped.
+- Full names confirmed present after removing the bare acronyms: Palestine Exchange (alias of بورصة فلسطين), Palestine Monetary Authority (alias of سلطة النقد الفلسطينية), Ooredoo Palestine (alias of أوريدو فلسطين); test added.
+- Phase 2 owner answers: thread_id + unique successful-reply index approved; checkpoints stays key/value, store the page in the value (e.g. key "backfill_list_last_page"). Phase 6 rule (owner): use INSERT OR IGNORE and check cursor.rowcount (not SELECT-then-INSERT), so Backfill and Live Monitor cannot race. To support it the raw_leaks trigger now does RAISE(IGNORE) instead of RAISE(ABORT): a duplicate source_post_id (plain, OR IGNORE or OR REPLACE) is skipped with rowcount 0 and the original row stays untouched. This supersedes the abort behaviour of D-007; tests updated.
+- Spec reference: owner instruction 2026-10-17
+- Deviation from spec: no

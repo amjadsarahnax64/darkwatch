@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS watchlist_terms (
   id INTEGER PRIMARY KEY, term TEXT NOT NULL,
   term_type TEXT CHECK (term_type IN ('domain','company','city','bank','keyword','university',
     'hospital','government','telecom','currency','phone_prefix','israel_signal')),
-  canonical TEXT, aliases_json TEXT, language TEXT CHECK (language IN ('ar','en'))
+  canonical TEXT, aliases_json TEXT, language TEXT CHECK (language IN ('ar','en')),
+  hint_only BOOLEAN NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_canonical ON watchlist_terms(term_type, canonical);
 CREATE TABLE IF NOT EXISTS site_interactions (
@@ -118,12 +119,13 @@ BEFORE UPDATE OF source_post_id, url, title_raw, body_text_raw, author_raw, post
   download_link_raw, other_links_raw, images_raw, views_count, replies_count, content_hash,
   scrape_run_id ON raw_leaks
 BEGIN SELECT RAISE(ABORT, 'raw_leaks scraped columns are immutable'); END;
--- also blocks INSERT OR REPLACE (REPLACE deletes without firing the delete trigger); callers check
--- source_post_id first (dedup), so a duplicate insert is an error, not a silent overwrite
+-- a duplicate source_post_id is skipped (rowcount 0), also under INSERT OR REPLACE which would
+-- otherwise overwrite the row without firing the delete trigger. Callers use
+-- INSERT OR IGNORE and check cursor.rowcount (Backfill/Live race safe).
 CREATE TRIGGER IF NOT EXISTS raw_leaks_no_replace
 BEFORE INSERT ON raw_leaks
 WHEN EXISTS (SELECT 1 FROM raw_leaks WHERE source_post_id = NEW.source_post_id)
-BEGIN SELECT RAISE(ABORT, 'raw_leaks row already exists (no replace)'); END;
+BEGIN SELECT RAISE(IGNORE); END;
 CREATE TRIGGER IF NOT EXISTS raw_leaks_no_delete
 BEFORE DELETE ON raw_leaks
 BEGIN SELECT RAISE(ABORT, 'raw_leaks rows are never deleted'); END;
@@ -169,6 +171,13 @@ def _init_agent_tables(conn):
             _load_by_path(unique, path).init_db(conn)
 
 
+def _migrate(conn):
+    """Add columns introduced after a DB file was first created."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(watchlist_terms)")}
+    if "hint_only" not in cols:
+        conn.execute("ALTER TABLE watchlist_terms ADD COLUMN hint_only BOOLEAN NOT NULL DEFAULT 0")
+
+
 def init_db(db_path=None):
     """Create the full main schema (idempotent). Returns None."""
     path = Path(db_path) if db_path else DB_PATH
@@ -176,6 +185,7 @@ def init_db(db_path=None):
     conn = connect(path)
     try:
         conn.executescript(SCHEMA)
+        _migrate(conn)
         conn.commit()
         _init_agent_tables(conn)
     finally:

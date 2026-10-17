@@ -47,10 +47,11 @@ def test_raw_leaks_immutable_except_reply_columns(dbfile):
         conn.execute("UPDATE raw_leaks SET title_raw='y' WHERE source_post_id='t-1'")
     with pytest.raises(sqlite3.DatabaseError):
         conn.execute("DELETE FROM raw_leaks")
-    with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO raw_leaks(source_post_id) VALUES ('t-1')")
-    with pytest.raises(sqlite3.DatabaseError):
-        conn.execute("INSERT OR REPLACE INTO raw_leaks(source_post_id,title_raw) VALUES ('t-1','HACK')")
+    for verb in ("INSERT OR IGNORE", "INSERT"):
+        cur = conn.execute(verb + " INTO raw_leaks(source_post_id,title_raw) VALUES ('t-1','dup')")
+        assert cur.rowcount == 0
+    cur = conn.execute("INSERT OR REPLACE INTO raw_leaks(source_post_id,title_raw) VALUES ('t-1','HACK')")
+    assert cur.rowcount == 0
     assert conn.execute("SELECT title_raw FROM raw_leaks").fetchone()[0] == "x"
     conn.execute("UPDATE raw_leaks SET reply_status='succeeded', hidden_body_text_raw='h' WHERE source_post_id='t-1'")
 
@@ -87,3 +88,25 @@ def test_seed_count_matches_yaml(tmp_path):
     count = seed_watchlist.seed(path)
     assert count == len(seed_watchlist.load_items()) > 100
     assert seed_watchlist.seed(path) == count
+
+
+def test_hint_only_flags_and_full_names_present(tmp_path):
+    path = tmp_path / "w.db"
+    seed_watchlist.seed(path)
+    conn = db.connect(path)
+    hint = {r["canonical"] for r in conn.execute("SELECT canonical FROM watchlist_terms WHERE hint_only=1")}
+    assert {"وزارة الصحة", "البنك العربي", "حضارة", "جامعة الاستقلال", "البنك الوطني"} <= hint
+    assert "بنك فلسطين" not in hint
+    aliases = " ".join(r[0] for r in conn.execute("SELECT aliases_json FROM watchlist_terms"))
+    for full in ("Palestine Exchange", "Palestine Monetary Authority", "Ooredoo Palestine"):
+        assert full in aliases or conn.execute("SELECT 1 FROM watchlist_terms WHERE aliases_json LIKE ?", ("%" + full + "%",)).fetchone()
+
+
+def test_init_db_migrates_old_watchlist_table(tmp_path):
+    path = tmp_path / "old.db"
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE watchlist_terms (id INTEGER PRIMARY KEY, term TEXT NOT NULL, term_type TEXT, canonical TEXT, aliases_json TEXT, language TEXT)")
+    c.commit(); c.close()
+    db.init_db(path)
+    cols = {r[1] for r in db.connect(path).execute("PRAGMA table_info(watchlist_terms)")}
+    assert "hint_only" in cols
