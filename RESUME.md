@@ -1,11 +1,11 @@
 # RESUME -- where I am
 
 - Current phase: 6
-- Status: IN PROGRESS - parsers, dedup, mock update done (148 tests pass); acceptance phase 6 next
-- Last completed step: extra thread captured (6/6), parsers + dedup + mock real structure, tests
-- Next exact action: acceptance phase 6, auditor, proposer, tag_phase.sh 6 (fixtures real_html stay untracked), STOP; owner reviews fixtures and says commit
-- Files in flight: none
-- Failing criteria now: unknown (phase 6 not built yet)
-- Known issues / blockers: no real request before "go"; any block/403/429 = full stop, Discord alert, no retry; phase 6 must use INSERT OR IGNORE + cursor.rowcount; D-017 allow-list in phase 8
-- Last acceptance run: phase 5 PASS
+- Status: DONE - waiting for owner (review fixtures + say "commit"; P6.M1, P6.M2)
+- Last completed step: acceptance phase 6 PASS (19/19), audit no CRITICAL (follow-ups D-026), proposals written, 151 tests pass
+- Next exact action: STOP; wait for owner. On "commit": remove `tests/fixtures/real_html/` from .git/info/exclude, git add it, commit. Raw purge (`capture_samples.py --purge-raw`) only on the owner's word (irreversible; request budget 6/6 is used up). Phase 7 only after confirmation
+- Files in flight: none (tests/fixtures/real_html/ is UNTRACKED on purpose)
+- Failing criteria now: none (2 MANUAL pending)
+- Known issues / blockers: real hidden-content markup unknown (needs a locked thread; the 6-request cap is exhausted, owner decision 12 would need to be extended or the owner saves a page); phase 7 loop must wrap store_thread/parse per item; D-017 allow-list in phase 8
+- Last acceptance run: phase 6 PASS
 - Owner confirmations so far: phases 1, 2, 3, 4, 5

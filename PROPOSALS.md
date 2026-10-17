@@ -133,3 +133,30 @@ P5-E. Tighten block_detector false positives before real HTML arrives
 - What: carry over phase 3 CONCERN-1/2: run text-based block patterns on the visible page chrome (title, body outside post content selectors) instead of whole html, and add Cloudflare "Just a moment", DDoS-Guard, error 1020, "Too many requests", /captcha.php patterns; keep 403/429 streak not reset by one 200. Test with fixtures that include a post about "bypass recaptcha".
 - Why: with the real forum a post body mentioning captcha could trip a full system stop; conversely a Cloudflare interstitial could be missed. Phase 6 captures are the first real data, so fix first.
 - Cost: ~40 lines + fixtures. Risk: medium (changing a safety layer; keep fail-cautious: ambiguous = stop). Conflicts: none (hard rule: any block stops; this only improves precision/recall).
+
+## Proposals after phase 6 (read-only scraping) -- proposer, 2026-10-17
+
+P6-A. Purge raw HTML after the owner approves the sanitised fixtures
+- What: once the owner reviews tests/fixtures/real_html/, run the existing purge (capture_samples --purge-raw) on data/raw_html/ and record it in DECISIONS_LOCAL. Add a test or startup check that warns if unsanitised raw exists after phase 6 closes.
+- Why: the budget of 6 requests is spent, so raw is the only copy; but it is the unsanitised real forum data (usernames, tokens) sitting on disk. Keep it only as long as re-sanitising might be needed.
+- Cost: one command, no code. Risk: irreversible deletion (hence owner approval first). Conflicts: none (the 6-request cap stays; purge deletes only our own capture).
+
+P6-B. Per-item wrapper for store_thread and parse_thread_page before phase 7
+- What: add a single function (e.g. scrape_one(url) -> {status, reason}) that wraps fetch, parse and store_thread in try/except, maps BlockedError to a full stop and every other error to retryable, and use it as the only entry for Backfill/Live. Add a test where one malformed thread in the middle of a list does not stop the batch.
+- Why: audit confirmed that both can raise and no caller exists yet; hard rule 1 (a failed item never stops a batch).
+- Cost: ~30 lines + test. Risk: low (must re-raise block errors, not swallow them). Conflicts: none.
+
+P6-C. Make leak insert and link enqueue one transaction
+- What: in dedup.store_thread, do INSERT raw_leaks + leaks + leak_links in one transaction (or a SAVEPOINT) so a crash cannot leave a leak without links. Keep the D-026 repair path as a fallback.
+- Why: removes a partial-state class instead of repairing it afterwards. Link rows are inserted by LinkAgent's function loaded by path, which may commit on its own, so check that first; if it does, keep the repair path and only add a test.
+- Cost: ~20 lines. Risk: low-medium (depends on the agent insert function's commit behaviour; do not edit ../agents/). Conflicts: none.
+
+P6-D. Selector drift canary for the real structure
+- What: a cheap check in the scraper that logs a warning and raises an alert when a list page parses 0 rows, or a thread parses 0 posts or an empty title, instead of silently storing nothing. Treat it as unknown/retryable, not as "page empty" and not as a block.
+- Why: the selectors come from only 3 list pages and 2 threads; a forum template change or an unrecognised interstitial would otherwise look like an empty forum, and Live would walk back forever or report nothing. Fits fail-toward-caution.
+- Cost: ~25 lines + tests with the real_like fixtures. Risk: low. Conflicts: none.
+
+P6-E. Close the hidden-content gap early (decision needed, not code)
+- What: ask the owner now to point to one locked/hidden-content thread (or its URL for a manual save) so the real markup can be captured before phase 9; today hidden_content_css is empty and every thread stays 'pending'. The 6-request budget is exhausted, so this needs the owner either to save one sanitised page by hand or to explicitly raise the cap.
+- Why: phase 9 reply and reveal logic would otherwise be built on a guess; an unverified selector could mis-detect content as revealed.
+- Cost: owner time, or an owner decision to raise the cap by 1 (a new DECISIONS entry). Risk: any extra live request must go through the lock and limiter. Conflicts: touches the owner's 4-6 page cap (decision 12), so it needs written approval; otherwise keep the mock-based plan and confirm in the pilot.

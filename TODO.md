@@ -5,10 +5,10 @@ Source of criteria: `bash ../scripts/phase_section.sh 6`
 
 - [x] Phase 5 confirmed by owner
 - [x] tools/capture_samples.py + sanitize_html.py + tests/test_capture.py (mock only)
-- [ ] OWNER "go" -> acquire site_lock -> capture (max 6 pages, 1 login POST) -> release lock
-- [ ] fixtures verified, raw purged
-- [ ] list_scraper / thread_scraper / dedup (P6.1-P6.4) against the real fixtures
-- [ ] acceptance phase 6, auditor, proposer, tag
+- [x] capture done (6/6 requests), lock released
+- [ ] owner reviews fixtures, says commit; raw purge only on owner word
+- [x] list_scraper / thread_scraper / dedup (P6.1-P6.4)
+- [x] acceptance phase 6 PASS, auditor, proposer
 - [ ] P6.M1 live smoke (owner), P6.M2 owner confirms
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
