@@ -1,0 +1,93 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/../scripts/resume_brief.sh\""
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "Edit(../spec/**)",
+      "Write(../spec/**)",
+      "Edit(../agents/**)",
+      "Write(../agents/**)",
+      "Edit(../acceptance/**)",
+      "Write(../acceptance/**)",
+      "Edit(CLAUDE.md)",
+      "Write(CLAUDE.md)",
+      "Edit(.claude/**)",
+      "Write(.claude/**)",
+      "Read(../build_hermes/**)",
+      "Edit(../build_hermes/**)",
+      "Write(../build_hermes/**)",
+      "Read(./.env)",
+      "Read(./data/**/*session*)",
+      "Read(./data/*.json)",
+      "Edit(PILOT_GATE.md)",
+      "Write(PILOT_GATE.md)",
+      "Read(./.env.local)",
+      "Read(./.env.production)",
+      "Read(./.env.*.local)",
+      "Bash(git reset --hard*)",
+      "Bash(git push*)",
+      "Bash(git rebase*)",
+      "Bash(git commit --amend*)",
+      "Bash(git tag -d*)"
+    ],
+    "allow": [
+      "Bash(git *)",
+      "Bash(bash ../scripts/*)",
+      "Bash(python3 ../acceptance/*)",
+      "Bash(.venv/bin/*)",
+      "Bash(cat >> ../supervisor/AUDIT_LOG.md:*)",
+      "Bash(sudo -n apt-get install -y *)",
+      "Bash(/home/Tesla/.pyenv/versions/3.11.9/bin/python *)",
+      "Bash(mkdir *)",
+      "Bash(cp *)",
+      "Bash(chmod *)",
+      "Bash(ls *)",
+      "Bash(curl http://127.0.0.1:*)",
+      "Bash(cat >> PROPOSALS.md:*)",
+      "Bash(tesseract *)",
+      "Bash(python3 -V)",
+      "Bash(sqlite3 *)",
+      "Bash(pytest *)",
+      "Bash(/usr/bin/python3.11 -m venv *)",
+      "Bash(python3.11 -m venv *)",
+      "Bash(bash tools/*)",
+      "Bash(bash ./tools/*)",
+      "Bash(kill *)",
+      "Bash(pkill -f .venv*)",
+      "Bash(timeout *)",
+      "Bash(sleep *)",
+      "Bash(mv *)",
+      "Bash(touch *)",
+      "Bash(rm -f data/*)",
+      "Bash(rm data/BLOCKED.flag)",
+      "Bash(python3 tools/*)",
+      "Bash(cat >> DECISIONS_LOCAL.md:*)",
+      "Bash(cat >> OPEN_QUESTIONS_LOCAL.md:*)",
+      "Bash(cat >> PROGRESS.md:*)",
+      "Bash(/usr/bin/python3.12 -m venv *)",
+      "Bash(python3.12 -m venv *)",
+      "Bash(python3 -c *)",
+      "Bash(python3 - *)",
+      "Bash(cat > *)"
+    ],
+    "defaultMode": "acceptEdits",
+    "additionalDirectories": [
+      "../spec",
+      "../scripts",
+      "../acceptance",
+      "../agents",
+      "../supervisor"
+    ]
+  }
+}
