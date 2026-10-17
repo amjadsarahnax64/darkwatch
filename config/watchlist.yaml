@@ -1,0 +1,131 @@
+# Approved watchlist content: ../spec/project_docs/seed/watchlist_content_approved.md (owner-approved).
+# One entry = one canonical item. aliases: any alias match = confirmed match (after normalization).
+# Seeded into watchlist_terms by scripts/seed_watchlist.py (COUNT(*) must equal the number of entries).
+items:
+  # --- cities
+  - {type: city, name: غزة, language: ar, aliases: [Gaza]}
+  - {type: city, name: رام الله, language: ar, aliases: [Ramallah]}
+  - {type: city, name: القدس, language: ar, aliases: [Jerusalem, Al-Quds]}
+  - {type: city, name: الخليل, language: ar, aliases: [Hebron]}
+  - {type: city, name: نابلس, language: ar, aliases: [Nablus]}
+  - {type: city, name: بيت لحم, language: ar, aliases: [Bethlehem]}
+  - {type: city, name: جنين, language: ar, aliases: [Jenin]}
+  - {type: city, name: طولكرم, language: ar, aliases: [Tulkarm]}
+  - {type: city, name: قلقيلية, language: ar, aliases: [Qalqilya]}
+  - {type: city, name: أريحا, language: ar, aliases: [Jericho]}
+  - {type: city, name: رفح, language: ar, aliases: [Rafah]}
+  - {type: city, name: خان يونس, language: ar, aliases: [Khan Yunis, Khan Younis]}
+  # --- general keywords
+  - {type: keyword, name: فلسطين, language: ar, aliases: [Palestine]}
+  - {type: keyword, name: فلسطيني, language: ar, aliases: [Palestinian]}
+  - {type: keyword, name: الضفة الغربية, language: ar, aliases: [West Bank]}
+  - {type: keyword, name: قطاع غزة, language: ar, aliases: [Gaza Strip]}
+  - {type: keyword, name: السلطة الفلسطينية, language: ar, aliases: [Palestinian Authority]}
+  # --- banks
+  - {type: bank, name: بنك فلسطين, language: ar, aliases: [Bank of Palestine]}
+  - {type: bank, name: البنك الوطني, language: ar, aliases: [National Bank, TNB]}
+  - {type: bank, name: بنك الاستثمار الفلسطيني, language: ar, aliases: [Palestine Investment Bank]}
+  - {type: bank, name: مصرف الصفا, language: ar, aliases: [Al-Safa Bank, بنك الصفا]}
+  - {type: bank, name: بنك القدس, language: ar, aliases: [Bank of Jerusalem]}
+  - {type: bank, name: البنك الإسلامي الفلسطيني, language: ar, aliases: [Palestine Islamic Bank, بنك فلسطين الإسلامي]}
+  - {type: bank, name: البنك الإسلامي العربي, language: ar, aliases: [Arab Islamic Bank]}
+  - {type: bank, name: البنك الوطني الإسلامي, language: ar, aliases: [National Islamic Bank]}
+  - {type: bank, name: البنك العربي, language: ar, aliases: [Arab Bank]}
+  - {type: bank, name: بنك القاهرة عمان, language: ar, aliases: [Cairo Amman Bank]}
+  - {type: bank, name: بنك الإسكان, language: ar, aliases: [Housing Bank]}
+  - {type: bank, name: بنك الأردن, language: ar, aliases: [Bank of Jordan]}
+  - {type: bank, name: البنك الأهلي الأردني, language: ar, aliases: [Jordan Ahli Bank]}
+  - {type: company, name: بورصة فلسطين, language: ar, aliases: [Palestine Exchange, PEX]}
+  # --- universities
+  - {type: university, name: جامعة بيرزيت, language: ar, aliases: [Birzeit University, بيرزيت]}
+  - {type: university, name: جامعة النجاح الوطنية, language: ar, aliases: [An-Najah National University, النجاح الوطنية]}
+  - {type: university, name: جامعة القدس, language: ar, aliases: [Al-Quds University]}
+  - {type: university, name: جامعة القدس المفتوحة, language: ar, aliases: [Al-Quds Open University]}
+  - {type: university, name: جامعة بيت لحم, language: ar, aliases: [Bethlehem University]}
+  - {type: university, name: جامعة الخليل, language: ar, aliases: [Hebron University]}
+  - {type: university, name: جامعة بوليتكنك فلسطين, language: ar, aliases: [Palestine Polytechnic University, PPU, بوليتكنك فلسطين]}
+  - {type: university, name: الجامعة العربية الأمريكية, language: ar, aliases: [Arab American University, AAUP]}
+  - {type: university, name: جامعة الأزهر, language: ar, aliases: [Al-Azhar University Gaza]}
+  - {type: university, name: الجامعة الإسلامية بغزة, language: ar, aliases: [Islamic University of Gaza, IUG]}
+  - {type: university, name: جامعة الأقصى, language: ar, aliases: [Al-Aqsa University]}
+  - {type: university, name: جامعة فلسطين, language: ar, aliases: [Palestine University]}
+  - {type: university, name: جامعة فلسطين الدولية, language: ar, aliases: [Palestine International University]}
+  - {type: university, name: جامعة فلسطين التقنية خضوري, language: ar, aliases: [Palestine Technical University Kadoorie, خضوري]}
+  - {type: university, name: الجامعة الأهلية, language: ar, aliases: []}
+  - {type: university, name: جامعة الاستقلال, language: ar, aliases: [Al-Istiqlal University, Palestine Al-Istiqlal University]}
+  - {type: university, name: جامعة دار الكلمة, language: ar, aliases: [Dar al-Kalima University]}
+  # --- telecom
+  - {type: telecom, name: بالتل, language: ar, aliases: [Paltel, Paltel Group]}
+  - {type: telecom, name: جوال, language: ar, aliases: [Jawwal]}
+  - {type: telecom, name: أوريدو فلسطين, language: ar, aliases: [Ooredoo Palestine, Ooredoo, وطنية موبايل, Wataniya]}
+  - {type: telecom, name: حضارة, language: ar, aliases: [Hadara]}
+  # --- government
+  - {type: government, name: وزارة الداخلية, language: ar, aliases: [Ministry of Interior]}
+  - {type: government, name: وزارة الخارجية والمغتربين, language: ar, aliases: [Ministry of Foreign Affairs and Expatriates]}
+  - {type: government, name: وزارة المالية, language: ar, aliases: [Ministry of Finance]}
+  - {type: government, name: وزارة التربية والتعليم العالي, language: ar, aliases: [Ministry of Education and Higher Education]}
+  - {type: government, name: وزارة الصحة, language: ar, aliases: [Ministry of Health]}
+  - {type: government, name: وزارة الاقتصاد الوطني, language: ar, aliases: [Ministry of National Economy]}
+  - {type: government, name: وزارة العمل, language: ar, aliases: [Ministry of Labour]}
+  - {type: government, name: وزارة الزراعة, language: ar, aliases: [Ministry of Agriculture]}
+  - {type: government, name: وزارة النقل والمواصلات, language: ar, aliases: [Ministry of Transport]}
+  - {type: government, name: وزارة الاتصالات وتكنولوجيا المعلومات, language: ar, aliases: [Ministry of Telecommunications and Information Technology]}
+  - {type: government, name: وزارة الأشغال العامة والإسكان, language: ar, aliases: [Ministry of Public Works and Housing]}
+  - {type: government, name: وزارة الحكم المحلي, language: ar, aliases: [Ministry of Local Government]}
+  - {type: government, name: وزارة العدل, language: ar, aliases: [Ministry of Justice]}
+  - {type: government, name: وزارة الأوقاف والشؤون الدينية, language: ar, aliases: [Ministry of Awqaf and Religious Affairs]}
+  - {type: government, name: وزارة شؤون القدس, language: ar, aliases: [Ministry of Jerusalem Affairs]}
+  - {type: government, name: وزارة شؤون الأسرى والمحررين, language: ar, aliases: [Ministry of Prisoners and Ex-Prisoners Affairs]}
+  - {type: government, name: سلطة النقد الفلسطينية, language: ar, aliases: [Palestine Monetary Authority, PMA]}
+  - {type: government, name: الجهاز المركزي للإحصاء الفلسطيني, language: ar, aliases: [Palestinian Central Bureau of Statistics, PCBS]}
+  - {type: government, name: هيئة الأراضي الفلسطينية, language: ar, aliases: [Palestinian Land Authority]}
+  # --- hospitals
+  - {type: hospital, name: مستشفى المقاصد, language: ar, aliases: [Al-Makassed Hospital, Makassed Hospital]}
+  - {type: hospital, name: مستشفى المطلع, language: ar, aliases: [Augusta Victoria Hospital, المطران]}
+  - {type: hospital, name: المستشفى الفرنسي, language: ar, aliases: [St Louis French Hospital]}
+  - {type: hospital, name: مستشفى مار يوسف, language: ar, aliases: [St Joseph Hospital, مار يوسف للعيون]}
+  - {type: hospital, name: مستشفى الهلال الأحمر للولادة, language: ar, aliases: [Red Crescent Maternity Hospital]}
+  - {type: hospital, name: مستشفى كاريتاس, language: ar, aliases: [Caritas Baby Hospital]}
+  - {type: hospital, name: مستشفى العائلة المقدسة, language: ar, aliases: [Holy Family Hospital]}
+  - {type: hospital, name: مستشفى الحسين بيت جالا, language: ar, aliases: [Al-Hussein Hospital Beit Jala, مستشفى بيت جالا الحكومي]}
+  - {type: hospital, name: المستشفى الأهلي الخليل, language: ar, aliases: [Al-Ahli Hospital Hebron]}
+  - {type: hospital, name: مستشفى الأميرة عالية, language: ar, aliases: [Princess Alia Hospital]}
+  - {type: hospital, name: مستشفى الزعتري للولادة, language: ar, aliases: [Al-Zaatari Maternity Hospital]}
+  - {type: hospital, name: مستشفى العروب, language: ar, aliases: [Al-Arroub Hospital]}
+  - {type: hospital, name: مستشفى رام الله الحكومي, language: ar, aliases: [Ramallah Government Hospital, Ramallah Hospital, مجمع فلسطين الطبي]}
+  - {type: hospital, name: مستشفى خالد الجراحي, language: ar, aliases: [Khalid Al-Jarrahi Hospital]}
+  - {type: hospital, name: مستشفى الرازي للعيون, language: ar, aliases: [Al-Razi Eye Hospital]}
+  - {type: hospital, name: مستشفى الشيخ زايد, language: ar, aliases: [Sheikh Zayed Hospital]}
+  - {type: hospital, name: مستشفى رفيديا, language: ar, aliases: [Rafidia Hospital, Rafidia Surgical Hospital]}
+  - {type: hospital, name: المستشفى الوطني نابلس, language: ar, aliases: [Al-Watani Hospital Nablus, National Hospital Nablus]}
+  - {type: hospital, name: مستشفى الاتحاد, language: ar, aliases: [Al-Ittihad Hospital]}
+  - {type: hospital, name: مستشفى جامعة النجاح الوطنية, language: ar, aliases: [An-Najah National University Hospital]}
+  - {type: hospital, name: مستشفى طولكرم الحكومي, language: ar, aliases: [Tulkarm Government Hospital, Thabet Thabet Hospital]}
+  - {type: hospital, name: مستشفى الهلال الأحمر طولكرم, language: ar, aliases: [Red Crescent Hospital Tulkarm]}
+  - {type: hospital, name: مستشفى جنين الحكومي, language: ar, aliases: [Jenin Government Hospital, مستشفى الشهيد خليل سليمان]}
+  - {type: hospital, name: مستشفى الرازي جنين, language: ar, aliases: [Al-Razi Hospital Jenin]}
+  - {type: hospital, name: مستشفى درويش نزال الحكومي, language: ar, aliases: [Darwish Nazzal Hospital, Qalqilya Government Hospital]}
+  - {type: hospital, name: مستشفى أريحا الحكومي, language: ar, aliases: [Jericho Government Hospital]}
+  - {type: hospital, name: مستشفى الشفاء, language: ar, aliases: [Al-Shifa Hospital, Shifa Hospital]}
+  - {type: hospital, name: مستشفى ناصر, language: ar, aliases: [Nasser Hospital, Nasser Medical Complex]}
+  - {type: hospital, name: المستشفى الأهلي العربي, language: ar, aliases: [Al-Ahli Arab Hospital, Baptist Hospital]}
+  - {type: hospital, name: مستشفى العودة, language: ar, aliases: [Al-Awda Hospital]}
+  - {type: hospital, name: مستشفى الصحة النفسية غزة, language: ar, aliases: [Gaza Mental Health Hospital]}
+  - {type: hospital, name: الهلال الأحمر الفلسطيني, language: ar, aliases: [Palestine Red Crescent Society, PRCS]}
+  # --- domains
+  - {type: domain, name: .ps, language: en, aliases: []}
+  - {type: domain, name: gov.ps, language: en, aliases: []}
+  - {type: domain, name: edu.ps, language: en, aliases: []}
+  # --- phone prefixes (country codes + mobile operator prefixes)
+  - {type: phone_prefix, name: "+970", language: en, aliases: ["00970", "970"]}
+  - {type: phone_prefix, name: "+972", language: en, aliases: ["00972", "972"]}
+  - {type: phone_prefix, name: "059", language: en, aliases: ["0599", "0598", "0597", "0595", "0594", "0592"]}
+  - {type: phone_prefix, name: "056", language: en, aliases: ["0569", "0568", "0567", "0566", "0562"]}
+  # --- currency
+  - {type: currency, name: شيكل, language: ar, aliases: [Shekel, NIS, ILS, "₪"]}
+  - {type: currency, name: دينار أردني, language: ar, aliases: [Jordanian Dinar, JOD]}
+  # --- Israel signals (geo classification only)
+  - {type: israel_signal, name: إسرائيل, language: ar, aliases: [Israel]}
+  - {type: israel_signal, name: إسرائيلي, language: ar, aliases: [Israeli]}
+  - {type: israel_signal, name: تل أبيب, language: ar, aliases: [Tel Aviv]}
+  - {type: israel_signal, name: .il, language: en, aliases: []}

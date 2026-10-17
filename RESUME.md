@@ -1,11 +1,11 @@
 # RESUME -- where I am
 
-- Current phase: 1
-- Status: DONE - waiting for owner confirmation (P1.M)
-- Last completed step: acceptance phase 1 PASS (21/21 AUTO), auditor PASS, proposer done (PROPOSALS.md)
-- Next exact action: STOP; wait for owner; then phase 2
+- Current phase: 2
+- Status: IN PROGRESS (steps 5-6 built, acceptance not yet run)
+- Last completed step: step 6 watchlist seed + tests (10 passed)
+- Next exact action: commit, run `python3 ../acceptance/run_acceptance.py --build . --phase 2`, then auditor + proposer
 - Files in flight: none
-- Failing criteria now: none (P1.M manual pending)
-- Known issues / blockers: L-001 (NVIDIA key optional?), L-002 (kill-switch names/delays), D-002, D-003
-- Last acceptance run: phase 1 PASS
-- Owner confirmations so far: none
+- Failing criteria now: unknown (not run)
+- Known issues / blockers: none (D-005, D-006 need owner review at P2.M1/N2.M0)
+- Last acceptance run: none for phase 2 (phase 1 PASS, confirmed)
+- Owner confirmations so far: phase 1 confirmed

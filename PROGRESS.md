@@ -35,3 +35,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 1: 21 pass 0 fail; auditor PASS no CRITICAL; pytest 3 passed
 - Decisions: D-002, D-003, L-002
 - Next: tag phase 1, stop for owner
+
+## [2026-10-17 17:37] Phase 2 -- Steps 5-6: main DB schema, agent table bootstrap, watchlist yaml + see
+- What: Steps 5-6: main DB schema, agent table bootstrap, watchlist yaml + seed, normalize
+- Files: core/db.py core/normalize.py scripts/seed_watchlist.py config/watchlist.yaml acceptance_hooks.py tests/test_db.py phases/02*/NOTES.md DECISIONS_LOCAL.md
+- Tests: pytest 10 passed; seed: 116 rows == 116 yaml items; init_db makes 15 tables, WAL
+- Decisions: D-004 D-005 D-006
+- Next: run phase 2 acceptance

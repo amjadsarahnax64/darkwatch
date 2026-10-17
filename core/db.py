@@ -1,1 +1,176 @@
-"""Placeholder: implemented in a later phase."""
+"""Main database (data/darkwatch.db): schema, connection helper, agent schema bootstrap.
+
+Three tiers: raw_leaks (immutable scraped values) -> leaks + leak_analysis (+ sub tables)
+-> urgent_leaks (a VIEW). leak_images / leak_links are owned by the agents: their init_db
+creates them (loaded BY PATH under unique module names, never imported normally).
+"""
+import importlib.util
+import os
+import sqlite3
+from pathlib import Path
+
+from core import config
+
+DB_PATH = config.DATA_DIR / "darkwatch.db"
+BUSY_TIMEOUT_MS = 30000
+
+RAW_SCRAPED_COLUMNS = (
+    "source_post_id", "url", "title_raw", "body_text_raw", "author_raw", "posted_at", "scraped_at",
+    "download_link_raw", "other_links_raw", "images_raw", "views_count", "replies_count",
+    "content_hash", "scrape_run_id",
+)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sites (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, base_url TEXT, requires_login BOOLEAN, notes TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id INTEGER PRIMARY KEY, site_id INTEGER REFERENCES sites(id), storage_state_path TEXT,
+  created_at DATETIME, expires_at DATETIME,
+  status TEXT CHECK (status IN ('valid','expired','unknown'))
+);
+CREATE TABLE IF NOT EXISTS scrape_runs (
+  id INTEGER PRIMARY KEY, site_id INTEGER REFERENCES sites(id),
+  mode TEXT CHECK (mode IN ('backfill_list','reveal_queue','live')),
+  started_at DATETIME, finished_at DATETIME, leaks_found INTEGER, leaks_new INTEGER,
+  status TEXT CHECK (status IN ('running','completed','halted_block','failed')), error_log TEXT
+);
+CREATE TABLE IF NOT EXISTS raw_leaks (
+  id INTEGER PRIMARY KEY,
+  source_post_id TEXT NOT NULL UNIQUE,
+  url TEXT, title_raw TEXT, body_text_raw TEXT, author_raw TEXT,
+  posted_at DATETIME, scraped_at DATETIME,
+  download_link_raw TEXT, other_links_raw TEXT, images_raw TEXT,
+  views_count INTEGER, replies_count INTEGER, content_hash TEXT,
+  scrape_run_id INTEGER REFERENCES scrape_runs(id),
+  reply_status TEXT NOT NULL DEFAULT 'not_attempted'
+    CHECK (reply_status IN ('not_attempted','succeeded','failed')),
+  hidden_body_text_raw TEXT, hidden_links_raw TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_raw_leaks_content_hash ON raw_leaks(content_hash);
+CREATE TABLE IF NOT EXISTS leaks (
+  id INTEGER PRIMARY KEY, site_id INTEGER REFERENCES sites(id),
+  external_id TEXT, raw_leak_id INTEGER REFERENCES raw_leaks(id),
+  title TEXT, description TEXT, actor TEXT, published_at DATETIME,
+  access_type TEXT, price_or_points TEXT, download_link TEXT,
+  victim_country TEXT, victim_org TEXT, sector TEXT, record_count_estimate TEXT,
+  raw_url TEXT, content_hash TEXT,
+  hidden_content_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (hidden_content_status IN ('not_applicable','pending','queued','revealed','skipped_low_interest','failed')),
+  first_seen_at DATETIME, last_seen_at DATETIME
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_leaks_site_external ON leaks(site_id, external_id);
+CREATE INDEX IF NOT EXISTS idx_leaks_content_hash ON leaks(content_hash);
+CREATE TABLE IF NOT EXISTS leak_analysis (
+  id INTEGER PRIMARY KEY, leak_id INTEGER NOT NULL REFERENCES leaks(id),
+  pass_type TEXT CHECK (pass_type IN ('preliminary','full')),
+  category TEXT, severity_score INTEGER, sector_tag TEXT,
+  palestine_flag BOOLEAN, palestine_confidence FLOAT, palestine_reasoning TEXT,
+  israel_signal_flag BOOLEAN, israel_signal_confidence FLOAT, geo_ambiguous BOOLEAN,
+  geo_classification TEXT CHECK (geo_classification IN ('palestine','israel_only','ambiguous','not_applicable')),
+  related_leak_ids TEXT, countries TEXT, companies_mentioned TEXT, data_types TEXT,
+  matched_watchlist_terms TEXT, summary TEXT, evidence TEXT, model_used TEXT, analyzed_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_leak_analysis_leak_id ON leak_analysis(leak_id);
+CREATE INDEX IF NOT EXISTS idx_leak_analysis_geo ON leak_analysis(geo_classification);
+CREATE TABLE IF NOT EXISTS geo_ambiguous_log (
+  id INTEGER PRIMARY KEY, leak_id INTEGER REFERENCES leaks(id), created_at DATETIME,
+  reviewed_at DATETIME, reviewer_note TEXT,
+  source TEXT CHECK (source IN ('classification','reply_decision')),
+  palestine_confidence FLOAT, israel_signal_confidence FLOAT, evidence TEXT
+);
+CREATE TABLE IF NOT EXISTS palestine_deep_analysis (
+  id INTEGER PRIMARY KEY, leak_id INTEGER REFERENCES leaks(id),
+  cause_analysis TEXT, impact_analysis TEXT, affected_entities TEXT, created_at DATETIME
+);
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY, leak_id INTEGER REFERENCES leaks(id),
+  alert_type TEXT CHECK (alert_type IN
+    ('palestine_leak','system_block','session_expired','captcha_detected','script_stopped')),
+  severity TEXT CHECK (severity IN ('normal','critical')),
+  message TEXT, created_at DATETIME, acknowledged BOOLEAN NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS watchlist_terms (
+  id INTEGER PRIMARY KEY, term TEXT NOT NULL,
+  term_type TEXT CHECK (term_type IN ('domain','company','city','bank','keyword','university',
+    'hospital','government','telecom','currency','phone_prefix','israel_signal')),
+  canonical TEXT, aliases_json TEXT, language TEXT CHECK (language IN ('ar','en'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_canonical ON watchlist_terms(term_type, canonical);
+CREATE TABLE IF NOT EXISTS site_interactions (
+  id INTEGER PRIMARY KEY, site_id INTEGER REFERENCES sites(id),
+  leak_id INTEGER REFERENCES leaks(id), thread_id TEXT,
+  action_type TEXT CHECK (action_type IN ('reply')), reply_variant TEXT,
+  performed_at DATETIME, status TEXT CHECK (status IN ('success','failed'))
+);
+-- never a second successful reply on the same thread
+CREATE UNIQUE INDEX IF NOT EXISTS idx_interactions_one_reply
+  ON site_interactions(site_id, thread_id) WHERE action_type = 'reply' AND status = 'success';
+CREATE TABLE IF NOT EXISTS checkpoints (key TEXT PRIMARY KEY, value TEXT, updated_at DATETIME);
+CREATE TABLE IF NOT EXISTS model_health (
+  model TEXT PRIMARY KEY, consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  status TEXT CHECK (status IN ('healthy','unhealthy')), cooldown_until DATETIME, last_error TEXT
+);
+
+-- raw layer is immutable: only reply_status / hidden_* may change; rows are never deleted
+CREATE TRIGGER IF NOT EXISTS raw_leaks_no_scraped_update
+BEFORE UPDATE OF source_post_id, url, title_raw, body_text_raw, author_raw, posted_at, scraped_at,
+  download_link_raw, other_links_raw, images_raw, views_count, replies_count, content_hash,
+  scrape_run_id ON raw_leaks
+BEGIN SELECT RAISE(ABORT, 'raw_leaks scraped columns are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS raw_leaks_no_delete
+BEFORE DELETE ON raw_leaks
+BEGIN SELECT RAISE(ABORT, 'raw_leaks rows are never deleted'); END;
+
+-- 'urgent' is a VIEW (latest analysis per leak), never a table; israel_only has no banner/alert
+CREATE VIEW IF NOT EXISTS urgent_leaks AS
+SELECT l.*, a.geo_classification AS geo_classification FROM leaks l
+JOIN leak_analysis a ON a.id = (
+  SELECT id FROM leak_analysis WHERE leak_id = l.id ORDER BY analyzed_at DESC, id DESC LIMIT 1)
+WHERE a.geo_classification IN ('palestine','israel_only');
+"""
+
+
+def connect(db_path=None):
+    """Open a connection with WAL, busy_timeout and foreign keys."""
+    conn = sqlite3.connect(str(db_path or DB_PATH), timeout=BUSY_TIMEOUT_MS / 1000)
+    conn.row_factory = sqlite3.Row
+    conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def _agents_dir():
+    raw = os.environ.get("DARKWATCH_AGENTS_DIR") or "../agents"
+    path = Path(raw)
+    return path if path.is_absolute() else (config.ROOT / path).resolve()
+
+
+def _load_by_path(unique_name, path):
+    spec = importlib.util.spec_from_file_location(unique_name, str(path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _init_agent_tables(conn):
+    """Run both agents' init_db (creates leak_images / leak_links). Loaded BY PATH, unique names."""
+    agents = _agents_dir()
+    for unique, sub in (("dw_image_db_writer", "image_agent"), ("dw_link_db_writer", "link_agent")):
+        path = agents / sub / "core" / "db_writer.py"
+        if path.is_file():
+            _load_by_path(unique, path).init_db(conn)
+
+
+def init_db(db_path=None):
+    """Create the full main schema (idempotent). Returns None."""
+    path = Path(db_path) if db_path else DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = connect(path)
+    try:
+        conn.executescript(SCHEMA)
+        conn.commit()
+        _init_agent_tables(conn)
+    finally:
+        conn.close()

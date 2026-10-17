@@ -31,3 +31,21 @@ Template:
 - Why: .env.example says the 8080 proxy may hold the keys.
 - Spec reference: 05_BUILD_SEQUENCE step 3 vs .env.example (contradiction), L-001
 - Deviation from spec: possible (step 3 lists it); owner answer pending
+
+### D-004 [2026-10-17] Phase 2 -- owner answers after phase 1 confirmation
+- Choice: owner confirmed P1.M; NVIDIA_API_KEY optional (L-001 closed, D-003 approved); kill-switch names and default delays approved (L-002 closed, D-002 approved); the 5 phase-1 proposals are NOT applied.
+- Why: owner message in session 2026-10-17.
+- Spec reference: owner instruction
+- Deviation from spec: no
+
+### D-005 [2026-10-17] Phase 2 -- schema choices where doc 03 is silent
+- Choice: timestamps are DATETIME columns (ISO text, written by app code); CHECK constraints mirror the enumerations in doc 03; `site_interactions` gets an extra `thread_id` column plus a partial UNIQUE index (site_id, thread_id) WHERE action_type='reply' AND status='success' (never a second successful reply per thread); unique index on leaks(site_id, external_id) and watchlist_terms(term_type, canonical); raw_leaks immutability enforced by DB triggers (scraped columns UPDATE and any DELETE abort); `checkpoints` has no page column (brief says optional); `sites` row for darkforums is created later by the scraper phase; OPEN-2 default kept (all V1 `leaks` columns stay); no extra alerts columns (OPEN-4).
+- Why: doc 03 is silent on these; they enforce the stated rules at DB level.
+- Spec reference: 03_DATABASE_SCHEMA.md (table definitions, notes); phases/02 BRIEF
+- Deviation from spec: no (additions only)
+
+### D-006 [2026-10-17] Phase 2 -- watchlist.yaml construction
+- Choice: 116 entries built from seed/watchlist_content_approved.md: each canonical item = one entry (Arabic name, English variants as aliases). Hospitals follow the owner-approved table by governorate; Egyptian pound (mentioned as secondary currency) not included; mobile prefixes 059/056 added as phone_prefix entries with the listed sub-prefixes as aliases; Arabic names for some hospitals (e.g. مستشفى المطلع for Augusta Victoria, المستشفى الوطني نابلس) are my wording. Bank "الاستثمار..." etc as listed; "Palestine Exchange" typed company.
+- Why: the source gives tables, not yaml; owner should review names (N2.M0 / P2.M1).
+- Spec reference: spec/project_docs/seed/watchlist_content_approved.md
+- Deviation from spec: no

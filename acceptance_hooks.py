@@ -1,0 +1,117 @@
+"""acceptance_hooks.py  --  TEMPLATE.  Copy to <build>/acceptance_hooks.py and fill in.
+
+WORKSPACE CONVENTION (not owner spec): the acceptance tool cannot know your module names, so
+it calls these thin adapter functions.  The tool runs them in a SUBPROCESS using
+<build>/.venv/bin/python with the build root as cwd and on sys.path.  Each adapter must call
+YOUR real production code (not a copy), and must never touch the live site, the real proxy,
+Discord, or the real data/ directory: use the arguments given (temp dirs) and inject fakes.
+
+Rules for every hook:
+  * return JSON-serialisable values only;
+  * keep it small; if the production API differs, adapt HERE, never change the contract;
+  * anything printed to stdout/stderr is captured (the block banner check reads it).
+
+Required per phase (14-phase numbering; a missing hook = FAIL of the criterion that needs it):
+  phase 2 : init_db
+  phase 3 : rate_limiter_setup, rate_limiter_wait_turn, block_detector_reset, block_detector_observe,
+            block_effects, startup_guard
+  phase 4 : llm_failure_probe
+  phase 7 : backfill_run
+  phase 8 : normalize_text, watchlist_match, geo_classify
+  phase 9 : reply_twice
+  phase 12: live_gap_catchup
+  phase 13: run_worker_once
+"""
+
+# ---------------------------------------------------------------- Phase 2
+def init_db(db_path):
+    """Create the full main schema (all tables, indices, views) in a NEW sqlite file at db_path.
+    Must be idempotent (called twice on the same path). Return None."""
+    from core import db
+    db.init_db(db_path)
+
+# ---------------------------------------------------------------- Phase 3
+def rate_limiter_setup(data_dir):
+    """Prepare the limiter so that its state lives in <data_dir>/rate_limiter.db.
+    Return {"db_path": "<data_dir>/rate_limiter.db"}.  Idempotent."""
+    raise NotImplementedError
+
+def rate_limiter_wait_turn(kind):
+    """Block until it is this caller's turn ("read" -> 2-5 s spacing, "reply" -> 5-15 s) using
+    the limiter prepared by rate_limiter_setup in THIS process. Return None."""
+    raise NotImplementedError
+
+def block_detector_reset():
+    """Forget all state (streak counters etc.)."""
+    raise NotImplementedError
+
+def block_detector_observe(obs):
+    """obs = {"status": int, "url": str, "final_url": str, "html": str, "logged_in": bool}.
+    Feed one HTTP/page observation. Return {"blocked": bool, "reason": str|None}.
+    Must NOT trip on cookie banners, age gates, 404s, or a login redirect when logged_in is False."""
+    raise NotImplementedError
+
+def block_effects(data_dir, observations):
+    """Feed `observations` to the REAL block-handling path with Discord replaced by a counting
+    fake and data_dir as the data directory. On a block the real path must create
+    <data_dir>/BLOCKED.flag, 'send' a Discord alert and print a console banner.
+    Return {"discord_alerts": <int number of alerts the fake received>}."""
+    raise NotImplementedError
+
+def startup_guard(data_dir):
+    """Run the REAL startup refusal check against data_dir.
+    Return {"refused": True} if startup is refused because <data_dir>/BLOCKED.flag exists, else {"refused": False}."""
+    raise NotImplementedError
+
+# ---------------------------------------------------------------- Phase 4
+def llm_failure_probe():
+    """Call the REAL LLM client with a fake transport that ALWAYS fails and a recording sleep.
+    Return {"calls": [{"model": str}, ...] in order, "sleeps": [seconds, ...],
+            "raised": "<exception class name or None>"}.  Expect LLMUnavailableError."""
+    raise NotImplementedError
+
+# ---------------------------------------------------------------- Phase 7
+def backfill_run(total_pages, stop_after, state_dir):
+    """Run the REAL backfill loop against a fake site with `total_pages` pages (page numbers 1..N),
+    checkpoint state under state_dir. Stop cleanly after visiting `stop_after` pages (None = run to the end).
+    Resuming with the same state_dir must continue from the checkpoint.
+    Return {"visited": [page numbers in this run, in order], "methods": ["GET", ...]}."""
+    raise NotImplementedError
+
+def live_gap_catchup(pages, known_ids):
+    """Run the REAL live-monitor cycle against a fake site. `pages` = list of pages (newest first), each a
+    list of source_post_id strings (newest first); `known_ids` = ids already stored.
+    Return {"fetched_pages": int, "new_ids": [ids stored as new]}.
+    Scan ALL of page 1 for unknown ids (a bumped old thread at the top must not hide new ones below it); fetch the next page only while the page contains no known id. Steady state (everything on page 1 already stored) fetches exactly 1 page."""
+    raise NotImplementedError
+
+# ---------------------------------------------------------------- Phase 8
+def normalize_text(text):
+    """Return the watchlist-normalised text."""
+    raise NotImplementedError
+
+def watchlist_match(text, entries):
+    """entries = [{"name": str, "aliases": [str, ...]}]. Return
+    {"confirmed": [entry names matched by name/alias], "hints": [entry names matched only fuzzily (>= 85%)]}."""
+    raise NotImplementedError
+
+# ---------------------------------------------------------------- Phase 9
+def reply_twice(db_path, thread_id):
+    """Call the REAL reply routine twice for the same thread with a fake sender (db_path is an initialised main DB;
+    use a temp data dir for the limiter). Return {"sent": [bool, bool]} -- whether each call actually 'sent'."""
+    raise NotImplementedError
+
+# ---------------------------------------------------------------- Phase 8 (geo part)
+def geo_classify(db_path, leak_id, palestine_conf, israel_strong):
+    """Run the REAL geo classification + persistence. Return the label: 'palestine' | 'israel_only' | 'ambiguous' | 'not_applicable'.
+    Owner table: conf >= 0.70 -> palestine; Israel signal and conf <= 0.30 -> israel_only; Israel signal and 0.30 < conf < 0.70 -> ambiguous;
+    no Israel signal and conf < 0.70 -> not_applicable (israel_strong == 'Israel signal flag is true').
+    Ambiguous must also write a row to geo_ambiguous_log (silently: no Discord)."""
+    raise NotImplementedError
+
+# ---------------------------------------------------------------- Phase 13 (integration)
+def run_worker_once(agent, db_path, agents_dir):
+    """agent in {"image","link"}.  Launch the agent's tools/worker.py THROUGH YOUR REAL LAUNCHER as a subprocess
+    (--db db_path --once) with agents_dir/<agent>_agent as its cwd.
+    Return {"returncode": int, "summary": <the worker's LAST stdout line parsed as JSON>}."""
+    raise NotImplementedError
