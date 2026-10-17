@@ -1,11 +1,11 @@
 # RESUME -- where I am
 
-- Current phase: 2
-- Status: DONE - waiting for owner confirmation
-- Last completed step: acceptance phase 2 PASS
-- Next exact action: tag done; wait for owner; then phase 3
+- Current phase: 1
+- Status: NOT STARTED
+- Last completed step: none
+- Next exact action: start phase 1 step 1
 - Files in flight: none
 - Failing criteria now: none
-- Known issues / blockers: see phases/02_*/NOTES.md
-- Last acceptance run: phase 2 PASS
-- Owner confirmations so far: none (simulation continues)
+- Known issues / blockers: none
+- Last acceptance run: none
+- Owner confirmations so far: none

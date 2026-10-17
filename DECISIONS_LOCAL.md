@@ -13,3 +13,9 @@ Template:
 ```
 
 ## Entries
+
+### D-001 [2026-10-17] Phase 1 -- reset of stale simulation state
+- Choice: overwrote RESUME.md to the true initial state (phase 1, NOT STARTED) and reset phases/02_database_watchlist/REPORT.md to its header line.
+- Why: at session start RESUME.md claimed "phase 2 DONE, acceptance PASS" and REPORT.md cited D-003/D-004, but git (one commit), PROGRESS.md (no entries), tags (none) and the tree (no .venv/tools/tests) show no work. Leftovers of a simulation packaged by mistake. Owner informed and instructed the reset in-session.
+- Spec reference: CLAUDE.md Law 1 (files are memory); owner instruction 2026-10-17
+- Deviation from spec: no
