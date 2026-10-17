@@ -118,6 +118,12 @@ BEFORE UPDATE OF source_post_id, url, title_raw, body_text_raw, author_raw, post
   download_link_raw, other_links_raw, images_raw, views_count, replies_count, content_hash,
   scrape_run_id ON raw_leaks
 BEGIN SELECT RAISE(ABORT, 'raw_leaks scraped columns are immutable'); END;
+-- also blocks INSERT OR REPLACE (REPLACE deletes without firing the delete trigger); callers check
+-- source_post_id first (dedup), so a duplicate insert is an error, not a silent overwrite
+CREATE TRIGGER IF NOT EXISTS raw_leaks_no_replace
+BEFORE INSERT ON raw_leaks
+WHEN EXISTS (SELECT 1 FROM raw_leaks WHERE source_post_id = NEW.source_post_id)
+BEGIN SELECT RAISE(ABORT, 'raw_leaks row already exists (no replace)'); END;
 CREATE TRIGGER IF NOT EXISTS raw_leaks_no_delete
 BEFORE DELETE ON raw_leaks
 BEGIN SELECT RAISE(ABORT, 'raw_leaks rows are never deleted'); END;

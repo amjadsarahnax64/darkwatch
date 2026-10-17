@@ -42,3 +42,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 10 passed; seed: 116 rows == 116 yaml items; init_db makes 15 tables, WAL
 - Decisions: D-004 D-005 D-006
 - Next: run phase 2 acceptance
+
+## [2026-10-17 17:38] Phase 2 -- Audit fix: block INSERT OR REPLACE on raw_leaks
+- What: Audit fix: block INSERT OR REPLACE on raw_leaks
+- Files: core/db.py tests/test_db.py DECISIONS_LOCAL.md
+- Tests: pytest 10 passed incl. REPLACE case
+- Decisions: D-007
+- Next: re-run acceptance, proposer, tag

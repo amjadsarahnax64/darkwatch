@@ -49,3 +49,9 @@ Template:
 - Why: the source gives tables, not yaml; owner should review names (N2.M0 / P2.M1).
 - Spec reference: spec/project_docs/seed/watchlist_content_approved.md
 - Deviation from spec: no
+
+### D-007 [2026-10-17] Phase 2 -- raw_leaks REPLACE bypass closed (audit CRITICAL)
+- Choice: BEFORE INSERT trigger `raw_leaks_no_replace` aborts when source_post_id already exists; test added. Duplicate inserts now raise (callers dedup first); `INSERT OR IGNORE` also aborts, so use a prior SELECT.
+- Why: auditor showed INSERT OR REPLACE overwrote scraped columns without firing the delete trigger.
+- Spec reference: 03_DATABASE_SCHEMA raw_leaks; P2.5
+- Deviation from spec: no

@@ -49,6 +49,9 @@ def test_raw_leaks_immutable_except_reply_columns(dbfile):
         conn.execute("DELETE FROM raw_leaks")
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO raw_leaks(source_post_id) VALUES ('t-1')")
+    with pytest.raises(sqlite3.DatabaseError):
+        conn.execute("INSERT OR REPLACE INTO raw_leaks(source_post_id,title_raw) VALUES ('t-1','HACK')")
+    assert conn.execute("SELECT title_raw FROM raw_leaks").fetchone()[0] == "x"
     conn.execute("UPDATE raw_leaks SET reply_status='succeeded', hidden_body_text_raw='h' WHERE source_post_id='t-1'")
 
 
