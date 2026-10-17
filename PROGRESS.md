@@ -28,3 +28,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 3 passed; check_system_deps all OK; import line prints ok; check_env: NVIDIA_API_KEY MISSING (L-001)
 - Decisions: L-001 treat NVIDIA key optional
 - Next: run phase 1 acceptance
+
+## [2026-10-17 17:26] Phase 1 -- Acceptance PASS, audit PASS, audit concerns fixed, proposals written
+- What: Acceptance PASS, audit PASS, audit concerns fixed, proposals written
+- Files: RESUME.md DECISIONS_LOCAL.md OPEN_QUESTIONS_LOCAL.md tools/check_env.py PROPOSALS.md
+- Tests: run_acceptance --phase 1: 21 pass 0 fail; auditor PASS no CRITICAL; pytest 3 passed
+- Decisions: D-002, D-003, L-002
+- Next: tag phase 1, stop for owner
