@@ -162,3 +162,48 @@ def test_llm_outage_leaves_revealed_leaks_for_the_next_full_run(conn):
     assert result.stopped_reason == "llm_unavailable" and result.unavailable == ids[:3]
     retry = leak_analyzer.run_full(conn, WL, call=FakeLLM(full_answer(0.1, evidence="customers of the shop number")))
     assert retry.analyzed == 4
+
+
+# ---------------------------------------------------------------- audit follow-ups (D-039) ----------------------------
+def test_the_revealed_part_of_a_long_post_reaches_the_full_pass_and_the_deep_analysis(conn):
+    tail = "TAIL-MARKER-REVEALED-CREDENTIALS-+970599"
+    long_body = ("customers of the shop in ramallah " * 800) + "\n\n[hidden content]\n" + tail
+    lid = revealed_leak(conn, "t-30", long_body)
+    llm = FakeLLM(full_answer(0.9, evidence="customers of the shop in ramallah"))
+    leak_analyzer.run_full(conn, WL, call=llm)
+    assert tail in llm.calls[0][1][1]["content"] and tail in llm.deep_calls[0][1][1]["content"]
+    assert len(llm.calls[0][1][1]["content"]) < 9000
+
+
+@pytest.mark.parametrize("evidence", ["........", "-- -- --", "a b c", "  ,,,,,,,,  "])
+def test_punctuation_only_or_tiny_quotes_are_not_evidence(evidence):
+    assert not palestine_pipeline.evidence_in_text(evidence, "text with ........ and -- -- -- and a b c in it")
+
+
+def test_a_worse_full_pass_upgrades_the_alert_and_a_downgrade_flags_the_leak(conn):
+    lid = revealed_leak(conn, "t-31", "customers of the shop in ramallah and the revealed part")
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM(answer(0.9, interest="high", severity_score=5)))
+    assert alerts(conn) == [(lid, "palestine_leak", "normal")]
+    leak_analyzer.run_full(conn, WL, call=FakeLLM(full_answer(0.95, evidence="customers of the shop in ramallah", severity_score=9)))
+    assert alerts(conn) == [(lid, "palestine_leak", "critical")]  # upgraded in place, still ONE alert
+    lid2 = revealed_leak(conn, "t-32", "customers of the second shop in ramallah and the revealed part")
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM(answer(0.9, interest="high")))
+    leak_analyzer.run_full(conn, WL, call=FakeLLM(full_answer(0.2, evidence="customers of the second shop in ramallah")))
+    flagged = conn.execute("SELECT needs_manual_attention, reply_note FROM leaks WHERE id = ?", (lid2,)).fetchone()
+    assert flagged[0] == 1 and "no longer labels" in flagged[1] and any(a[0] == lid2 for a in alerts(conn))  # nothing retracted
+
+
+def test_a_leak_given_up_after_repeated_unusable_answers_is_flagged_for_review(conn):
+    lid = revealed_leak(conn, "t-33", "customers of the shop revealed part")
+    for _ in range(3):
+        leak_analyzer.run_full(conn, WL, call=FakeLLM("garbage"))
+    flagged = conn.execute("SELECT needs_manual_attention, reply_note FROM leaks WHERE id = ?", (lid,)).fetchone()
+    assert flagged[0] == 1 and "manual review" in flagged[1]
+    assert leak_analyzer.run_full(conn, WL, call=FakeLLM(full_answer(0.1))).gave_up == [lid]
+
+
+def test_alert_message_is_plain_text(conn):
+    add_leak(conn, "t-34", "<script>alert(1)</script> shop", "customers in ramallah")
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM(answer(0.9, interest="high")))
+    message = conn.execute("SELECT message FROM alerts").fetchone()[0]
+    assert "<" not in message and ">" not in message

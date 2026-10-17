@@ -281,3 +281,9 @@ Template:
 - New unique indexes: alerts(leak_id) for palestine_leak, palestine_deep_analysis(leak_id).
 - Spec reference: 05 steps 20, 22; phases/10 BRIEF; OWNER_DECISIONS 16
 - Deviation from spec: no
+
+### D-039 [2026-10-17] Phase 10 -- audit follow-ups (no CRITICAL; reversible defaults applied, owner told)
+- Fixed: (1) the prompt window no longer drops the revealed part of a long post: window_text() keeps half of the budget for the start of the visible text and half for the start of the part after "[hidden content]" (full pass and deep analysis; evidence is still validated against the whole text). (2) evidence needs >= 8 word characters (punctuation-only / tiny quotes rejected). (3) A worse full pass UPGRADES the existing alert to critical (never downgrades, still one alert); a full pass that no longer labels an alerted leak palestine keeps the alert and the deep row and flags the leak (needs_manual_attention + note) for review instead of retracting anything. (4) A leak whose answers were unusable MAX_ANALYSIS_ATTEMPTS (3) times is flagged needs_manual_attention (preliminary and full), never silently given up. (5) The alert message strips < > and control characters; the phase 11 dashboard must STILL escape every leak-derived string (title, summary, evidence) when rendering.
+- Owner questions of the auditor answered with the safe defaults above: alert upgraded to critical when the full pass raises severity (yes); given-up leaks shown for manual review (yes). Both are reversible.
+- Spec reference: audit log phase 10
+- Deviation from spec: no

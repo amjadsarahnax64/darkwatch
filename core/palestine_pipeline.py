@@ -39,7 +39,7 @@ def evidence_in_text(evidence, text):
     """The evidence must really occur in the text (normalized containment, or a close fuzzy match): no invented quotes."""
     from rapidfuzz import fuzz
     ev, body = normalize_text(evidence), normalize_text(text)
-    if len(ev) < 8:
+    if len(re.findall(r"\w", ev)) < 8:  # punctuation-only / tiny quotes are not evidence
         return False
     return ev in body or fuzz.partial_ratio(ev[:200], body) >= 90
 
@@ -47,9 +47,12 @@ def evidence_in_text(evidence, text):
 def raise_alert(conn, leak, severity_score):
     """One palestine_leak alert per leak (INSERT OR IGNORE + the unique index). Returns True if a new alert was created."""
     severity = "critical" if (severity_score or 0) >= CRITICAL_SEVERITY else "normal"
+    title = re.sub(r"[<>\x00-\x1f]", " ", leak["title"] or "")[:150]  # plain text only (the dashboard must still escape it)
     with conn:
         cur = conn.execute("INSERT OR IGNORE INTO alerts (leak_id, alert_type, severity, message, created_at, acknowledged) VALUES (?, 'palestine_leak', ?, ?, ?, 0)",
-                           (leak["id"], severity, f"Palestinian leak detected: {(leak['title'] or '')[:150]}", _now()))
+                           (leak["id"], severity, f"Palestinian leak detected: {title}", _now()))
+        if cur.rowcount == 0 and severity == "critical":  # a later pass found it worse: upgrade, never downgrade
+            conn.execute("UPDATE alerts SET severity = 'critical' WHERE leak_id = ? AND alert_type = 'palestine_leak' AND severity = 'normal'", (leak["id"],))
     return cur.rowcount == 1
 
 
@@ -75,12 +78,17 @@ def _parse_deep(reply, text):
                                           "country": str(e.get("country", ""))[:60]} for e in entities[:20]], evidence[:500]
 
 
+def _window(text):
+    from core.leak_analyzer import window_text  # local import: leak_analyzer imports this module
+    return window_text(text, MAX_TEXT_CHARS)
+
+
 def run_pipeline(conn, leak, text, *, severity_score=None, call=None, model=None):
     """Alert + deep analysis for ONE palestine-labelled leak. Returns a dict {alert_new, deep: created|updated|failed|unavailable}."""
     call = call or llm_client.call_llm
     result = {"alert_new": raise_alert(conn, leak, severity_score), "deep": "failed"}
     messages = [{"role": "system", "content": DEEP_PROMPT},
-                {"role": "user", "content": "<<<POST\n" + text[:MAX_TEXT_CHARS].replace("POST>>>", "POST>> >") + "\nPOST>>>"}]
+                {"role": "user", "content": "<<<POST\n" + _window(text).replace("POST>>>", "POST>> >") + "\nPOST>>>"}]
     try:
         reply = call(model or config.llm_text_chain()[0], messages, 1500, sensitive=True)
     except LLMUnavailableError:

@@ -59,10 +59,26 @@ class BatchResult:
     stopped_reason: str = "completed"
 
 
+HIDDEN_MARKER = "[hidden content]"
+
+
+def window_text(text, limit=MAX_TEXT_CHARS):
+    """Cut a long text for the prompt WITHOUT losing the revealed part: the revealed part is appended after the marker
+    at the END of the description, so for a long post keep the start of the visible part and the start of the revealed
+    part (half of the budget each)."""
+    if len(text) <= limit:
+        return text
+    if HIDDEN_MARKER in text:
+        visible, hidden = text.split(HIDDEN_MARKER, 1)
+        half = limit // 2
+        return visible[:half] + "\n[...]\n" + HIDDEN_MARKER + hidden[:half]
+    return text[:limit]
+
+
 def build_messages(title, body, match):
     hints = {"confirmed_watchlist": match.confirmed, "watchlist_hints": match.hints,
              "palestine_signals": match.context.palestine_signals, "israel_signals": match.context.israel_signals}
-    post = f"{title}\n\n{body}"[:MAX_TEXT_CHARS].replace("POST>>>", "POST>> >")  # the post cannot close the delimiter
+    post = window_text(f"{title}\n\n{body}").replace("POST>>>", "POST>> >")  # the post cannot close the delimiter
     return [{"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"Code hints: {json.dumps(hints, ensure_ascii=False)}\n<<<POST\n{post}\nPOST>>>"}]
 
@@ -188,6 +204,10 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         except Exception:  # noqa: BLE001 - the analysis above is kept; run_pending retries the deep part
             pipeline = None
     if pass_type == "full":
+        if label != geo.PALESTINE and conn.execute("SELECT 1 FROM alerts WHERE leak_id = ? AND alert_type = 'palestine_leak'", (leak["id"],)).fetchone():
+            with conn:  # the alert and the deep row stay (nothing is retracted automatically); the owner is told
+                conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = ? WHERE id = ?",
+                             ("full pass no longer labels this leak palestine (alert kept): review", leak["id"]))
         return Outcome("analyzed", leak["id"], label, None, pipeline["deep"] if pipeline else "")
     decision = reply_filter.decide(match, label, data["reply_interest"])
     if match.weak_hint_only:  # never silently dropped: a silent negative log entry for the owner's review (names only)
@@ -198,6 +218,16 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
                           "generic watchlist name(s) without a strong Palestinian signal: " + ", ".join(match.weak_hint_only[:5])))
     reply_filter.apply_decision(conn, leak["id"], decision)
     return Outcome("analyzed", leak["id"], label, decision, pipeline["deep"] if pipeline else "")
+
+
+def _count_failure(conn, key, leak_id, label):
+    """Count an unusable answer; when the retry cap is reached the leak is flagged for the owner (never silently dropped)."""
+    count = int(checkpoints.get(conn, key, 0) or 0) + 1
+    checkpoints.set(conn, key, count)
+    if count >= MAX_ANALYSIS_ATTEMPTS:
+        with conn:
+            conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = ? WHERE id = ?",
+                         (f"{label} analysis unusable {count} times: needs manual review", leak_id))
 
 
 def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
@@ -231,8 +261,7 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
         else:
             outages = 0
             result.failed.append((leak["id"], outcome.reason))
-            key = f"analysis_failed:{leak['id']}"
-            checkpoints.set(conn, key, int(checkpoints.get(conn, key, 0) or 0) + 1)
+            _count_failure(conn, f"analysis_failed:{leak['id']}", leak["id"], "preliminary")
     return result
 
 
@@ -267,6 +296,5 @@ def run_full(conn, entries=None, *, limit=None, call=None, model=None):
         else:
             outages = 0
             result.failed.append((leak["id"], outcome.reason))
-            key = f"analysis_failed_full:{leak['id']}"
-            checkpoints.set(conn, key, int(checkpoints.get(conn, key, 0) or 0) + 1)
+            _count_failure(conn, f"analysis_failed_full:{leak['id']}", leak["id"], "full")
     return result

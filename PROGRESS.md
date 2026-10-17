@@ -329,3 +329,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_phase10.py 15 passed; real proxy demo on invented leaks OK
 - Decisions: D-038
 - Next: full tests + acceptance phase 10
+
+## [2026-10-17 23:21] Phase 10 -- Audit follow-ups: prompt window keeps the revealed part, evidence stri
+- What: Audit follow-ups: prompt window keeps the revealed part, evidence strictness, alert upgrade, given-up/downgrade flags
+- Files: core/leak_analyzer.py core/palestine_pipeline.py tests/test_phase10.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_phase10.py tests/test_phase8.py 74 passed
+- Decisions: D-039
+- Next: full tests, acceptance, proposer, tag
