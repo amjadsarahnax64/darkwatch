@@ -4,7 +4,7 @@ no manual condition. israel_only and every other label end silently (no alert, n
 * ONE `palestine_leak` alert per leak (unique index) - created first, so the owner is told even if the deep call fails;
 * ONE `palestine_deep_analysis` row per leak (cause / impact / affected entities with the evidence quote); a later
   full pass UPDATES the row instead of adding a second alert.
-Alerts and analysis go to the dashboard only (never Discord). Real leak text => sensitive=True (D-017).
+Alerts and analysis go to the dashboard only. Real leak text => sensitive=True (D-017).
 """
 import json
 import re
