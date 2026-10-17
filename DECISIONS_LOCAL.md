@@ -19,3 +19,15 @@ Template:
 - Why: at session start RESUME.md claimed "phase 2 DONE, acceptance PASS" and REPORT.md cited D-003/D-004, but git (one commit), PROGRESS.md (no entries), tags (none) and the tree (no .venv/tools/tests) show no work. Leftovers of a simulation packaged by mistake. Owner informed and instructed the reset in-session.
 - Spec reference: CLAUDE.md Law 1 (files are memory); owner instruction 2026-10-17
 - Deviation from spec: no
+
+### D-002 [2026-10-17] Phase 1 -- config constants chosen by the builder
+- Choice: kill switches are `ENABLE_AUTO_REPLY=False`, `ENABLE_BACKFILL=True`, `ENABLE_LIVE_MONITOR=True` plus flag files `data/KILL_{REPLY,BACKFILL,LIVE}.flag`; delays read 2-5 s, reply 5-15 s (F1). Pilot-time pacing (decision 18) comes in later phases.
+- Why: spec gives no names (Q-KILL); constants are not wired yet, wiring and tests come in phases 7-9.
+- Spec reference: PHASES.md P1.4 (WORKSPACE CONVENTION), OPEN_QUESTIONS Q-KILL
+- Deviation from spec: no
+
+### D-003 [2026-10-17] Phase 1 -- NVIDIA_API_KEY optional in check_env
+- Choice: tools/check_env.py requires only SITE_USERNAME and SITE_PASSWORD; NVIDIA_API_KEY is reported as optional (see L-001).
+- Why: .env.example says the 8080 proxy may hold the keys.
+- Spec reference: 05_BUILD_SEQUENCE step 3 vs .env.example (contradiction), L-001
+- Deviation from spec: possible (step 3 lists it); owner answer pending

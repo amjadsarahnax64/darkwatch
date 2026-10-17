@@ -18,3 +18,9 @@ Template:
 - What the spec says: contradictory (05 step 3 vs .env.example comment).
 - What I did meanwhile: treated it as optional (the proxy holds the keys); tools/check_env.py reports MISSING for it but the other names are SET.
 - Owner answer: (pending)
+
+### L-002 [2026-10-17] Phase 1 -- kill-switch names and default delays (Q-KILL)
+- Why it matters: names/defaults are my choice (D-002).
+- What the spec says: silent on names (OPEN_QUESTIONS Q-KILL).
+- What I did meanwhile: D-002.
+- Owner answer: (pending)
