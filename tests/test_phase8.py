@@ -160,21 +160,28 @@ def test_live_leak_cases(conn):
     assert all(c[2].get("sensitive") is True for c in llm.calls)  # real leak text is always marked sensitive (D-017)
 
 
-def test_backfill_relevant_old_leak_is_queued_irrelevant_is_archived(conn):
-    rel = add_leak(conn, "t-10", "old palestinian dump", "ramallah shop.ps", origin="backfill")
-    conf = add_leak(conn, "t-11", "old Paltel dump", "paltel customers", origin="backfill")
-    irrelevant = add_leak(conn, "t-12", "old game dump", "brazil gaming", origin="backfill")
-    amb = add_leak(conn, "t-13", "old mixed dump", "tel aviv jerusalem", origin="backfill")
-    isr = add_leak(conn, "t-14", "old israeli dump", "israeli shop", origin="backfill")
-    hint = add_leak(conn, "t-15", "old ministry dump", "وزارة الصحة employees", origin="backfill")
-    llm = FakeLLM([answer(0.9, interest="high"), answer(0.1), answer(0.02, interest="medium"),
-                   answer(0.5, israel=True, interest="high"), answer(0.05, israel=True, interest="high"), answer(0.2, interest="high")])
-    leak_analyzer.run_preliminary(conn, WL + HINT, call=llm)
-    assert status_of(conn, rel) == ("queued", "b_palestine")
-    assert status_of(conn, conf) == ("queued", "a_confirmed")
-    for lid in (irrelevant, amb, isr, hint):  # not relevant / ambiguous / israel_only / hint-only: archived, no reply
-        assert status_of(conn, lid) == ("skipped_low_interest", "archive")
-    assert conn.execute("SELECT COUNT(*) FROM leak_analysis").fetchone()[0] == 6  # still analysed and stored
+def test_backfill_leaks_get_exactly_the_same_outcome_as_live_leaks(tmp_path):
+    cases = [  # (title, body, LLM answer)
+        ("palestinian dump", "ramallah shop.ps", answer(0.9, interest="high")),
+        ("Paltel dump", "paltel customers", answer(0.1)),
+        ("israeli dump", "israeli shop", answer(0.05, israel=True, interest="high")),
+        ("mixed dump", "tel aviv jerusalem", answer(0.5, israel=True, interest="high")),
+        ("ministry dump", "وزارة الصحة employees", answer(0.2, interest="low")),
+        ("game dump", "brazil gaming", answer(0.02)),
+        ("interesting dump", "something", answer(0.1, interest="medium")),
+    ]
+    outcomes = {}
+    for origin in ("live", "backfill"):
+        path = tmp_path / f"{origin}.db"
+        db.init_db(path)
+        c = db.connect(path)
+        for i, (title, body, _) in enumerate(cases):
+            add_leak(c, f"t-{i}", title, body, origin=origin)
+        leak_analyzer.run_preliminary(c, WL + HINT, call=FakeLLM([a for *_, a in cases]))
+        outcomes[origin] = [status_of(c, i) for i in range(1, len(cases) + 1)]
+    assert outcomes["live"] == outcomes["backfill"]
+    assert [o[1] for o in outcomes["backfill"]] == ["b_palestine", "a_confirmed", "c_israel_only", "b_lenient", "b_lenient", "archive", "b_lenient"]
+    assert [o[0] for o in outcomes["backfill"]].count("skipped_low_interest") == 1  # only the irrelevant one: archive_no_reply
 
 
 def test_reply_queue_priority_live_first_then_backfill_oldest_last(conn):

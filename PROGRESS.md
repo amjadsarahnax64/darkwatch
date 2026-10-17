@@ -266,3 +266,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_phase8.py 32 passed; real proxy demo on invented leaks OK
 - Decisions: D-031
 - Next: full tests + acceptance phase 8
+
+## [2026-10-17 22:11] Phase 8 -- Owner clarification D-032: backfill uses the same reply-filter outcome
+- What: Owner clarification D-032: backfill uses the same reply-filter outcome as live; only priority differs
+- Files: core/reply_filter.py core/leak_analyzer.py tests/test_phase8.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_phase8.py 32 passed (live vs backfill identical outcomes)
+- Decisions: D-032 (supersedes D-030 point 2)
+- Next: wait for the auditor, then acceptance, proposer (ask it to correct P7-E resolution), tag

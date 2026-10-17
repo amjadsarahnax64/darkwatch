@@ -229,3 +229,9 @@ Template:
 - All phase 8 tests use SYNTHETIC leaks only (invented text; fake LLM). One manual check on invented leaks through the real proxy: `.venv/bin/python tools/run_analysis.py --demo-synthetic` (temp DB). Result today: palestinian -> palestine 0.96 queued; israeli only -> israel_only queued (live); an invented "ambiguous" sample was rated israel_only 0.20 by the model; unrelated -> not_applicable archived; confirmed alias -> queued a_confirmed; old backfill palestinian -> queued.
 - Spec reference: 05 step 15; phases/08 BRIEF notes; OWNER_DECISIONS 15, 16; D-009, D-017, D-030
 - Deviation from spec: no
+
+### D-032 [2026-10-17] OWNER CLARIFICATION of D-030: backfill = the SAME reply-filter outcome as live (supersedes D-030 point 2 and D-031's backfill branch)
+- Owner: backfill leaks must follow the EXACT same reply-filter outcome as live leaks. `queued` means it can be replied to (including whatever the live rule says for israel_only); not queued means archive_no_reply (stored here as hidden_content_status = skipped_low_interest). The ONLY backfill differences: lower priority than live leaks in the reply queue (then oldest last), and a real backfill starts only after the pilot, with a 20-page trial first (`run_backfill.py --max-pages 20`). No other backfill-specific restriction.
+- My earlier D-030 point 2 was WRONG where it archived backfill israel_only / ambiguous / hint-only / lenient picks; that reading is withdrawn. Code fixed: reply_filter.decide() no longer takes the origin; core/leak_analyzer.py calls it without origin; origin only feeds reply_queue() ordering (live first, then backfill newest first). Test replaced: test_backfill_leaks_get_exactly_the_same_outcome_as_live_leaks runs the same seven synthetic leaks as live and as backfill and asserts identical (status, layer) lists. The queue-priority test is unchanged.
+- Spec reference: owner message 2026-10-17; D-030
+- Deviation from spec: no

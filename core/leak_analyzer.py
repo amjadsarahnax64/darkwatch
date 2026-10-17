@@ -158,7 +158,7 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None):
     if israel_flag and not data["israel_signal_confidence"]:
         data["israel_signal_confidence"] = 1.0
     _insert_analysis(conn, leak["id"], data)
-    decision = reply_filter.decide(match, label, data["reply_interest"], leak["origin"])
+    decision = reply_filter.decide(match, label, data["reply_interest"])
     reply_filter.apply_decision(conn, leak["id"], decision)
     return Outcome("analyzed", leak["id"], label, decision)
 
