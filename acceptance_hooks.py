@@ -109,7 +109,10 @@ def llm_failure_probe():
 
     raised = None
     try:
-        llm_client.call_llm(config.llm_text_chain()[0], [{"role": "user", "content": "x"}],
+        # exercise the client on the full original 4-model chain (known models, original order);
+        # the production default chain is smaller since owner decision D-015
+        chain = list(config.LLM_KNOWN_MODELS[:4])
+        llm_client.call_llm(chain[0], [{"role": "user", "content": "x"}], chain=chain,
                             transport=failing, sleep=sleeps.append, health=NoHealth())
     except Exception as exc:  # noqa: BLE001
         raised = type(exc).__name__

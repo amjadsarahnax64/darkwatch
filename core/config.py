@@ -34,20 +34,35 @@ REPLY_DELAY_RANGE = (5, 15)
 
 # --- LLM access (client only: the proxy on 8080 is started and owned by the owner) ---------------
 LLM_PROXY_URL = os.environ.get("LLM_PROXY_URL", "http://127.0.0.1:8080/v1")
-# Text model chain, first = primary. Override the order/primary with DARKWATCH_LLM_CHAIN
-# (comma separated model names); the default is the original chain of 04_LLM_MODELS.md.
-LLM_TEXT_CHAIN_DEFAULT = (
+# Known text models in the ORIGINAL chain order of 04_LLM_MODELS.md (ultra, super, lightning, gpt-oss),
+# plus the vl model (probe/compare candidate only, never part of the chain).
+LLM_KNOWN_MODELS = (
     "nvidia/nemotron-3-ultra-550b-a55b",
     "nvidia/nemotron-3-super-120b-a12b",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "openai/gpt-oss-20b",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+)
+# ACTIVE chain, first = primary (owner decision 2026-10-17, D-015: only models that answered 200 in the
+# owner's live test). Every other known model is STANDBY: re-enable it, or change order/primary,
+# with env DARKWATCH_LLM_CHAIN (comma separated, no code change).
+LLM_ACTIVE_CHAIN_DEFAULT = (
+    "nvidia/nemotron-3-super-120b-a12b",
     "openai/gpt-oss-20b",
 )
 
 
 def llm_text_chain():
+    """The active chain: env DARKWATCH_LLM_CHAIN if set, else the default active chain."""
     raw = os.environ.get("DARKWATCH_LLM_CHAIN", "")
     names = tuple(n.strip() for n in raw.split(",") if n.strip())
-    return names or LLM_TEXT_CHAIN_DEFAULT
+    return names or LLM_ACTIVE_CHAIN_DEFAULT
+
+
+def llm_standby_models():
+    """Known models that are not in the active chain (disabled until re-enabled by config/env)."""
+    active = set(llm_text_chain())
+    return tuple(m for m in LLM_KNOWN_MODELS if m not in active)
 
 
 LLM_ATTEMPTS_PER_MODEL = 3

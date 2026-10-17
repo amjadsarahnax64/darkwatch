@@ -119,3 +119,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 4: 20 pass 0 fail; pytest 63 passed
 - Decisions: none new
 - Next: tag phase 4, stop for owner
+
+## [2026-10-17 18:54] Phase 4 -- Owner decision D-015: active chain super-120b + gpt-oss-20b, standby m
+- What: Owner decision D-015: active chain super-120b + gpt-oss-20b, standby models in config/env; tools default to active
+- Files: core/config.py tools/test_models.py tools/compare_models.py acceptance_hooks.py tests/test_llm.py .env.example DECISIONS_LOCAL.md phases/04_llm_access/REPORT.md
+- Tests: pytest 66 passed; real: test_models super 200 1.0s OK, gpt-oss 200 1.4s OK; compare 5/5 valid JSON both; real call_llm OK both
+- Decisions: D-015
+- Next: acceptance phase 4, stop

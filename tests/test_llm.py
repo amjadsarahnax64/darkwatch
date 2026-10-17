@@ -20,11 +20,30 @@ def make_health(tmp_path, clock=None):
     return ModelHealth(tmp_path / "h.db", now=(clock or (lambda: 1000.0)))
 
 
-def test_chain_default_order(monkeypatch):
+def test_active_chain_default_and_standby(monkeypatch):
     monkeypatch.delenv("DARKWATCH_LLM_CHAIN", raising=False)
-    chain = config.llm_text_chain()
-    assert [("ultra" in c, "super-120b" in c, "lightning-30b" in c, "gpt-oss-20b" in c) for c in chain] == [
-        (True, False, False, False), (False, True, False, False), (False, False, True, False), (False, False, False, True)]
+    assert config.llm_text_chain() == ("nvidia/nemotron-3-super-120b-a12b", "openai/gpt-oss-20b")
+    assert set(config.llm_standby_models()) == {"nvidia/nemotron-3-ultra-550b-a55b",
+                                                "nvidia/nemotron-3.5-lightning-30b-a3b",
+                                                "nvidia/nemotron-3.5-super-vl-120b-a12b"}
+
+
+def test_known_models_keep_original_order():
+    known = [m for m in config.LLM_KNOWN_MODELS]
+    assert ["ultra" in known[0], "super-120b" in known[1], "lightning-30b" in known[2], "gpt-oss-20b" in known[3]] == [True] * 4
+
+
+def test_reenable_standby_by_env_only(monkeypatch):
+    monkeypatch.setenv("DARKWATCH_LLM_CHAIN", ",".join(config.LLM_KNOWN_MODELS[:4]))
+    assert config.llm_text_chain() == config.LLM_KNOWN_MODELS[:4]
+    assert config.llm_standby_models() == (config.LLM_KNOWN_MODELS[4],)
+
+
+def test_tools_default_to_active_models_only(monkeypatch):
+    from tools import test_models
+    monkeypatch.delenv("DARKWATCH_LLM_CHAIN", raising=False)
+    assert test_models.active_and_standby(False) == list(config.LLM_ACTIVE_CHAIN_DEFAULT)
+    assert set(test_models.active_and_standby(True)) == set(config.LLM_KNOWN_MODELS)
 
 
 def test_chain_configurable(monkeypatch):

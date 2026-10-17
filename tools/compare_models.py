@@ -4,7 +4,7 @@ For each working model (a tiny probe first) the same 5 prompts are sent, one dir
 fallback, so a model's own behaviour is measured). Reports: valid JSON?, the palestine signal it
 returned, seconds. Prints tables only; it never changes the chain or any config.
 
-usage: tools/compare_models.py [--models a,b,c] [--no-probe]
+usage: tools/compare_models.py [--models a,b,c] [--no-probe] [--include-standby]   (default: ACTIVE chain only)
 """
 import argparse
 import json
@@ -84,8 +84,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", default="")
     ap.add_argument("--no-probe", action="store_true")
+    ap.add_argument("--include-standby", action="store_true", help="also compare standby models")
     args = ap.parse_args()
-    candidates = [m for m in args.models.split(",") if m] or list(config.llm_text_chain()) + [test_models.VL_MODEL]
+    candidates = [m for m in args.models.split(",") if m] or test_models.active_and_standby(args.include_standby)
     working = []
     for model in candidates:
         if args.no_probe:

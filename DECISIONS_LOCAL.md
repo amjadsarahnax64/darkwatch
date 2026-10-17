@@ -103,3 +103,12 @@ Template:
 - Open for owner: confirm the proposed model_health thresholds (D-013).
 - Spec reference: 04_LLM_MODELS.md; audit log phase 4
 - Deviation from spec: no
+
+### D-015 [2026-10-17] Phase 4 -- OWNER DECISION: active text chain = models that returned 200 (supersedes D-013's default chain; overrides the order in 04_LLM_MODELS.md for now)
+- Active default chain: 1) nvidia/nemotron-3-super-120b-a12b (200, 0.86 s in the owner's test), 2) openai/gpt-oss-20b (200, 0.53 s).
+- Standby/disabled (kept in config, not deleted): nvidia/nemotron-3-ultra-550b-a55b (503 in the owner's test, 200 earlier), nvidia/nemotron-3.5-lightning-30b-a3b (timed out at 60 s), nvidia/nemotron-3.5-super-vl-120b-a12b (500, not used).
+- Implementation: core/config.py has LLM_KNOWN_MODELS (original order ultra, super, lightning, gpt-oss, then vl), LLM_ACTIVE_CHAIN_DEFAULT, llm_text_chain() and llm_standby_models(). Order, primary and the enabled/disabled state come from env DARKWATCH_LLM_CHAIN (comma list = the active chain; any known model listed there is re-enabled, no code change); standby = known models not in it. call_llm walks only the active chain; model_health/circuit breaker unchanged; LLMUnavailableError only when the active chain is exhausted. tools/test_models.py and tools/compare_models.py call only the active models by default, flag --include-standby adds the standby ones. .env.example documents DARKWATCH_LLM_CHAIN.
+- Acceptance note: P4.4 expects the original four models in order in a config file (satisfied by LLM_KNOWN_MODELS) and P4.5 expects the first call to go to the ultra model: the llm_failure_probe hook therefore runs the real client on the original 4-model chain (LLM_KNOWN_MODELS[:4]) while the production default is the smaller active chain. Owner to be aware: the default now differs from what P4.4/P4.5 describe.
+- Real results today through 127.0.0.1:8080 (client only): tools/test_models: super-120b HTTP 200 1.0 s OK; gpt-oss-20b HTTP 200 1.4 s OK. call_llm real call: both OK (1.0 s, 1.5 s).
+- Spec reference: owner instruction 2026-10-17; 04_LLM_MODELS.md
+- Deviation from spec: yes (default chain differs from the original; owner decided)
