@@ -49,3 +49,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 10 passed incl. REPLACE case
 - Decisions: D-007
 - Next: re-run acceptance, proposer, tag
+
+## [2026-10-17 17:38] Phase 2 -- Phase 2 final: acceptance PASS, audit fixed, proposals written
+- What: Phase 2 final: acceptance PASS, audit fixed, proposals written
+- Files: RESUME.md PROPOSALS.md
+- Tests: run_acceptance --phase 2: 22 pass 0 fail; pytest 10 passed
+- Decisions: none new
+- Next: tag phase 2, stop for owner
