@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}database needs migration{% endblock %}
+{% block body %}
+<h2>This database needs a migration</h2>
+<p>The database file is older than this version of DarkWatch ({{ total }} difference(s) found), so the dashboard cannot show it yet. Nothing was changed.</p>
+<p>Run this command in the project folder (it first writes a backup copy of the database, then only adds what is missing):</p>
+<pre dir="ltr">.venv/bin/python tools/migrate_db.py --db {{ db_path }}</pre>
+<p>Then reload this page. <code>tools/run_dashboard.py</code> does the same automatically when it starts (unless you pass --no-migrate).</p>
+<h3>What is missing</h3>
+<ul>{% for g in gaps %}<li dir="ltr"><code>{{ g }}</code></li>{% endfor %}</ul>
+{% if total > gaps | length %}<p class="muted">...and {{ total - (gaps | length) }} more.</p>{% endif %}
+{% endblock %}

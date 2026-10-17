@@ -58,6 +58,17 @@ def create_app(db_path=None, data_dir=None, port=None):
         if host not in ALLOWED_HOSTS:  # DNS-rebinding protection: only the loopback names are served
             abort(400)
 
+    @app.before_request
+    def schema_must_be_current():
+        # an older database (e.g. without the alert-state columns) gets a clear page, never a 500
+        if request.path == "/healthz" or request.path.startswith("/static/") or app.config.get("SCHEMA_OK"):
+            return None
+        gaps = db.schema_gaps(app.config["DB_PATH"])
+        if gaps:
+            return render_template("migrate.html", gaps=gaps[:30], total=len(gaps), db_path=app.config["DB_PATH"]), 503
+        app.config["SCHEMA_OK"] = True
+        return None
+
     @app.after_request
     def headers(resp):
         resp.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "

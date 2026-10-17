@@ -66,7 +66,7 @@ def main(argv=None):
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, on_signal)
     session_path = args.session_path or auth.session_path()
-    db.init_db(args.db)
+    db.migrate_if_needed(args.db)  # older database: backup + add what is missing; new database: created
     conn = db.connect(args.db)
     site_id = dedup.ensure_site(conn, base_url=args.base_url)
     try:

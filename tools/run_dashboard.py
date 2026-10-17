@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from core import db  # noqa: E402
 from dashboard import server  # noqa: E402
 
 
@@ -16,9 +17,15 @@ def main(argv=None):
     ap.add_argument("--db")
     ap.add_argument("--data-dir")
     ap.add_argument("--port", type=int)
+    ap.add_argument("--no-migrate", action="store_true", help="do not migrate an older database at start (the dashboard then shows the migration page)")
     args = ap.parse_args(argv)
+    path = args.db or str(db.DB_PATH)
+    if not args.no_migrate:
+        fixed = db.migrate_if_needed(path)
+        if fixed:
+            print(f"older database migrated ({len(fixed)} difference(s)); backup copy written in the backups folder next to it")
     try:
-        httpd = server.build_server(args.db, args.data_dir, port=args.port)
+        httpd = server.build_server(path, args.data_dir, port=args.port)
     except server.BadBind as exc:
         print("REFUSED:", exc)
         return 2

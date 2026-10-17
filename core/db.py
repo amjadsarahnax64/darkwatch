@@ -7,6 +7,8 @@ creates them (loaded BY PATH under unique module names, never imported normally)
 import importlib.util
 import os
 import sqlite3
+import tempfile
+import time
 from pathlib import Path
 
 from core import config
@@ -231,3 +233,77 @@ def init_db(db_path=None):
         _init_agent_tables(conn)
     finally:
         conn.close()
+
+
+# ---- schema check and safe migration of older databases ------------------------------------------------------------
+_REFERENCE = None
+
+
+def _describe(conn):
+    names = lambda kind: {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE 'sqlite_%'", (kind,))}  # noqa: E731
+    tables = {t: [r[1] for r in conn.execute(f"PRAGMA table_info({t})")] for t in sorted(names("table"))}
+    return {"tables": tables, "views": names("view"), "triggers": names("trigger"), "indexes": names("index")}
+
+
+def _reference():
+    """What a fresh database looks like (built once per process from SCHEMA + the agents' own init_db)."""
+    global _REFERENCE
+    if _REFERENCE is None:
+        with tempfile.TemporaryDirectory(prefix="dw_schema_ref_") as folder:
+            ref = Path(folder) / "ref.db"
+            init_db(ref)
+            conn = sqlite3.connect(str(ref))
+            try:
+                _REFERENCE = _describe(conn)
+            finally:
+                conn.close()
+    return _REFERENCE
+
+
+def schema_gaps(db_path=None):
+    """Human-readable list of what an existing database lacks compared to the current schema (read-only check)."""
+    path = Path(db_path) if db_path else DB_PATH
+    if not path.is_file():
+        return ["database file not found"]
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    try:
+        have = _describe(conn)
+    finally:
+        conn.close()
+    want, gaps = _reference(), []
+    for table, columns in want["tables"].items():
+        if table not in have["tables"]:
+            gaps.append(f"missing table {table}")
+        else:
+            gaps += [f"missing column {table}.{c}" for c in columns if c not in have["tables"][table]]
+    for kind in ("views", "triggers", "indexes"):
+        gaps += [f"missing {kind[:-1]} {n}" for n in sorted(want[kind] - have[kind])]
+    return gaps
+
+
+def migrate_if_needed(db_path=None, backup_dir=None):
+    """Bring an older database up to the current schema. Idempotent. Only ADDS (tables, columns, indexes, triggers) and
+    recreates the urgent_leaks view; a consistent backup copy is written FIRST. Returns the list of gaps that were fixed
+    (empty when nothing was needed)."""
+    path = Path(db_path) if db_path else DB_PATH
+    if not path.is_file():
+        init_db(path)
+        return []
+    gaps = schema_gaps(path)
+    if not gaps:
+        return []
+    folder = Path(backup_dir) if backup_dir else path.parent / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    backup = folder / f"{path.stem}-premigration-{time.strftime('%Y%m%d-%H%M%S')}.db"
+    src, dst = sqlite3.connect(f"file:{path}?mode=ro", uri=True), sqlite3.connect(str(backup))
+    try:
+        src.backup(dst)  # consistent copy even while another process has the database open
+    finally:
+        dst.close()
+        src.close()
+    backup.chmod(0o600)
+    init_db(path)
+    left = schema_gaps(path)
+    if left:
+        raise RuntimeError(f"migration incomplete, still missing: {left[:5]} (backup: {backup})")
+    return gaps

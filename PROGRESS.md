@@ -364,3 +364,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 11: 18 pass 0 fail; pytest 301 passed
 - Decisions: none new
 - Next: tag phase 11, stop for owner
+
+## [2026-10-18 00:54] Phase 11 -- Bug fix: older database gave 500 on the dashboard; safe migration, cle
+- What: Bug fix: older database gave 500 on the dashboard; safe migration, clear migration page, demo database, tests on real old schemas
+- Files: core/db.py dashboard/app.py dashboard/templates/migrate.html tools/migrate_db.py tools/make_demo_db.py tools/run_dashboard.py tools/run_analysis.py tools/run_replies.py tools/run_backfill.py tests/test_migration.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_migration.py 15 passed
+- Decisions: D-042
+- Next: full tests, acceptance phase 11 again

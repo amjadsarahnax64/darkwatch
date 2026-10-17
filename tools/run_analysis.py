@@ -59,6 +59,7 @@ def main(argv=None):
         conn = demo(path)
         labels = [s[0] for s in SYNTHETIC]
     elif args.db:
+        db.migrate_if_needed(args.db)
         conn, labels = db.connect(args.db), None
     else:
         print("nothing to do: pass --demo-synthetic or --db PATH")
