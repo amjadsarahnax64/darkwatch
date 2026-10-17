@@ -182,3 +182,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 121 passed; dry run printed the plan, no network
 - Decisions: D-021
 - Next: wait for the owner's go, then acquire site lock and capture
+
+## [2026-10-17 19:36] Phase 6 -- Owner GO for sample capture; sanitizer rewritten to the owner's policy
+- What: Owner GO for sample capture; sanitizer rewritten to the owner's policy; fixtures kept untracked
+- Files: tools/sanitize_html.py tools/capture_samples.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_capture.py 11 passed
+- Decisions: D-022
+- Next: acquire site lock, run capture_samples --go, report

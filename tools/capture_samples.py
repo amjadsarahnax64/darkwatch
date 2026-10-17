@@ -134,6 +134,8 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
     monitor = block_detector.BlockMonitor(data_dir=data_dir, notify=notify, detector=detector)
     sel = selectors.load()
     pages, saved = [0], {}
+    mapper, report = sanitize_html.NumberMapper(), sanitize_html.SanitizeReport()
+    report_lines = []
 
     def get(session, url, logged_in=False, **kw):
         if pages[0] >= MAX_PAGES:
@@ -144,7 +146,9 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
 
     def keep(name, result):
         _save_raw(name, result.html)
-        clean = sanitize_html.sanitize(result.html, username=user, own_host=own_host)
+        file_report = sanitize_html.SanitizeReport()
+        clean = sanitize_html.sanitize(result.html, username=user, own_host=own_host, mapper=mapper, report=file_report)
+        report_lines.extend(file_report.lines(name))
         if sanitize_html.leftover_secrets(clean, [user, cred]):
             raise CaptureStop(f"{name}: secrets left after sanitising, not saved")
         fixture_dir.mkdir(parents=True, exist_ok=True)
@@ -186,6 +190,8 @@ def run(real_base_url, *, list_path=LIST_PATH_DEFAULT, data_dir=None, headless=T
             raise CaptureStop("no thread link found on the list page")
         keep("thread_before_reply.html", get(session, thread_url, logged_in=True))
         session.save_state(session_path)
+    fixture_dir.mkdir(parents=True, exist_ok=True)
+    (fixture_dir / "SANITIZATION_REPORT.txt").write_text("\n".join(report_lines) + "\n", encoding="utf-8")
     return saved
 
 
