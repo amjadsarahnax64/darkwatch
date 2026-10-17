@@ -6,7 +6,7 @@ Source of criteria: `bash ../scripts/phase_section.sh 11`
 - [x] Phase 10 closed by the owner (P10-C approved, P10-D conditions)
 - [x] alert states (columns + migration + triggers + core/alert_states.py)
 - [x] dashboard (loopback only, offline, escaped) + tools/run_dashboard.py + tests with a real server
-- [ ] acceptance phase 11, auditor, proposer, tag_phase.sh 11
+- [x] acceptance phase 11 PASS, auditor (D-041), proposer, tag
 - [ ] owner manual checklist (P10.M1, P10.M2, P10.M3, N11.M1) - show it before finishing
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
