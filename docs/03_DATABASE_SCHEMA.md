@@ -232,6 +232,28 @@ CREATE TABLE IF NOT EXISTS site_rate_limiter (
 
 ## ملاحظات تنفيذ
 * وضع WAL + `busy_timeout` على `darkwatch.db` (عاملو الإيجنتين بيكتبوا بالتوازي).
-* عدد الجداول بالـDB الرئيسية بعد v2: 13 (الأصل) + `raw_leaks` + `model_health` = 15، و`urgent_leaks` view، و`site_rate_limiter` بملفه.
+* عدد الجداول بالـDB الرئيسية بعد v2: 13 (الأصل) + `raw_leaks` + `model_health` = 15، و`urgent_leaks` view، و`site_rate_limiter` بملفه. **[builder, D-036] صارت 16 جدولاً**: أُضيف `reply_claims` (انظر آخر الملف).
 * لا تُنشأ: `sensitive_review_queue` (مرفوضة L3060)، ولا جدول `leak_link_scans` منفصل (مدمج بـ`leak_links` الخاص بالإيجنت).
 * أسئلة مفتوحة تذهب لـ`OPEN_QUESTIONS_LOCAL.md` عند الفيز 2: OPEN-1 (مكان geo)، OPEN-2 (أعمدة V1 بـ`leaks` التي تبقى — الافتراض: كلها تبقى)، OPEN-3، OPEN-4 (أعمدة alerts الإضافية)، OPEN-5 (aliases)، OPEN-6/7 (أعمدة الإضافات)، OPEN-8.
+
+
+---
+
+# [builder additions, 2026-10-17] — everything below is implemented in `core/db.py` (see DECISIONS_LOCAL D-005..D-036)
+
+**Tables: 16 in `darkwatch.db`** = 15 of the owner's schema (incl. `leak_images`/`leak_links` created by the agents' `init_db`) + `reply_claims`.
+
+## `reply_claims` (new, D-036)
+| column | type | note |
+|---|---|---|
+| site_id, thread_id | INTEGER, TEXT | PRIMARY KEY (site_id, thread_id) |
+| leak_id | INTEGER | |
+| claimed_at | DATETIME | |
+Claimed atomically (INSERT OR IGNORE + rowcount) right BEFORE a reply is posted and never released: at most one reply attempt per thread, ever. A claim without a result in `site_interactions` means "maybe sent" = manual review, never an automatic retry.
+
+## Columns added to existing tables
+* `leaks`: `images_json` (image URLs of the visible post, never downloaded), `origin` ('live'|'backfill', default 'live'), `reply_layer` (a_confirmed | b_palestine | b_lenient | c_israel_only | archive), `needs_manual_attention` (BOOLEAN), `reply_note`.
+* `watchlist_terms`: `hint_only` (generic multi-country names; D-009/D-034).
+* `site_interactions`: `thread_id` + partial UNIQUE index (site_id, thread_id) WHERE action_type='reply' AND status='success'.
+* `raw_leaks`: triggers make the scraped columns immutable; a duplicate `source_post_id` insert is skipped (rowcount 0).
+* `checkpoints` stays key/value (page numbers live in the value, e.g. `backfill_list_last_page`).

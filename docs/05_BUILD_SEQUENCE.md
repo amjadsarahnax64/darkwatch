@@ -39,7 +39,7 @@
 اكتب `core/db.py`: إنشاء `data/darkwatch.db` وكل الجداول من `docs/03_DATABASE_SCHEMA.md` (بما فيها `checkpoints` و`site_interactions`).
 **تحقق:** `sqlite3 data/darkwatch.db ".tables"` يُظهر كل الجداول.
 
-> [v2] أنشئ 15 جدولاً + view حسب `03_DATABASE_SCHEMA.md` v2 (بما فيها `raw_leaks` و`model_health`)، WAL. (`rate_limiter.db` المنفصلة تُنشأ بفيز 3 مع الـlimiter.) حقق أن `init_db`/`insert_discovered_*` للإيجنتين تعمل على قاعدتك (طبّق بتحميل الملفات بالمسار لا بالاستيراد). `.tables` يعرض الجداول؛ والتحقق من الـVIEW.
+> [v2] أنشئ 15 جدولاً (صارت 16 مع `reply_claims`، D-036) + view حسب `03_DATABASE_SCHEMA.md` v2 (بما فيها `raw_leaks` و`model_health`)، WAL. (`rate_limiter.db` المنفصلة تُنشأ بفيز 3 مع الـlimiter.) حقق أن `init_db`/`insert_discovered_*` للإيجنتين تعمل على قاعدتك (طبّق بتحميل الملفات بالمسار لا بالاستيراد). `.tables` يعرض الجداول؛ والتحقق من الـVIEW.
 ### الخطوة 6 — تعبئة قائمة المراقبة
 اكتب `scripts/seed_watchlist.py`: يقرأ `config/watchlist.yaml` ويعبّي جدول `watchlist_terms`.
 **تحقق:** `SELECT COUNT(*) FROM watchlist_terms` يرجع عدد مطابق لعدد العناصر بملف الـ yaml.

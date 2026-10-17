@@ -55,4 +55,4 @@ Per step: code, run the step's verification for real, `bash ../scripts/log_progr
 * Commit RESUME.md BEFORE `tag_phase.sh` (it requires a clean tree).
 * `.env` does not exist until the owner creates it: `check_env.py` printing MISSING names is expected in the sandbox/first run; if `.env` is missing on the real machine ask the owner once.
 * Hard stop rule has no machine enforcement: after `tag_phase.sh N` you STOP and report in Arabic; never start phase N+1 yourself.
-* Table count: 11 own + raw_leaks + model_health + leak_images/leak_links (from the agents' init_db) = 15.
+* Table count: 11 own + raw_leaks + model_health + leak_images/leak_links (from the agents' init_db) = 15 (the build has 16 since phase 9: + reply_claims, D-036).
