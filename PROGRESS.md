@@ -147,3 +147,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: no code change
 - Decisions: D-017
 - Next: tag phase 4, STOP
+
+## [2026-10-17 19:06] Phase 4 -- Tag housekeeping: phase-3-done re-created by owner on 6eb2a9b, phase-4
+- What: Tag housekeeping: phase-3-done re-created by owner on 6eb2a9b, phase-4-done re-tagged
+- Files: DECISIONS_LOCAL.md RESUME.md
+- Tests: no code change; tag_phase.sh 4 and acceptance below
+- Decisions: D-018
+- Next: STOP before phase 5

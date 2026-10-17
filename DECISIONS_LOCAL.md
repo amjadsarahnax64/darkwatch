@@ -125,3 +125,8 @@ Template:
 - Tags: the owner deleted phase-3-done himself and said NOT to re-create it at HEAD (HEAD includes phase 4 code). phase-3-done was intentionally not re-created; phase 4 is tagged with scripts/tag_phase.sh 4.
 - Spec reference: owner instruction 2026-10-17
 - Deviation from spec: no
+
+### D-018 [2026-10-17] Tags: phase-3-done re-created by the owner; phase-4-done re-tagged
+- The owner re-created phase-3-done himself with `git tag -a` on 6eb2a9b (the real phase 3 final commit, not HEAD), and deleted the old phase-4-done. This supersedes the "intentionally not re-created" note of D-017: the builder did not create or delete any tag. phase-4-done was then created by scripts/tag_phase.sh 4 on the clean HEAD (which includes D-015 to D-017).
+- Why: G7 needs the tags in order; the earlier phase-4-done pointed before the D-015 changes.
+- Deviation from spec: no
