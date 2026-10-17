@@ -371,3 +371,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_migration.py 15 passed
 - Decisions: D-042
 - Next: full tests, acceptance phase 11 again
+
+## [2026-10-18 00:59] Phase 11 -- Acceptance re-run after the old-database fix
+- What: Acceptance re-run after the old-database fix
+- Files: core/db.py RESUME.md
+- Tests: run_acceptance --phase 11: 18 pass 0 fail; pytest 316 passed
+- Decisions: none
+- Next: stop for owner

@@ -276,8 +276,8 @@ def schema_gaps(db_path=None):
             gaps.append(f"missing table {table}")
         else:
             gaps += [f"missing column {table}.{c}" for c in columns if c not in have["tables"][table]]
-    for kind in ("views", "triggers", "indexes"):
-        gaps += [f"missing {kind[:-1]} {n}" for n in sorted(want[kind] - have[kind])]
+    for kind, label in (("views", "view"), ("triggers", "trigger"), ("indexes", "index")):
+        gaps += [f"missing {label} {n}" for n in sorted(want[kind] - have[kind])]
     return gaps
 
 
