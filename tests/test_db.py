@@ -18,11 +18,11 @@ def tables(conn):
     return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
-def test_init_db_idempotent_and_15_tables(dbfile):
+def test_init_db_idempotent_and_16_tables(dbfile):
     db.init_db(dbfile)
     conn = db.connect(dbfile)
     own = tables(conn) - {"sqlite_sequence"}
-    assert len(own) == 15 and {"leak_images", "leak_links", "raw_leaks", "model_health"} <= own
+    assert len(own) == 16 and {"leak_images", "leak_links", "raw_leaks", "model_health"} <= own
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
 

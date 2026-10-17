@@ -301,3 +301,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_reply.py 19 passed (mock server end-to-end incl. 403 on the reply POST)
 - Decisions: D-035
 - Next: full tests + acceptance phase 9
+
+## [2026-10-17 22:46] Phase 9 -- Audit fixes: structure by leak host, reply claims (no double reply), h
+- What: Audit fixes: structure by leak host, reply claims (no double reply), host-bound form, caps incl. failures, size caps, strict approval
+- Files: adapters/darkforums/reply.py core/db.py core/reply_variants.py tools/run_replies.py tests/test_reply.py tests/test_db.py DECISIONS_LOCAL.md
+- Tests: pytest full run, see below
+- Decisions: D-036
+- Next: acceptance phase 9, proposer, tag

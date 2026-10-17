@@ -39,7 +39,7 @@ def main(argv=None):
         print("REFUSED:", type(exc).__name__)
         return 2
     rate_limiter.configure(None, scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")) if loopback else 1.0)
-    sel = {**selectors.load(), **(selectors.MOCK_REPLY_STRUCTURE if loopback else {})}
+    sel = {**selectors.load(), **(selectors.MOCK_REPLY_STRUCTURE if loopback else {})}  # send_reply picks by the LEAK's host anyway
     conn = db.connect(args.db)
     session_path = args.session_path or auth.session_path()
     try:

@@ -118,7 +118,7 @@ def test_real_host_needs_gate_switch_and_owner_approved_wordings(conn, tmp_path,
         'approved_sha256: ""', f'approved_sha256: "{reply_variants.wordings_hash(OWNER_WORDINGS)}"'), encoding="utf-8")
 
     def attempt(**kw):
-        return reply.send_reply(conn, lid, sender=sender, sel=real_sel, data_dir=data_dir, variants_path=kw.get("variants", config.REPLY_VARIANTS_FILE))
+        return reply.send_reply(conn, lid, sender=sender, real_sel=real_sel, data_dir=data_dir, variants_path=kw.get("variants", config.REPLY_VARIANTS_FILE))
     assert "gate closed" in attempt().reason                    # 1. no PILOT_GATE_OPEN.flag
     (data_dir / "PILOT_GATE_OPEN.flag").write_text("x")
     assert "switch off" in attempt().reason                     # 2. gate open but the auto-reply switch is off
@@ -129,7 +129,7 @@ def test_real_host_needs_gate_switch_and_owner_approved_wordings(conn, tmp_path,
     assert (result.sent, result.status) == (True, "revealed") and result.variant in OWNER_WORDINGS
     (data_dir / "PILOT_DONE.flag").write_text("x")              # the gate closes again after the pilot
     lid2 = queued_leak(conn, ext="t-6", url=REAL_URL + "2")
-    assert "gate closed" in reply.send_reply(conn, lid2, sender=sender, sel=real_sel, data_dir=data_dir, variants_path=approved).reason
+    assert "gate closed" in reply.send_reply(conn, lid2, sender=sender, real_sel=real_sel, data_dir=data_dir, variants_path=approved).reason
 
 
 # ---------------------------------------------------------------- the reply itself (mock-shaped) --------------------
@@ -324,3 +324,129 @@ def test_tool_needs_start_and_refuses_a_real_host(tmp_path):
     from tools import run_replies
     assert run_replies.main([]) == 0
     assert run_replies.main(["--start", "--base-url", "https://darkforums.example", "--data-dir", str(tmp_path)]) == 2  # guard: no gate
+
+
+# ---------------------------------------------------------------- audit follow-ups (D-036) ---------------------------
+def test_the_mock_structure_can_never_unlock_a_real_host(conn, tmp_path, monkeypatch):
+    lid = queued_leak(conn, url=REAL_URL)
+    data_dir = tmp_path / "d"
+    data_dir.mkdir()
+    (data_dir / "PILOT_GATE_OPEN.flag").write_text("x")
+    monkeypatch.setattr(config, "ENABLE_AUTO_REPLY", True)
+    approved = tmp_path / "approved.yaml"
+    approved.write_text(config.REPLY_VARIANTS_FILE.read_text(encoding="utf-8").replace("approved_by_owner: false", "approved_by_owner: true").replace(
+        'approved_sha256: ""', f'approved_sha256: "{reply_variants.wordings_hash(OWNER_WORDINGS)}"'), encoding="utf-8")
+    sender = FakeSender()
+    # gate open, switch on, wordings approved, the CALLER hands over the mock pair: still refused (real selectors are empty)
+    result = reply.send_reply(conn, lid, sender=sender, sel=MOCK, data_dir=data_dir, variants_path=approved)
+    assert (result.sent, result.status) == (False, "refused") and "structure unknown" in result.reason and not sender.texts
+
+
+def test_crash_between_post_and_record_never_causes_a_second_post(conn, monkeypatch):
+    lid = queued_leak(conn)
+    sender = FakeSender()
+    monkeypatch.setattr(reply, "_record", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("disk full")))
+    with pytest.raises(RuntimeError):
+        reply.send_reply(conn, lid, sender=sender, sel=MOCK)  # the POST went out, the result was lost
+    monkeypatch.undo()
+    again = reply.send_reply(conn, lid, sender=sender, sel=MOCK)  # a restart finds the claim
+    assert (again.sent, again.status) == (False, "refused") and "may have been sent" in again.reason
+    assert len(sender.texts) == 1 and row(conn, lid)["needs_manual_attention"] == 1
+
+
+def test_two_runners_on_one_leak_post_only_once(tmp_path):
+    import threading
+    path = tmp_path / "race.db"
+    db.init_db(path)
+    setup = db.connect(path)
+    lid = queued_leak(setup)
+    setup.close()
+    barrier = threading.Barrier(2)
+
+    class Slow(FakeSender):
+        def fetch(self, url):
+            if not self.posted:
+                try:
+                    barrier.wait(timeout=5)  # both runners pass the placeholder check before either claims
+                except threading.BrokenBarrierError:
+                    pass
+            return super().fetch(url)
+    shared, results = Slow(), []
+    rate_limiter.configure(tmp_path, scale=0.0)
+
+    def runner():
+        c = db.connect(path)
+        try:
+            results.append(reply.send_reply(c, lid, sender=shared, sel=MOCK))
+        except Exception as exc:  # noqa: BLE001
+            results.append(exc)
+        finally:
+            c.close()
+    threads = [threading.Thread(target=runner) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(shared.texts) == 1  # exactly one POST
+    check = db.connect(path)
+    assert check.execute("SELECT COUNT(*) FROM site_interactions WHERE status = 'success'").fetchone()[0] <= 1
+    rate_limiter.configure(None)
+
+
+def test_reply_form_cannot_redirect_the_post_to_another_host():
+    class Session:
+        context = None
+    sender = reply.HttpReplySender(Session(), sel=MOCK)
+    page = "<form action='http://evil.example/newreply.php?tid=1' method='post'><input type='hidden' name='my_post_key' value='x'></form>"
+    with pytest.raises(RealSiteRefused):
+        sender.post_reply("http://127.0.0.1:8765/Thread-Synthetic-5", page, "Thanks for sharing.")
+
+
+def test_http_error_on_the_post_is_a_failure_and_counts_toward_the_caps(site, mock, tmp_path):
+    path = str(tmp_path / "s.json")
+    auth.login(path, data_dir=site)
+    main = db.connect(tmp_path / "m3.db") if db.init_db(tmp_path / "m3.db") is None else None
+    site_id = dedup.ensure_site(main, base_url=mock.base_url)
+    dedup.store_thread(main, site_id, scrape_thread(mock.base_url + "/Thread-Synthetic-5", session_path=path, data_dir=site))
+    main.execute("UPDATE leaks SET hidden_content_status = 'queued'")
+    main.commit()
+    with fetch.BrowserSession(path) as session:
+        sender = reply.HttpReplySender(session, sel=MOCK, data_dir=site)
+        original = sender.post_reply
+        sender.post_reply = lambda url, html, text: original(url, html.replace("tok-abc123", "wrong-key"), text)  # the mock answers 400
+        result = reply.send_reply(main, 1, sender=sender, sel=MOCK, data_dir=site)
+    assert (result.sent, result.status) == (False, "failed")
+    assert main.execute("SELECT status FROM site_interactions").fetchone()[0] == "failed"
+    assert len(reply._attempts(main, real_host=False)) == 1  # a failed attempt counts toward the caps
+
+
+def test_mock_replies_do_not_start_the_real_sites_ramp(conn):
+    site = dedup.ensure_site(conn)
+    mock_leak = queued_leak(conn, ext="m-1", url="http://127.0.0.1:8765/Thread-Synthetic-1", status="revealed")
+    for i in range(10):
+        conn.execute("INSERT INTO site_interactions (site_id, leak_id, thread_id, action_type, performed_at, status) VALUES (?,?,?,?,?,?)",
+                     (site, mock_leak, f"m-{i}", "reply", "2020-01-01 00:00:00", "success"))
+    conn.commit()
+    assert reply.check_caps(conn, real_host=True) is None  # ten old MOCK replies do not count for the real host
+    assert reply.check_caps(conn, real_host=False) is None  # and they are long past the windows anyway
+
+
+def test_approval_needs_a_real_boolean_true(tmp_path):
+    path = tmp_path / "v.yaml"
+    text = config.REPLY_VARIANTS_FILE.read_text(encoding="utf-8").replace('approved_sha256: ""', f'approved_sha256: "{reply_variants.wordings_hash(OWNER_WORDINGS)}"')
+    for value in ('"false"', '"yes"', "1"):
+        path.write_text(text.replace("approved_by_owner: false", f"approved_by_owner: {value}"), encoding="utf-8")
+        assert not reply_variants.is_approved(path), value
+    path.write_text(text.replace("approved_by_owner: false", "approved_by_owner: true"), encoding="utf-8")
+    assert reply_variants.is_approved(path)
+
+
+def test_hidden_content_storage_is_size_capped(conn):
+    lid = queued_leak(conn)
+
+    class Huge(FakeSender):
+        def fetch(self, url):
+            if self.posted:
+                return "<div class='hidden-content'>" + ("x" * 200000) + "".join(f"<a href='http://example.invalid/{i}'>l</a>" for i in range(300)) + "</div>"
+            return LOCKED
+    reply.send_reply(conn, lid, sender=Huge(), sel=MOCK)
+    raw = conn.execute("SELECT hidden_body_text_raw, hidden_links_raw FROM raw_leaks").fetchone()
+    assert len(raw[0]) <= reply.MAX_HIDDEN_CHARS and len(json.loads(raw[1])["links"]) <= reply.MAX_HIDDEN_LINKS

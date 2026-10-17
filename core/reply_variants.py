@@ -36,7 +36,7 @@ def is_approved(path=None):
         variants, data = load(path)
     except (VariantsError, OSError, yaml.YAMLError):
         return False
-    return bool(data.get("approved_by_owner")) and data.get("approved_sha256") == wordings_hash(variants)
+    return data.get("approved_by_owner") is True and data.get("approved_sha256") == wordings_hash(variants)
 
 
 def choose(used_on_thread=(), rng=random):

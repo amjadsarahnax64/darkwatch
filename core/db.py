@@ -112,6 +112,12 @@ CREATE TABLE IF NOT EXISTS site_interactions (
 -- never a second successful reply on the same thread
 CREATE UNIQUE INDEX IF NOT EXISTS idx_interactions_one_reply
   ON site_interactions(site_id, thread_id) WHERE action_type = 'reply' AND status = 'success';
+-- claimed BEFORE a reply is posted and never released: a thread gets at most one reply attempt, ever (no race, no
+-- double reply after a crash; a claim without a result means "maybe sent" = manual review)
+CREATE TABLE IF NOT EXISTS reply_claims (
+  site_id INTEGER NOT NULL, thread_id TEXT NOT NULL, leak_id INTEGER, claimed_at DATETIME,
+  PRIMARY KEY (site_id, thread_id)
+);
 CREATE TABLE IF NOT EXISTS checkpoints (key TEXT PRIMARY KEY, value TEXT, updated_at DATETIME);
 CREATE TABLE IF NOT EXISTS model_health (
   model TEXT PRIMARY KEY, consecutive_failures INTEGER NOT NULL DEFAULT 0,

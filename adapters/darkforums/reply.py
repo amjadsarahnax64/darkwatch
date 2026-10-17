@@ -26,6 +26,8 @@ from adapters.darkforums import selectors
 from core import agent_db, block_detector, checkpoints, config, fetch, rate_limiter, reply_filter, reply_variants, site_guard
 from core.site_guard import RealSiteRefused
 
+MAX_HIDDEN_CHARS = 50000  # stored hidden text is capped (hostile / huge pages)
+MAX_HIDDEN_LINKS = 200
 URL_IN_TEXT = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 
 
@@ -67,13 +69,20 @@ def _refuse(conn, leak, reason, attention=True):
     return ReplyResult(False, "refused", reason)
 
 
-def check_caps(conn, now=None):
+def _attempts(conn, real_host):
+    """Reply attempts (successful AND failed: a failing site must not get uncapped POSTs) of the same host class only,
+    so mock replies never count against the real site's caps and vice versa. Rows without a leak count for both."""
+    rows = conn.execute("SELECT s.performed_at, l.raw_url FROM site_interactions s LEFT JOIN leaks l ON l.id = s.leak_id "
+                        "WHERE s.action_type = 'reply' AND s.status IN ('success', 'failed')").fetchall()
+    return [r[0] for r in rows if not r[1] or (not site_guard.is_loopback_host(urlparse(r[1]).hostname)) == real_host]
+
+
+def check_caps(conn, now=None, real_host=False):
     """Decision-18 caps from site_interactions. Returns a reason string when a cap is hit, else None."""
     now = now or _now()
-    count = lambda since: conn.execute(  # noqa: E731
-        "SELECT COUNT(*) FROM site_interactions WHERE action_type = 'reply' AND status = 'success' AND performed_at >= ?",
-        (_stamp(since),)).fetchone()[0]
-    first = conn.execute("SELECT MIN(performed_at) FROM site_interactions WHERE action_type = 'reply' AND status = 'success'").fetchone()[0]
+    stamps = _attempts(conn, real_host)
+    count = lambda since: sum(1 for t in stamps if t >= _stamp(since))  # noqa: E731
+    first = min(stamps) if stamps else None
     first_dt = datetime.strptime(first, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc) if first else None
     in_first_hour = first_dt is None or now - first_dt < timedelta(hours=1)
     hour_limit = config.REPLY_FIRST_HOUR_MAX if in_first_hour else config.REPLY_MAX_PER_HOUR
@@ -102,10 +111,9 @@ def _has_placeholder(html, sel):
     return any(soup.select_one(css) for css in sel["hidden_content_css"])
 
 
-def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=random, variants_path=None):
+def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=random, variants_path=None, real_sel=None):
     """Try to unlock one queued leak with a neutral reply. Never raises for an item problem; a BlockedError (block /
     CAPTCHA) propagates on purpose: it stops everything."""
-    sel = sel if sel is not None else selectors.load()
     leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (leak_id,)).fetchone()
     if leak is None or leak["hidden_content_status"] != reply_filter.QUEUED:
         return ReplyResult(False, "refused", "leak is not queued")
@@ -113,9 +121,14 @@ def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=
     if conn.execute("SELECT 1 FROM site_interactions WHERE site_id = ? AND thread_id = ? AND action_type = 'reply' AND status = 'success'",
                     (site_id, thread_id)).fetchone():
         return ReplyResult(False, "refused", "a reply to this thread already exists (never twice)")
+    if conn.execute("SELECT 1 FROM reply_claims WHERE site_id = ? AND thread_id = ?", (site_id, thread_id)).fetchone():
+        return _refuse(conn, leak, "an earlier reply attempt on this thread may have been sent (claim without result): manual review")
     if not url:
         return _refuse(conn, leak, "leak has no thread URL")
     real_host = not site_guard.is_loopback_host(urlparse(url).hostname)
+    # The structure is chosen by the LEAK's host, never by the caller: a real host only ever uses the configured real
+    # selectors (empty today = refused); the mock pair is honoured for loopback URLs only (D-027).
+    sel = (real_sel if real_sel is not None else selectors.load()) if real_host else (sel if sel is not None else selectors.load())
     if not structure_known(sel):
         return _refuse(conn, leak, "hidden-content structure unknown (selectors not configured): never reply blindly")
     if real_host:
@@ -128,7 +141,7 @@ def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=
     elif config.is_killed("reply"):
         return _refuse(conn, leak, "KILL_REPLY.flag exists", attention=False)
     block_detector.guard_startup(data_dir)
-    capped = check_caps(conn, now)
+    capped = check_caps(conn, now, real_host)
     if capped:
         return ReplyResult(False, "deferred", capped)
 
@@ -141,6 +154,11 @@ def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=
             return ReplyResult(False, "no_hidden_content", "thread shows no hidden-content placeholder")
         used = [r[0] for r in conn.execute("SELECT reply_variant FROM site_interactions WHERE site_id = ? AND thread_id = ?", (site_id, thread_id))]
         variant = reply_variants.choose(used, rng)
+        with conn:  # claim BEFORE posting; never released. 0 rows = someone else claimed it, or an earlier attempt may have been sent
+            claimed = conn.execute("INSERT OR IGNORE INTO reply_claims (site_id, thread_id, leak_id, claimed_at) VALUES (?, ?, ?, ?)",
+                                   (site_id, thread_id, leak_id, _stamp(_now()))).rowcount
+        if claimed == 0:
+            return _refuse(conn, leak, "an earlier reply attempt on this thread may have been sent (claim without result): manual review")
         rate_limiter.wait_turn("reply")  # 5-15 s gap, shared with every other reader/replier
         sender.post_reply(url, pre_html, variant)
     except (block_detector.BlockedError, RealSiteRefused):
@@ -162,7 +180,7 @@ def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=
         _flag_attention(conn, leak, "reply sent but the revealed content was not recognised")
         return ReplyResult(True, "failed", "reveal not recognised", variant)
     text, links, images = revealed
-    _store_reveal(conn, leak, text, links, images)
+    _store_reveal(conn, leak, text[:MAX_HIDDEN_CHARS], links[:MAX_HIDDEN_LINKS], images[:MAX_HIDDEN_LINKS])
     return ReplyResult(True, "revealed", "", variant)
 
 
@@ -187,11 +205,15 @@ def _store_reveal(conn, leak, text, links, images):
         conn.execute("UPDATE leaks SET hidden_content_status = 'revealed', description = ?, images_json = ?, needs_manual_attention = 0, reply_note = NULL "
                      "WHERE id = ?", ((leak["description"] or "") + "\n\n[hidden content]\n" + text, json.dumps(known + [i for i in images if i not in known]),
                                       leak["id"]))
+    lost = 0
     for link in links:  # quarantined text rows for the LinkAgent; never opened
         try:
             agent_db.enqueue_link(conn, leak["id"], "hidden", link)
         except Exception:  # noqa: BLE001
-            pass
+            lost += 1
+    if lost:  # never lose links silently
+        with conn:
+            conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = ? WHERE id = ?", (f"{lost} hidden link(s) could not be enqueued", leak["id"]))
     conn.commit()
 
 
@@ -212,8 +234,13 @@ class HttpReplySender:
             raise ValueError("no reply form on the page")
         fields = {i["name"]: i.get("value", "") for i in form.find_all("input", {"type": "hidden"}) if i.get("name")}
         fields[self.sel["reply_message_field"]] = text
-        fetch.fetch_page(urljoin(url, form.get("action") or url), kind="reply", method="POST", data=fields, session=self.session,
-                         data_dir=self.data_dir, monitor=self.monitor, logged_in=True, pace=False)
+        action = urljoin(url, form.get("action") or url)
+        if urlparse(action).netloc != urlparse(url).netloc:  # a hostile page cannot redirect the reply to another host
+            raise RealSiteRefused("reply form action points to another host")
+        result = fetch.fetch_page(action, kind="reply", method="POST", data=fields, session=self.session,
+                                  data_dir=self.data_dir, monitor=self.monitor, logged_in=True, pace=False)
+        if result.status >= 400:
+            raise RuntimeError(f"reply POST answered HTTP {result.status}")
 
 
 def run_reply_queue(conn, sender, *, sel=None, data_dir=None, max_replies=None, sleep=time.sleep, rng=random, now=None):
