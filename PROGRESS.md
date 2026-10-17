@@ -70,3 +70,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 12 passed; seed 116 rows, 24 hint_only
 - Decisions: D-009
 - Next: run acceptance phase 2, then phase 3
+
+## [2026-10-17 17:55] Phase 3 -- Safety layer: rate limiter, block detector, Discord notify, hooks, tes
+- What: Safety layer: rate limiter, block detector, Discord notify, hooks, tests
+- Files: core/rate_limiter.py core/block_detector.py core/discord_notify.py acceptance_hooks.py tests/test_safety.py phases/03*/NOTES.md DECISIONS_LOCAL.md
+- Tests: pytest 40 passed
+- Decisions: D-010
+- Next: run acceptance phase 3

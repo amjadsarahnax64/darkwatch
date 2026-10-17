@@ -23,6 +23,9 @@ Required per phase (14-phase numbering; a missing hook = FAIL of the criterion t
   phase 13: run_worker_once
 """
 
+_DETECTOR = None
+
+
 # ---------------------------------------------------------------- Phase 2
 def init_db(db_path):
     """Create the full main schema (all tables, indices, views) in a NEW sqlite file at db_path.
@@ -34,34 +37,56 @@ def init_db(db_path):
 def rate_limiter_setup(data_dir):
     """Prepare the limiter so that its state lives in <data_dir>/rate_limiter.db.
     Return {"db_path": "<data_dir>/rate_limiter.db"}.  Idempotent."""
-    raise NotImplementedError
+    import os
+    from core import rate_limiter
+    path = rate_limiter.configure(data_dir, scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")))
+    return {"db_path": str(path)}
 
 def rate_limiter_wait_turn(kind):
     """Block until it is this caller's turn ("read" -> 2-5 s spacing, "reply" -> 5-15 s) using
     the limiter prepared by rate_limiter_setup in THIS process. Return None."""
-    raise NotImplementedError
+    from core import rate_limiter
+    rate_limiter.wait_turn(kind)
 
 def block_detector_reset():
     """Forget all state (streak counters etc.)."""
-    raise NotImplementedError
+    global _DETECTOR
+    from core import block_detector
+    _DETECTOR = block_detector.BlockDetector()
 
 def block_detector_observe(obs):
     """obs = {"status": int, "url": str, "final_url": str, "html": str, "logged_in": bool}.
     Feed one HTTP/page observation. Return {"blocked": bool, "reason": str|None}.
     Must NOT trip on cookie banners, age gates, 404s, or a login redirect when logged_in is False."""
-    raise NotImplementedError
+    global _DETECTOR
+    if _DETECTOR is None:
+        block_detector_reset()
+    return _DETECTOR.observe(obs)
 
 def block_effects(data_dir, observations):
     """Feed `observations` to the REAL block-handling path with Discord replaced by a counting
     fake and data_dir as the data directory. On a block the real path must create
     <data_dir>/BLOCKED.flag, 'send' a Discord alert and print a console banner.
     Return {"discord_alerts": <int number of alerts the fake received>}."""
-    raise NotImplementedError
+    from core import block_detector
+    sent = []
+    monitor = block_detector.BlockMonitor(data_dir=data_dir, notify=lambda m: sent.append(m))
+    for obs in observations:
+        try:
+            monitor.check(obs)
+        except block_detector.BlockedError:
+            break
+    return {"discord_alerts": len(sent)}
 
 def startup_guard(data_dir):
     """Run the REAL startup refusal check against data_dir.
     Return {"refused": True} if startup is refused because <data_dir>/BLOCKED.flag exists, else {"refused": False}."""
-    raise NotImplementedError
+    from core import block_detector
+    try:
+        block_detector.guard_startup(data_dir)
+        return {"refused": False}
+    except block_detector.BlockedError:
+        return {"refused": True}
 
 # ---------------------------------------------------------------- Phase 4
 def llm_failure_probe():

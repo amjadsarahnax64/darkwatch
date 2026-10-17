@@ -72,3 +72,9 @@ Template:
 - Phase 2 owner answers: thread_id + unique successful-reply index approved; checkpoints stays key/value, store the page in the value (e.g. key "backfill_list_last_page"). Phase 6 rule (owner): use INSERT OR IGNORE and check cursor.rowcount (not SELECT-then-INSERT), so Backfill and Live Monitor cannot race. To support it the raw_leaks trigger now does RAISE(IGNORE) instead of RAISE(ABORT): a duplicate source_post_id (plain, OR IGNORE or OR REPLACE) is skipped with rowcount 0 and the original row stays untouched. This supersedes the abort behaviour of D-007; tests updated.
 - Spec reference: owner instruction 2026-10-17
 - Deviation from spec: no
+
+### D-010 [2026-10-17] Phase 3 -- safety layer design choices
+- Choice: limiter reserves its slot inside a short BEGIN EXCLUSIVE (slot = max(now, last+random delay of the NEW request's kind)), commits, then sleeps outside the lock; first request after a long idle goes immediately; `configure(data_dir, scale)` with scale from env ACCEPT_DELAY_SCALE only in the acceptance hook. Detector: 403/429 block on the 3rd consecutive (more than twice), any other status resets the streak; login redirect = block only when logged_in is True and the requested URL was not itself the login page; block-text and CAPTCHA regexes are narrow (phrases, script names) to avoid tripping ordinary UI. handle_block order: BLOCKED.flag first (first line `source=mock|real` from the host), banner, alerts(system_block, critical) if a db is given, then Discord; each step isolated. Discord message text is a plain one-liner (format deferred by owner); webhook only from DISCORD_WEBHOOK_URL.
+- Why: PHASES phase 3 notes and 02_TARGET_SITE block section; spec silent on exact patterns.
+- Spec reference: 02_TARGET_SITE_darkforums.md "Block Detection"; phases/03 BRIEF
+- Deviation from spec: no
