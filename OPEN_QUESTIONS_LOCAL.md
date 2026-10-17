@@ -29,4 +29,4 @@ Template:
 - Why it matters: Owner decision 5 covers images only; post text reaches whichever chain model answers, including openai/gpt-oss-20b.
 - What the spec says: silent; chain order puts gpt-oss-20b last on purpose (04_LLM_MODELS).
 - What I did meanwhile: nothing special, the chain is used as specified.
-- Owner answer: (pending; hard to undo, decide before phase 8; see D-016)
+- Owner answer: option B (D-017): real leak text only to the allow-list (now nvidia/nemotron-3-super-120b-a12b); gpt-oss-20b for synthetic/non-sensitive text only; implement in phase 8.

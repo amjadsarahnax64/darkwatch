@@ -140,3 +140,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: none (text only)
 - Decisions: none
 - Next: STOP for owner
+
+## [2026-10-17 19:02] Phase 4 -- Phase 4 close-out: owner confirmation, D-017 allow-list decision, tag 
+- What: Phase 4 close-out: owner confirmation, D-017 allow-list decision, tag plan
+- Files: DECISIONS_LOCAL.md OPEN_QUESTIONS_LOCAL.md RESUME.md
+- Tests: no code change
+- Decisions: D-017
+- Next: tag phase 4, STOP

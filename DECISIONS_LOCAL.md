@@ -118,3 +118,10 @@ Template:
 - model_health thresholds (D-013): reversible, so the recommended option is applied by default: keep the proposed values (404: 2 strikes/30 min, 402: 3/30 min, 429: 2/60 s, 5xx|timeout|connection: 3/2 min, other: 5/5 min). Change = edit POLICY in core/model_health.py.
 - L-003 (raw leak text to gpt-oss-20b): HARD TO UNDO once real text is sent, so NOT decided by me. Nothing real is sent before phase 8 (only synthetic samples so far); stays open in OPEN_QUESTIONS_LOCAL.
 - P4.M2: only the owner can confirm; still pending.
+
+### D-017 [2026-10-17] Owner decisions: L-003 allow-list for real leak text; thresholds; P4.M2; tags
+- model_health thresholds: option A (as applied in D-016), confirmed. P4.M2: phase 4 CONFIRMED by the owner.
+- L-003 -> option B (HARD to undo, decided by the owner): real leak text may go ONLY to models on an explicit allow-list (currently nvidia/nemotron-3-super-120b-a12b). openai/gpt-oss-20b stays in the chain for synthetic / non-sensitive text only. To implement when phase 8 is reached: an `allow_fallback_models`-style setting (env/config, default = only the allow-list) that call_llm enforces for calls marked as carrying real leak text; if the allow-listed model is down for real leak text, call_llm raises LLMUnavailableError and the item is re-queued (never sent to another model). Until phase 8 nothing real is sent anywhere. Open item for phase 8: how a call is marked "real leak text" (parameter on call_llm).
+- Tags: the owner deleted phase-3-done himself and said NOT to re-create it at HEAD (HEAD includes phase 4 code). phase-3-done was intentionally not re-created; phase 4 is tagged with scripts/tag_phase.sh 4.
+- Spec reference: owner instruction 2026-10-17
+- Deviation from spec: no
