@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 
 from adapters.darkforums import selectors
 from core import block_detector, config, discord_notify, fetch
+from core.site_guard import RealSiteRefused
 
 MAX_LOGIN_ATTEMPTS = 3
 USER_ENV = "SITE_USERNAME"
@@ -123,7 +124,7 @@ def login(path=None, *, base_url=None, data_dir=None, monitor=None, sel=None, he
                     raise LoginNeedsManual(last_problem)
                 session.save_state(path)
                 return True
-        except (LoginNeedsManual, block_detector.BlockedError):
+        except (LoginNeedsManual, block_detector.BlockedError, RealSiteRefused):
             raise
         except Exception as exc:  # noqa: BLE001 - transient (network, timeout, 5xx): retry within the cap
             last_problem = type(exc).__name__

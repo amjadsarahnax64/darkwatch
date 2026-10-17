@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from adapters.darkforums import auth, selectors  # noqa: E402
-from core import config, fetch, rate_limiter, site_guard  # noqa: E402
+from core import block_detector, config, fetch, rate_limiter, site_guard  # noqa: E402
 
 
 def _wait_for_owner(page):
@@ -34,9 +34,13 @@ def run(base_url=None, session_path=None, headless=False, on_ready=_wait_for_own
         page = session.context.new_page()
         page.goto(login_url)
         on_ready(page)
+        monitor = block_detector.BlockMonitor(data_dir=data_dir)
         if sel["logged_in_marker"] not in page.content():
+            rate_limiter.wait_turn("read")
             page.goto(base_url.rstrip("/") + sel["protected_path"])
-        if sel["logged_in_marker"] not in page.content():
+        html = page.content()
+        monitor.check({"status": 200, "url": login_url, "final_url": page.url, "html": html, "logged_in": False})
+        if sel["logged_in_marker"] not in html:
             raise SystemExit("not logged in: session NOT saved")
         session.save_state(session_path)
     if os.path.getsize(session_path) == 0:

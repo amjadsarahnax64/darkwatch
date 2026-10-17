@@ -161,3 +161,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 101 passed (browser tests against the mock)
 - Decisions: D-019
 - Next: acceptance phase 5
+
+## [2026-10-17 19:23] Phase 5 -- Audit fixes: URL parser-differential bypass (C1), service workers, web
+- What: Audit fixes: URL parser-differential bypass (C1), service workers, websockets, session file mode, login_manual limiter/detector
+- Files: core/site_guard.py core/fetch.py adapters/darkforums/auth.py scripts/login_manual.py tests/test_fetch_guard.py DECISIONS_LOCAL.md
+- Tests: pytest 110 passed
+- Decisions: D-020
+- Next: acceptance phase 5, proposer, tag

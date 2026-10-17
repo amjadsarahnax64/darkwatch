@@ -59,7 +59,12 @@ class BrowserSession:
                 state = json.loads(self.session_path.read_text(encoding="utf-8"))
             except ValueError:
                 state = None  # corrupt session file: start logged out, auth.py reports it
-        self.context = self._browser.new_context(storage_state=state) if state else self._browser.new_context()
+        # service workers could issue requests outside the route guard; WebSockets never reach
+        # context.route, so they are intercepted and never connected to a server (the handler does
+        # not call connect_to_server, so no WebSocket traffic leaves the browser)
+        options = {"service_workers": "block"}
+        self.context = self._browser.new_context(storage_state=state, **options) if state else self._browser.new_context(**options)
+        self.context.route_web_socket("**/*", lambda ws: None)
         return self
 
     def __exit__(self, *exc):
@@ -73,6 +78,7 @@ class BrowserSession:
         target = Path(path) if path else self.session_path
         target.parent.mkdir(parents=True, exist_ok=True)
         self.context.storage_state(path=str(target))
+        target.chmod(0o600)  # cookies = the logged-in account
         return target
 
 

@@ -9,6 +9,7 @@ The decision uses urlparse().hostname + ipaddress.is_loopback, never string pref
 """
 import ipaddress
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -48,7 +49,15 @@ def gate_open(data_dir=None):
 
 def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, allow_login_post=False):
     """Raise RealSiteRefused unless the request may go out. Loopback is always allowed."""
-    parsed = urlparse(url or "")
+    url = url or ""
+    # Python's urlparse and Chromium/Playwright (WHATWG) disagree on backslashes, whitespace, control
+    # characters and userinfo; any such URL is refused outright so the guard and the network stack
+    # can never see different hosts.
+    if re.search(r"[\\\s\x00-\x1f\x7f]", url):
+        raise RealSiteRefused("URL contains backslash, whitespace or control characters")
+    parsed = urlparse(url)
+    if "@" in parsed.netloc:
+        raise RealSiteRefused("URL contains userinfo ('@' in the authority)")
     if parsed.scheme not in ("http", "https"):
         if parsed.scheme in ("about", "data", "blob") and not parsed.netloc:
             return  # inert, no network

@@ -119,3 +119,39 @@ def test_block_modes_stop_everything(site, mock, mode):
             fetch.fetch_page(mock.base_url + "/member.php?action=login", data_dir=site, monitor=monitor)
     assert (site / "BLOCKED.flag").exists() and len(sent) == 1
     assert (site / "BLOCKED.flag").read_text().startswith("source=mock")
+
+
+@pytest.mark.parametrize("url", [
+    "http://evil.example\\@127.0.0.1:8765/p", "http://127.0.0.1:8765\\@evil.example/p", "http://127.0.0.1:8765/a b",
+    "http://127.0.0.1:8765/\tx", "http://user@127.0.0.1:8765/p", "http://127.0.0.1:8765\x00.evil.example/p"])
+def test_parser_differential_urls_refused_everywhere(url, site, mock):
+    with pytest.raises(RealSiteRefused):
+        site_guard.check_url_allowed(url, data_dir=site)
+    control(mock, reset_log=True)
+    with pytest.raises(RealSiteRefused):
+        fetch.fetch_page(url, method="POST", data={"a": "b"}, data_dir=site)
+    with pytest.raises(RealSiteRefused):
+        fetch.fetch_page(url, data_dir=site)
+    assert not mock_log(mock)
+
+
+def test_redirect_hop_with_backslash_refused(site, mock):
+    with pytest.raises(RealSiteRefused):
+        fetch.fetch_page(mock.base_url + "/redir?to=http://evil.example%5C@127.0.0.1:8765/p", method="POST", data={"a": "b"}, data_dir=site)
+
+
+def test_context_never_connects_websockets_to_a_server(site, mock):
+    control(mock, reset_log=True)
+    with fetch.BrowserSession(None) as session:
+        page = session.context.new_page()
+        page.goto(mock.base_url + "/member.php?action=login")
+        page.evaluate("() => { new WebSocket('ws://127.0.0.1:8765/ws'); }")
+        page.wait_for_timeout(1000)
+    assert not [e for e in mock_log(mock) if e[1].startswith("/ws")]
+
+
+def test_session_file_is_private(site, mock, tmp_path):
+    from adapters.darkforums import auth
+    path = tmp_path / "s.json"
+    auth.login(str(path), data_dir=site)
+    assert (path.stat().st_mode & 0o777) == 0o600

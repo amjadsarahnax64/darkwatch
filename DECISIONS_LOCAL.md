@@ -139,3 +139,9 @@ Template:
 - Selectors/paths in config/darkforums_selectors.yaml (mock defaults; real values only after the phase-6 samples). Mock forum: tests/mock_forum/server.py (Flask, 127.0.0.1:8765, modes 403/429/captcha/cloudflare/twofactor, test-only /__mock/control). login_manual.py and verify_session.py in scripts/; login_manual refuses real hosts via the guard. No contact with the real site in this phase.
 - Spec reference: phases/05 BRIEF notes; 02_TARGET_SITE; owner decisions 9, 14
 - Deviation from spec: no
+
+### D-020 [2026-10-17] Phase 5 -- audit fixes (CRITICAL C1 and concerns)
+- C1 (CRITICAL, fixed): the guard (Python urlparse) and Chromium/Playwright API client (WHATWG) disagreed on `\` and userinfo, so `http://evil\@127.0.0.1/` passed the guard for POSTs. site_guard.check_url_allowed now rejects any URL containing backslash, whitespace/control characters or userinfo ('@' in the authority) before parsing; tests cover GET, POST and redirect hops and assert the mock saw no request.
+- Concerns fixed: browser context uses service_workers="block" and intercepts WebSockets (route_web_socket with a handler that never connects to a server); the session file is chmod 600; login_manual now runs wait_turn and the block detector for its protected-page check; auth.login no longer retries on RealSiteRefused.
+- Spec reference: audit log phase 5
+- Deviation from spec: no
