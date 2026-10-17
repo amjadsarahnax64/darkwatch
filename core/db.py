@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS leaks (
   access_type TEXT, price_or_points TEXT, download_link TEXT,
   victim_country TEXT, victim_org TEXT, sector TEXT, record_count_estimate TEXT,
   raw_url TEXT, content_hash TEXT,
+  images_json TEXT,
   hidden_content_status TEXT NOT NULL DEFAULT 'pending'
     CHECK (hidden_content_status IN ('not_applicable','pending','queued','revealed','skipped_low_interest','failed')),
   first_seen_at DATETIME, last_seen_at DATETIME
@@ -176,6 +177,8 @@ def _migrate(conn):
     cols = {r[1] for r in conn.execute("PRAGMA table_info(watchlist_terms)")}
     if "hint_only" not in cols:
         conn.execute("ALTER TABLE watchlist_terms ADD COLUMN hint_only BOOLEAN NOT NULL DEFAULT 0")
+    if "images_json" not in {r[1] for r in conn.execute("PRAGMA table_info(leaks)")}:
+        conn.execute("ALTER TABLE leaks ADD COLUMN images_json TEXT")
 
 
 def init_db(db_path=None):

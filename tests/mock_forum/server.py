@@ -15,6 +15,50 @@ HOST, PORT = "127.0.0.1", 8765
 THREADS_PER_PAGE = 20
 
 
+# ---- pages that follow the REAL structure captured from the site (placeholders only, no real text) --------
+def render_list(page, total_pages, per_page=THREADS_PER_PAGE):
+    rows = []
+    for i in range(1, per_page + 1):
+        tid = (page - 1) * per_page + i
+        prefix = "<span class='rf_tprefix' style='background-color: #7a77a7;'>DATABASE</span> " if i % 2 else ""
+        started = "<span title='05-07-24, 02:34 PM'>Today</span>, 10:04 AM" if i % 3 else "05-07-24, 02:34 PM"
+        rows.append(
+            "<tr class='inline_row'>"
+            "<td class='trow1 forumdisplay_regular' width='2%'><span class='thread_status newfolder'></span></td>"
+            "<td class='trow1 forumdisplay_regular' colspan='3'><div><span>"
+            f"{prefix}<span class='subject_new' id='tid_{tid}'><a href='Thread-Synthetic-{tid}'>Synthetic thread {tid}</a></span>"
+            f"</span><div><span class='author smalltext'><a href='User-synth-{tid}'><span class='memrpc'>synth{tid}</span></a></span>"
+            f"<span class='forum-display__thread-date'><i class='far fa-clock'></i> {started}</span></div></div></td>"
+            f"<td class='trow1 forumdisplay_regular'><a href='misc.php?action=whoposted&tid={tid}'>{tid % 7}</a></td>"
+            f"<td class='trow1 forumdisplay_regular'>{1000 + tid}</td>"
+            "<td class='trow1 forumdisplay_regular'><span class='lastpost smalltext'>3 minutes ago</span></td></tr>")
+    nav = [f"<span class='pagination_current'>{page}</span>" if n == page else
+           f"<a class='pagination_page' href='Forum-Databases?page={n}'>{n}</a>" for n in range(1, min(total_pages, 5) + 1)]
+    return ("<html><head><title>Databases</title></head><body><div class='pagination'>"
+            f"<span class='pages'>Pages ({total_pages}):</span>{''.join(nav)}"
+            f"<a class='pagination_last' href='Forum-Databases?page={total_pages}'>{total_pages}</a>"
+            f"<a class='pagination_next' href='Forum-Databases?page={page + 1}'>Next »</a></div>"
+            f"<table>{''.join(rows)}</table></body></html>")
+
+
+def render_thread(tid):
+    return (
+        "<html><head><title>Synthetic thread</title></head><body>"
+        "<div class='thread-info__thread'><span class='thread-info__name rounded'><strong>"
+        f"<span class='rf_tprefix'>DATABASE</span>Synthetic thread {tid}</strong></span></div>"
+        f"<div class='post classic' id='post_{tid}1'><div class='post_author'><div class='post_user-profile'>"
+        f"<a href='User-synth-{tid}'><span class='memrpc'>synth{tid}</span></a></div></div>"
+        "<div class='post_content'><div class='post_head'><span class='post_date'>"
+        "<span title='14-10-26, 02:12 AM'>8 minutes ago</span></span></div>"
+        f"<div class='post_body scaleimages' id='pid_{tid}1'><img class='mycode_img' src='/leak_{tid}.png' width='500'>"
+        f"<br><span class='mycode_b'>Records: 1200</span><br>"
+        "<div class='codeblock'><div class='title'>Sample</div><div class='body'><code>id,name,phone\n1,alice,0599000000</code></div></div>"
+        "<a href='http://example.invalid/dl/file.zip'>download</a> see http://example.invalid/more</div></div></div>"
+        f"<form action='newreply.php?tid={tid}&processed=1' method='post'><input type='hidden' name='my_post_key' value='tok-abc123'>"
+        f"<input type='hidden' name='tid' value='{tid}'><textarea name='message'></textarea><input type='submit'></form>"
+        "</body></html>")
+
+
 def create_app(username="mockuser", credential="mock-credential-1"):
     app = Flask(__name__)
     state = {"mode": "normal", "total_pages": 3, "sessions": set(), "log": [], "login_posts": 0}
@@ -48,7 +92,7 @@ def create_app(username="mockuser", credential="mock-credential-1"):
         extra = "<script src='https://www.google.com/recaptcha/api.js'></script><div class='g-recaptcha'></div>" \
             if state["mode"] == "captcha" else ""
         return page("Login", "<form method='post' action='/member.php'><input type='hidden' name='action' value='do_login'><input type='hidden' name='my_post_key' value='tok-abc123'>"
-                    "<input name='username'><input type='password' name='password'>"
+                    "<input name='username'><input type='password' name='password'><input type='hidden' name='url' value=''>"
                     f"<input type='checkbox' name='remember' value='yes'><button>Login</button></form>{extra}")
 
     @app.post("/member.php")
@@ -99,6 +143,16 @@ def create_app(username="mockuser", credential="mock-credential-1"):
         tid = request.args.get("tid", "0")
         return page(f"Thread {tid}", f"<div class='post'>Synthetic post body {tid}</div><img src='/leak_{tid}.png'>"
                     "<img src='http://example.invalid/tracker.png'>")
+
+
+    @app.get("/Forum-Databases")
+    def real_list():
+        return render_list(int(request.args.get("page", 1)), state["total_pages"])
+
+    @app.get("/Thread-Synthetic-<tid>")
+    @protected
+    def real_thread(tid):
+        return render_thread(tid)
 
     @app.get("/redir")
     def redir():

@@ -1,1 +1,70 @@
-"""Placeholder: implemented in a later phase."""
+"""Duplicate detection and the INSERT-ONLY storage of scraped threads.
+
+raw_leaks is written with INSERT OR IGNORE and cursor.rowcount decides (owner rule, race-safe for Backfill
+and Live Monitor running together): rowcount 0 = already stored. The raw scraped columns are never updated.
+"""
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from core import agent_db
+from core.normalize import normalize_text
+
+
+@dataclass
+class StoreResult:
+    status: str  # 'new' | 'duplicate'
+    source_post_id: str
+    raw_id: int | None = None
+    leak_id: int | None = None
+    content_duplicate_of: int | None = None  # raw_leaks.id with the same content under another post id
+    link_errors: int = 0
+
+
+def content_hash(title, body):
+    return hashlib.sha256((normalize_text(title) + "\n" + normalize_text(body)).encode("utf-8")).hexdigest()
+
+
+def ensure_site(conn, name="darkforums", base_url=""):
+    row = conn.execute("SELECT id FROM sites WHERE name = ?", (name,)).fetchone()
+    if row:
+        return row[0]
+    with conn:
+        return conn.execute("INSERT INTO sites (name, base_url, requires_login) VALUES (?,?,1)", (name, base_url)).lastrowid
+
+
+def store_thread(conn, site_id, thread, scrape_run_id=None):
+    """Store one scraped thread. Links are enqueued as quarantined text rows; images stay URLs."""
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    digest = content_hash(thread.title, thread.body_text)
+    with conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO raw_leaks (source_post_id, url, title_raw, body_text_raw, author_raw, posted_at, "
+            "scraped_at, download_link_raw, other_links_raw, images_raw, views_count, replies_count, content_hash, "
+            "scrape_run_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (thread.source_post_id, thread.url, thread.title, thread.body_text, thread.author, thread.posted_at, now,
+             thread.download_link, json.dumps(thread.links), json.dumps(thread.images), thread.views, thread.replies,
+             digest, scrape_run_id))
+        if cur.rowcount == 0:
+            conn.execute("UPDATE leaks SET last_seen_at = ? WHERE site_id = ? AND external_id = ?",
+                         (now, site_id, thread.source_post_id))
+            return StoreResult("duplicate", thread.source_post_id)
+        raw_id = cur.lastrowid
+        twin = conn.execute("SELECT id FROM raw_leaks WHERE content_hash = ? AND id != ? ORDER BY id LIMIT 1",
+                            (digest, raw_id)).fetchone()
+        leak_id = conn.execute(
+            "INSERT INTO leaks (site_id, external_id, raw_leak_id, title, description, actor, published_at, download_link, "
+            "raw_url, content_hash, images_json, hidden_content_status, first_seen_at, last_seen_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (site_id, thread.source_post_id, raw_id, thread.title, thread.body_text, thread.author, thread.posted_at,
+             thread.download_link, thread.url, digest, json.dumps(thread.images), thread.hidden_content_status,
+             now, now)).lastrowid
+    errors = 0
+    for url in thread.links:  # one bad link never stops the thread
+        try:
+            agent_db.enqueue_link(conn, leak_id, "visible", url)
+        except Exception:  # noqa: BLE001
+            errors += 1
+    conn.commit()
+    return StoreResult("new", thread.source_post_id, raw_id, leak_id, twin[0] if twin else None, errors)

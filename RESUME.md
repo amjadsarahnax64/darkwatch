@@ -1,9 +1,9 @@
 # RESUME -- where I am
 
 - Current phase: 6
-- Status: IN PROGRESS - real samples captured and sanitised (untracked, owner reviewing); parsers not started
-- Last completed step: capture done (5 requests, no block); fixtures in tests/fixtures/real_html/ UNTRACKED (excluded in .git/info/exclude) until the owner says commit
-- Next exact action: owner reviews fixtures + report; on "commit": remove the exclude line, git add fixtures; then write list_scraper/thread_scraper/dedup against them; --purge-raw when verified
+- Status: IN PROGRESS - parsers, dedup, mock update done (148 tests pass); acceptance phase 6 next
+- Last completed step: extra thread captured (6/6), parsers + dedup + mock real structure, tests
+- Next exact action: acceptance phase 6, auditor, proposer, tag_phase.sh 6 (fixtures real_html stay untracked), STOP; owner reviews fixtures and says commit
 - Files in flight: none
 - Failing criteria now: unknown (phase 6 not built yet)
 - Known issues / blockers: no real request before "go"; any block/403/429 = full stop, Discord alert, no retry; phase 6 must use INSERT OR IGNORE + cursor.rowcount; D-017 allow-list in phase 8

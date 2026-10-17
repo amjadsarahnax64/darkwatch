@@ -9,3 +9,6 @@ protected_path: /usercp.php
 logged_in_marker: "member.php?action=logout"
 invalid_login_text: ["Invalid username or password"]
 twofactor_text: ["two-factor", "2fa", "verification code"]
+# CSS selectors of the "hidden content / reply to unlock" placeholder inside a post. EMPTY on purpose: no captured
+# real page showed the placeholder yet (never guess). Empty = every thread stays hidden_content_status 'pending'.
+hidden_content_css: []

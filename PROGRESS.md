@@ -203,3 +203,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_capture.py 12 passed
 - Decisions: D-024
 - Next: acquire lock, run --go --extra-thread (request 6 of 6)
+
+## [2026-10-17 19:49] Phase 6 -- Parsers (list, thread, dates), dedup with INSERT OR IGNORE + rowcount,
+- What: Parsers (list, thread, dates), dedup with INSERT OR IGNORE + rowcount, mock real structure, extra thread captured
+- Files: adapters/darkforums/{list_scraper,thread_scraper,dates}.py core/dedup.py core/agent_db.py core/db.py tests/mock_forum/server.py tests/test_scrapers.py tests/fixtures/real_like config/darkforums_selectors.yaml DECISIONS_LOCAL.md
+- Tests: pytest 148 passed (old mock tests included)
+- Decisions: D-025
+- Next: acceptance phase 6

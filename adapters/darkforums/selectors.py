@@ -16,6 +16,7 @@ DEFAULTS = {
     "logged_in_marker": "member.php?action=logout",
     "invalid_login_text": ["Invalid username or password"],
     "twofactor_text": ["two-factor", "2fa", "verification code"],
+    "hidden_content_css": [],
 }
 
 
