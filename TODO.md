@@ -5,7 +5,7 @@ Source of criteria: `bash ../scripts/phase_section.sh 8`
 
 - [x] Phase 7 confirmed; D-030 (backfill reply rules) logged
 - [x] normalize / watchlist / context signals / geo / analyzer / reply filter / D-017 allow-list + tests (synthetic only)
-- [ ] acceptance phase 8, auditor, proposer, tag_phase.sh 8
+- [x] acceptance phase 8 PASS, auditor (D-033), proposer, tag
 - [ ] N8.MC owner confirms phase 8 (manual: tools/run_analysis.py --demo-synthetic)
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)

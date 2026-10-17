@@ -280,3 +280,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_phase8.py 38 passed; seed 116 rows
 - Decisions: D-033
 - Next: full tests, acceptance, proposer, tag
+
+## [2026-10-17 22:19] Phase 8 -- Phase 8 final: acceptance PASS, audit fixed, proposals written
+- What: Phase 8 final: acceptance PASS, audit fixed, proposals written
+- Files: RESUME.md TODO.md PROPOSALS.md
+- Tests: run_acceptance --phase 8: 21 pass 0 fail; pytest 209 passed
+- Decisions: none new
+- Next: tag phase 8, stop for owner

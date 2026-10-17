@@ -197,3 +197,42 @@ P7-E: owner resolution (2026-10-17, recorded as D-030 in DECISIONS_LOCAL.md)
   4. Any real backfill starts only after the pilot, with a 20-page trial first (`run_backfill.py --max-pages 20`).
 - Open point flagged in D-030 for owner correction: builder reads `israel_only` on BACKFILL as "not relevant" (archived); decision 16 israel_only reply stays for live leaks.
 - Conflicts with owner decisions: none; this is the owner's own amendment of decision 15 for backfilled leaks.
+
+P7-E: correction (D-032), 2026-10-17
+- The earlier "P7-E: owner resolution" entry above says backfill israel_only / ambiguous / hint-only leaks are archived without reply. That reading is WITHDRAWN.
+- Correct rule (owner, D-032): a backfill leak gets EXACTLY the same reply-filter outcome as a live leak. queued = can be replied to (including the live rule for israel_only, decision 16); not queued = archive_no_reply (stored as hidden_content_status = skipped_low_interest).
+- Only two differences remain: (a) lower priority than live leaks in the reply queue, oldest last; (b) a real backfill starts only after the pilot, beginning with a 20-page trial (run_backfill.py --max-pages 20).
+- Cost: none (code and test already fixed in D-032). Conflicts with owner decisions: none.
+
+Phase 8 proposals (road to phase 9), 2026-10-17
+
+P8-A. Labelled synthetic evaluation set for the analyzer prompt and answers
+- What: about 60-100 invented leak posts (AR/EN mix) labelled palestine / israel_only / ambiguous / not_applicable plus expected reply decision; a tool tools/eval_analysis.py that runs the real analyzer (sensitive=True, allow-listed model only) and prints a confusion matrix, queued/skipped agreement, invalid-JSON rate. Store results in a file, compare before and after any prompt change (one change, one run).
+- Why: D-031 shows the model rated an invented ambiguous sample israel_only 0.20; no measurement exists yet. Thresholds 0.70/0.30 are untested.
+- Cost: about half a day; a few hundred proxy calls (synthetic text only, no real leak content).
+- Risk: synthetic set may be easier than real posts, so accuracy is optimistic; label it so. Biasing toward recall (queued) is the intended direction.
+- Conflict: none (synthetic only; D-017 respected).
+
+P8-B. Tighten the loose Palestinian context signals (D-033 note a)
+- What: split signals into strong (gov.ps/edu.ps, +970, 059/056 numbers, West Bank/Gaza city names) and weak (+972, shekel/NIS, Jerusalem, generic .ps). A hint-only generic name is promoted to confirmed only with a strong signal; with only a weak signal it stays a hint (still queued by the lenient layer, but no confirmed label / alert). Add tests for each pairing.
+- Why: today one weak signal can turn a generic name into confirmed, which can trigger false alerts and trust loss on the dashboard.
+- Cost: small (core/context_signals.py, core/watchlist.py, tests). Risk: slight recall loss on confirmed label; reply still happens through the lenient layer, so little real loss. Needs owner approval because D-009 defines the promotion rule.
+- Conflict: touches D-009 wording; needs explicit owner OK.
+
+P8-C. Detect proxy-side model substitution for D-017 (D-033 note b)
+- What: (1) log the model name the proxy reports in each response next to the requested one, and refuse the answer (LLMUnavailableError, leak stays pending) if it is not in the allow-list; (2) a read-only synthetic probe in tools (no real data) that sends a fixed prompt while the allow-listed model is forced to fail only if the owner can do so safely, otherwise just a response-model check. Document the residual risk in the pilot notes.
+- Why: the client cannot guarantee D-017 if 8080 silently falls back. Response-model checking is cheap and fail-closed.
+- Cost: small. Risk: the proxy may not echo a model field; then the check is skipped and the owner must be told the guarantee is client-side only. Proxies are used as client only, never touched.
+- Conflict: none.
+
+P8-D. Watchlist maintenance from geo_ambiguous_log
+- What: tools/review_ambiguous.py (offline, read-only on the DB, prints counts and the most frequent unmatched capitalised terms / domains / phone prefixes per week, no raw post text beyond short evidence already stored). The owner or a later dashboard page reviews and adds aliases or hint_only entries by a reviewed seed file, never automatically.
+- Why: the ambiguous log is the only feedback loop that improves recall; without it the watchlist (116 rows) freezes.
+- Cost: small. Risk: evidence text can contain leak content, so keep output local and never send it to an external provider. Auto-adding is excluded on purpose (poisoning risk from hostile posts: post content is data).
+- Conflict: none.
+
+P8-E. What phase 9 must have ready for the fail-closed reply guard (D-027)
+- Checklist: (1) a single function reply_allowed(thread) that every reply path (auto, backfill, live, manual) must call; it returns refuse when selectors.hidden_content_css is empty, the reveal page is unrecognised, the reply switch is OFF, PILOT_GATE flag absent for a non-loopback host, BLOCKED.flag exists, or the leak is not queued. (2) Refusal result recorded as needs_manual_attention with a dashboard alert row (no Discord). (3) Tests: guard refuses with empty selector; refuses on unknown reveal page; no POST ever reaches the mock in those cases (assert on mock request log); allows once a mock selector is configured. (4) Mock must include a locked thread and a post-reply page, labelled as mock-built and owner-confirmed only at the pilot. (5) Reply text from the four decision-7 phrases, no repeat per thread, one reply per thread, pacing per decision 18 enforced inside the same guard. (6) The wrapper per item must never raise through a batch (failed item = {status, reason}).
+- Why: D-027 option C is final; real markup is unknown until the pilot, so the guard is the main safety property of phase 9.
+- Cost: part of phase 9 scope. Risk: a guard that fails open if a selector is merely non-empty but wrong; add a positive recognition test of the reveal page, not only a non-empty check.
+- Conflict: none.
