@@ -112,7 +112,7 @@ def llm_failure_probe():
         # exercise the client on the full original 4-model chain (known models, original order);
         # the production default chain is smaller since owner decision D-015
         chain = list(config.LLM_KNOWN_MODELS[:4])
-        llm_client.call_llm(chain[0], [{"role": "user", "content": "x"}], chain=chain,
+        llm_client.call_llm(chain[0], [{"role": "user", "content": "x"}], sensitive=False, chain=chain,
                             transport=failing, sleep=sleeps.append, health=NoHealth())
     except Exception as exc:  # noqa: BLE001
         raised = type(exc).__name__
@@ -159,12 +159,15 @@ def live_gap_catchup(pages, known_ids):
 # ---------------------------------------------------------------- Phase 8
 def normalize_text(text):
     """Return the watchlist-normalised text."""
-    raise NotImplementedError
+    from core.normalize import normalize_text as _normalize
+    return _normalize(text)
 
 def watchlist_match(text, entries):
     """entries = [{"name": str, "aliases": [str, ...]}]. Return
     {"confirmed": [entry names matched by name/alias], "hints": [entry names matched only fuzzily (>= 85%)]}."""
-    raise NotImplementedError
+    from core import watchlist
+    result = watchlist.match(text, entries)
+    return {"confirmed": result.confirmed, "hints": result.hints}
 
 # ---------------------------------------------------------------- Phase 9
 def reply_twice(db_path, thread_id):
@@ -178,7 +181,15 @@ def geo_classify(db_path, leak_id, palestine_conf, israel_strong):
     Owner table: conf >= 0.70 -> palestine; Israel signal and conf <= 0.30 -> israel_only; Israel signal and 0.30 < conf < 0.70 -> ambiguous;
     no Israel signal and conf < 0.70 -> not_applicable (israel_strong == 'Israel signal flag is true').
     Ambiguous must also write a row to geo_ambiguous_log (silently: no Discord)."""
-    raise NotImplementedError
+    from core import db, dedup, leak_analyzer
+    conn = db.connect(db_path)
+    site_id = dedup.ensure_site(conn)
+    row = conn.execute("SELECT id FROM leaks WHERE site_id = ? AND external_id = ?", (site_id, str(leak_id))).fetchone()
+    pk = row[0] if row else conn.execute("INSERT INTO leaks (site_id, external_id) VALUES (?, ?)", (site_id, str(leak_id))).lastrowid
+    conn.commit()
+    label = leak_analyzer.save_geo_result(conn, pk, palestine_conf, bool(israel_strong))
+    conn.close()
+    return label
 
 # ---------------------------------------------------------------- Phase 13 (integration)
 def run_worker_once(agent, db_path, agents_dir):

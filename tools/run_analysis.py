@@ -1,0 +1,76 @@
+"""Run the preliminary analysis + geo label + reply decision on stored leaks (manual start).
+
+  --demo-synthetic   build a TEMP database with 6 invented leaks (no real data) and analyse it through the real
+                     proxy on 8080 (client only). Prints labels/decisions only. Use it for the owner's manual check.
+  --db PATH          analyse the leaks of that database that have no preliminary analysis yet (--limit N).
+Real leak text is always sent as sensitive (D-017): allow-listed model only; if it is down the leak stays
+un-analysed and the next run picks it up.
+"""
+import argparse
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core import config, db, dedup, leak_analyzer, watchlist  # noqa: E402
+from scripts import seed_watchlist  # noqa: E402
+
+SYNTHETIC = [  # (label, origin, title, body)  -- all invented
+    ("palestinian", "live", "Customer database of a Ramallah online shop (fictional)",
+     "85k records, emails @shop-example.ps, phones +970 599 000 111, prices in shekel, West Bank deliveries."),
+    ("israeli only", "live", "Tel Aviv e-commerce users (fictional)", "40k users, phones 052-0000000, domain example.co.il, Haifa and Tel Aviv addresses."),
+    ("ambiguous", "live", "Regional bank clients (fictional)", "12k clients, +972 numbers, branches in Jerusalem, Tel Aviv and Amman, nationality not stated."),
+    ("unrelated", "live", "Brazilian gaming accounts (fictional)", "300k accounts of a Brazilian game site, hashed passwords, 0.1 BTC."),
+    ("confirmed alias", "live", "Paltel employee list (fictional sample)", "Internal contact list of paltel staff, names and extensions."),
+    ("old backfill palestinian", "backfill", "Old dump: Hebron university students (fictional)", "3k students of a university in Hebron, emails .edu.ps."),
+]
+
+
+def demo(db_path):
+    db.init_db(db_path)
+    seed_watchlist.seed(db_path)
+    conn = db.connect(db_path)
+    site = dedup.ensure_site(conn)
+    for i, (_, origin, title, body) in enumerate(SYNTHETIC, 1):
+        conn.execute("INSERT INTO leaks (site_id, external_id, title, description, origin) VALUES (?,?,?,?,?)", (site, f"demo-{i}", title, body, origin))
+    conn.commit()
+    return conn
+
+
+def report(conn, labels=None):
+    print(f"{'#':>2} {'sample':26} {'origin':9} {'geo':15} {'p_conf':>6} {'status':22} layer")
+    for r in conn.execute("SELECT l.id, l.origin, l.hidden_content_status s, l.reply_layer layer, a.geo_classification g, a.palestine_confidence c "
+                          "FROM leaks l LEFT JOIN leak_analysis a ON a.leak_id = l.id AND a.pass_type='preliminary' ORDER BY l.id"):
+        name = labels[r["id"] - 1] if labels else ""
+        conf = f"{r['c']:.2f}" if r["c"] is not None else "-"
+        print(f"{r['id']:>2} {name:26} {r['origin']:9} {str(r['g']):15} {conf:>6} {r['s']:22} {r['layer']}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--demo-synthetic", action="store_true")
+    ap.add_argument("--db")
+    ap.add_argument("--limit", type=int)
+    args = ap.parse_args(argv)
+    if args.demo_synthetic:
+        path = Path(tempfile.mkdtemp(prefix="dw_demo_")) / "demo.db"
+        conn = demo(path)
+        labels = [s[0] for s in SYNTHETIC]
+    elif args.db:
+        conn, labels = db.connect(args.db), None
+    else:
+        print("nothing to do: pass --demo-synthetic or --db PATH")
+        return 0
+    print(f"proxy {config.LLM_PROXY_URL}; sensitive allow-list {', '.join(config.llm_sensitive_allowlist())}")
+    result = leak_analyzer.run_preliminary(conn, watchlist.load_entries(conn), limit=args.limit)
+    print(f"analyzed={result.analyzed} failed={len(result.failed)} unavailable={len(result.unavailable)} "
+          f"queued={result.queued} archived={result.archived} stopped={result.stopped_reason}")
+    for lid, reason in result.failed:
+        print(f"  failed leak {lid}: {reason}")
+    report(conn, labels)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

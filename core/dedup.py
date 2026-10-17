@@ -44,7 +44,7 @@ def _enqueue_links(conn, leak_id, links):
     return errors
 
 
-def store_thread(conn, site_id, thread, scrape_run_id=None):
+def store_thread(conn, site_id, thread, scrape_run_id=None, origin="live"):
     """Store one scraped thread. Links are enqueued as quarantined text rows; images stay URLs."""
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     digest = content_hash(thread.title, thread.body_text)
@@ -74,11 +74,11 @@ def store_thread(conn, site_id, thread, scrape_run_id=None):
                             (digest, raw_id)).fetchone()
         leak_id = conn.execute(
             "INSERT INTO leaks (site_id, external_id, raw_leak_id, title, description, actor, published_at, download_link, "
-            "raw_url, content_hash, images_json, hidden_content_status, first_seen_at, last_seen_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "raw_url, content_hash, images_json, hidden_content_status, origin, first_seen_at, last_seen_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (site_id, thread.source_post_id, raw_id, thread.title, thread.body_text, thread.author, thread.posted_at,
              thread.download_link, thread.url, digest, json.dumps(thread.images), thread.hidden_content_status,
-             now, now)).lastrowid
+             origin, now, now)).lastrowid
     errors = _enqueue_links(conn, leak_id, thread.links)
     conn.commit()
     return StoreResult("new", thread.source_post_id, raw_id, leak_id, twin[0] if twin else None, errors)

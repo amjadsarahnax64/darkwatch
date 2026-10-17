@@ -64,13 +64,22 @@ def _classify(exc):
     return "other"
 
 
-def call_llm(model, messages, max_tokens=1000, *, chain=None, transport=None, sleep=time.sleep,
+def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, transport=None, sleep=time.sleep,
              health=None, base_url=None, attempts=None, timeout=None):
-    """Return the reply text. `model` is required and is tried first, then the rest of the chain in order."""
+    """Return the reply text. `model` is required and is tried first, then the rest of the chain in order.
+
+    sensitive=True (the default: fail toward caution) marks real leak text: only allow-listed models are used."""
     if not model:
         raise ValueError("call_llm: model must be named explicitly")
     chain = list(chain or config.llm_text_chain())
     order = [model] + [m for m in chain if m != model]
+    if sensitive:
+        # D-017: real leak text only to allow-listed models; if none of them can answer, fail (the caller
+        # re-queues the item). Never fall back to a model outside the list.
+        allowed = set(config.llm_sensitive_allowlist())
+        order = [m for m in order if m in allowed]
+        if not order:
+            raise LLMUnavailableError("no allow-listed model for real leak text in the active chain")
     transport = transport or _http_transport
     health = health if health is not None else ModelHealth()
     attempts = attempts or config.LLM_ATTEMPTS_PER_MODEL

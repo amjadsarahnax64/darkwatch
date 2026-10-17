@@ -72,7 +72,7 @@ def _retry_failed_threads(conn, site_id, thread_source, result, run_id):
         result.attempted.add(item["id"])
         try:
             data = thread_source(row)
-            if dedup.store_thread(conn, site_id, data, run_id).status == "new":
+            if dedup.store_thread(conn, site_id, data, run_id, origin="backfill").status == "new":
                 result.threads_new += 1
             checkpoints.set(conn, FAILED_THREADS_KEY, json.dumps([i for i in _failed_threads(conn) if i["id"] != item["id"]]))
         except FATAL:
@@ -109,7 +109,7 @@ def _process_page(conn, site_id, page_no, list_source, thread_source, result, ru
                 continue
             data = thread_source(row)
             data.views, data.replies = row.views, row.replies
-            stored = dedup.store_thread(conn, site_id, data, run_id)
+            stored = dedup.store_thread(conn, site_id, data, run_id, origin="backfill")
             if stored.status == "new":
                 result.threads_new += 1
             else:

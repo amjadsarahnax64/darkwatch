@@ -187,3 +187,13 @@ P7-E. Gate and ordering decision for the real backfill (owner decision, not code
 - What: ask the owner to record in DECISIONS: (1) real backfill starts only after the pilot review (N7.M1) and with Live disabled or its rate share set, since both run through one limiter and 8 req/min-style budgets double the load; (2) run window (night hours) and a conservative page delay (keep ~75 s, not lower); (3) whether the owner wants a first partial run (e.g. --max-pages 20) as a canary, review of the 20 pages, then the full run; (4) whether backfill threads are replied to at all (suggest NO: backfill is archive only, queue/reply stay with Live, to avoid hundreds of replies on old posts and ban risk, decisions 15-18 were written for live leaks).
 - Why: decision 15 says any queued leak is replied to automatically; without an explicit exclusion a backfill could trigger a reply storm on years-old threads. This is the highest-risk gap.
 - Cost: owner time; then a small flag (backfilled leaks get reply_state="skipped_backfill"). Risk: high if left unanswered. Conflicts: possibly narrows decision 15 for historical posts, so it needs the owner's written approval.
+
+P7-E: owner resolution (2026-10-17, recorded as D-030 in DECISIONS_LOCAL.md)
+- Status of the original P7-E above: SUPERSEDED. Its point (4) ("backfill is archive only, no replies") was REJECTED by the owner; points (1)-(3) are replaced by rule 4 below.
+- Owner's rule (as in D-030):
+  1. Backfill leaks go through the same analysis, geo labels and reply filter as live leaks. A confirmed watchlist alias match or a `palestine` label = queued for reply like any other leak.
+  2. Backfill leaks that are not relevant, ambiguous or hint-only are archived without reply (origin='backfill' + hidden_content_status='skipped_low_interest').
+  3. Same pacing limits (decision 18: 20/hour, 120/day, pauses, first-hour ramp); any block means full stop. Priority: live leaks first, then relevant backfill leaks, oldest last.
+  4. Any real backfill starts only after the pilot, with a 20-page trial first (`run_backfill.py --max-pages 20`).
+- Open point flagged in D-030 for owner correction: builder reads `israel_only` on BACKFILL as "not relevant" (archived); decision 16 israel_only reply stays for live leaks.
+- Conflicts with owner decisions: none; this is the owner's own amendment of decision 15 for backfilled leaks.

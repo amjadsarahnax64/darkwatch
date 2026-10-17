@@ -259,3 +259,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: none (decision only)
 - Decisions: D-030
 - Next: ask proposer to amend P7-E, then phase 8 step by step
+
+## [2026-10-17 22:08] Phase 8 -- Preliminary analysis, geo labels, watchlist matching, reply filter wit
+- What: Preliminary analysis, geo labels, watchlist matching, reply filter with backfill rule, D-017 allow-list
+- Files: core/geo.py core/context_signals.py core/watchlist.py core/leak_analyzer.py core/reply_filter.py core/llm_client.py core/config.py core/db.py core/dedup.py core/backfill.py tools/run_analysis.py acceptance_hooks.py tests/test_phase8.py tests/test_llm.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_phase8.py 32 passed; real proxy demo on invented leaks OK
+- Decisions: D-031
+- Next: full tests + acceptance phase 8

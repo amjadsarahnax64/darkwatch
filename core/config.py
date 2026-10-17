@@ -65,6 +65,17 @@ def llm_standby_models():
     return tuple(m for m in LLM_KNOWN_MODELS if m not in active)
 
 
+# D-017 (owner): REAL leak text may go ONLY to models on this allow-list. Others (e.g. gpt-oss-20b) get
+# synthetic / non-sensitive text only. Override with DARKWATCH_LLM_SENSITIVE_ALLOW (comma separated).
+LLM_SENSITIVE_ALLOWLIST_DEFAULT = ("nvidia/nemotron-3-super-120b-a12b",)
+
+
+def llm_sensitive_allowlist():
+    raw = os.environ.get("DARKWATCH_LLM_SENSITIVE_ALLOW", "")
+    names = tuple(n.strip() for n in raw.split(",") if n.strip())
+    return names or LLM_SENSITIVE_ALLOWLIST_DEFAULT
+
+
 LLM_ATTEMPTS_PER_MODEL = 3
 LLM_TIMEOUT_S = 120
 
