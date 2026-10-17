@@ -7,5 +7,5 @@ variants:
   - "Appreciate the share, thanks."
   - "Nice post, thank you."
   - "Thanks for the info."
-approved_by_owner: false
-approved_sha256: ""
+approved_by_owner: true
+approved_sha256: "ef45388cfdb19bb28d57176c978e0eb78bc097b4229bed82841874765dadfae7"
