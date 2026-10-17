@@ -5,7 +5,7 @@ Source of criteria: `bash ../scripts/phase_section.sh 10`
 
 - [x] Phase 9 closed by the owner (wordings approved, P9-B conditions, 16 tables)
 - [x] run_full + palestine_pipeline + alerts/deep analysis + tests (synthetic only)
-- [ ] acceptance phase 10, auditor, proposer, tag_phase.sh 10
+- [x] acceptance phase 10 PASS, auditor (D-039), proposer, tag
 - [ ] N10.M1 owner check (israel_only reclassification, mock/synthetic), phase 10 confirmation
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
