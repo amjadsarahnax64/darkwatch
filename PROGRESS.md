@@ -14,3 +14,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 ```
 
 ## Entries (newest last)
+
+## [2026-10-17 17:21] Phase 1 -- Step 1: folder skeleton and docs copy
+- What: Step 1: folder skeleton and docs copy
+- Files: adapters/ core/ dashboard/ config/ evaluation/ tools/ tests/ data/ docs/ (placeholders), TODO.md, RESUME.md
+- Tests: find . -type d lists all architecture folders: OK
+- Decisions: D-001 reset of stale state
+- Next: Step 2: venv + requirements + deps
