@@ -78,3 +78,10 @@ Template:
 - Why: PHASES phase 3 notes and 02_TARGET_SITE block section; spec silent on exact patterns.
 - Spec reference: 02_TARGET_SITE_darkforums.md "Block Detection"; phases/03 BRIEF
 - Deviation from spec: no
+
+### D-011 [2026-10-17] Phase 3 -- detector hardening after audit (no owner answer yet; assumed defaults, owner may change)
+- Choice: (1) CAPTCHA detection looks at markup only (script/iframe src, widget classes, captcha image/input fields), never at post text; challenge/block wording (verify you are human, Just a moment, Checking your browser, DDoS-Guard, Attention Required, Error 1020, Too many requests, explicit ban/suspension text) is searched only in <title>/<h1>/<h2> or in pages whose visible text is <= 1500 chars. (2) Login-redirect regex tightened to /login, /login.php, action=login, /signin as a whole path segment (so /login-help-thread does not match). (3) Besides "3 consecutive 403/429", a sliding window blocks when 5 of the last 10 responses are 403/429 (alternating 403/200). (4) handle_block prints the banner first and still alerts if the flag cannot be written, then re-raises the OSError. (5) A login page that loads a real recaptcha/hcaptcha/turnstile script IS a block, per the spec text (CAPTCHA scripts = real CAPTCHA).
+- Not changed: streak is per process (not shared); a read right after a reply is spaced by the read delay only (2-5 s) because the limiter table holds one timestamp; revisit when phase 5/9 wire fetch_page and reply.
+- Why: audit concerns (ordinary pages halting the system; missed Cloudflare/DDoS-Guard/image captcha).
+- Spec reference: 02_TARGET_SITE_darkforums.md "Block Detection"; audit log phase 3
+- Deviation from spec: no (window rule and Cloudflare/DDoS-Guard/"too many requests" are additions; owner to confirm)

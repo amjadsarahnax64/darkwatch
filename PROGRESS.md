@@ -77,3 +77,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 40 passed
 - Decisions: D-010
 - Next: run acceptance phase 3
+
+## [2026-10-17 17:58] Phase 3 -- Detector hardening after audit (markup-only captcha, chrome-only text,
+- What: Detector hardening after audit (markup-only captcha, chrome-only text, challenge pages, window rule)
+- Files: core/block_detector.py tests/test_safety.py DECISIONS_LOCAL.md
+- Tests: pytest 50 passed
+- Decisions: D-011
+- Next: re-run acceptance phase 3, proposer, tag

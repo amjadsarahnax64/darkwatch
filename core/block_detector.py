@@ -17,16 +17,40 @@ from core import config, discord_notify
 FLAG_NAME = "BLOCKED.flag"
 STATUS_STREAK_LIMIT = 2  # blocked on the 3rd consecutive 403/429 ("more than twice")
 
-_CAPTCHA = re.compile(
-    r"recaptcha|hcaptcha|challenges\.cloudflare\.com/turnstile|cf-turnstile"
-    r"|verify\s+(that\s+)?you\s+are\s+(a\s+)?human|are\s+you\s+a\s+robot|أثبت\s+(إنك|أنك|انك)\s+(إنسان|انسان)",
+# Markup-level CAPTCHA/challenge markers: scripts, iframes, widget classes, image-captcha fields.
+# They are matched against tags, never against post text (a post may talk about recaptcha).
+_CAPTCHA_MARKUP = re.compile(
+    r"<(?:script|iframe)\b[^>]*\bsrc\s*=\s*[\"']?[^\"'>]*(?:recaptcha|hcaptcha|challenges\.cloudflare\.com|/captcha)"
+    r"|class\s*=\s*[\"'][^\"']*\b(?:g-recaptcha|h-captcha|cf-turnstile)\b"
+    r"|<img\b[^>]*\bsrc\s*=\s*[\"']?[^\"'>]*captcha"
+    r"|<input\b[^>]*\bname\s*=\s*[\"']?(?:captcha|imagestring|g-recaptcha-response|cf-turnstile-response)",
     re.I)
-_BLOCK_TEXT = re.compile(
-    r"you\s+(have\s+been|are)\s+(blocked|banned)|your\s+(account|ip(\s+address)?)\s+(has\s+been|was)\s+"
+# Challenge / block wording. Only looked for in page chrome (title, h1/h2) or in a very short page,
+# so a forum post that merely quotes these words cannot stop the system.
+_CHROME_TEXT = re.compile(
+    r"verify\s+(that\s+)?you\s+are\s+(a\s+)?human|are\s+you\s+a\s+robot|أثبت\s+(إنك|أنك|انك)\s+(إنسان|انسان)"
+    r"|just\s+a\s+moment|checking\s+your\s+browser|ddos-guard|attention\s+required|error\s+1020|access\s+denied\s*[-:|]?\s*cloudflare"
+    r"|too\s+many\s+requests|rate\s+limit(ed|\s+exceeded)"
+    r"|you\s+(have\s+been|are)\s+(blocked|banned)|your\s+(account|ip(\s+address)?)\s+(has\s+been|was)\s+"
     r"(suspended|banned|blocked|disabled)|access\s+has\s+been\s+(blocked|restricted)"
     r"|تم\s+حظر(ك|\s+حسابك)|تم\s+تعليق\s+حسابك",
     re.I)
-_LOGIN_PATH = re.compile(r"/login\b|action=login|member\.php\?action=login|/signin\b", re.I)
+_CHALLENGE_MARKUP = re.compile(r"cf-browser-verification|cf-chl-|/cdn-cgi/challenge-platform|ddos-guard\.net", re.I)
+_LOGIN_PATH = re.compile(r"/login(?:\.php)?(?:[/?#]|$)|action=login|/signin(?:[/?#]|$)", re.I)
+_CHROME_TAGS = re.compile(r"<(title|h1|h2)\b[^>]*>(.*?)</\1>", re.I | re.S)
+_STRIP = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.I | re.S)
+SHORT_PAGE_CHARS = 1500
+STATUS_WINDOW = 10
+STATUS_WINDOW_LIMIT = 5  # 5 of the last 10 responses were 403/429 (catches alternating 403/200)
+
+
+def _chrome_text(html):
+    """Title/h1/h2 text, plus the whole visible text when the page is short."""
+    parts = [m.group(2) for m in _CHROME_TAGS.finditer(html)]
+    visible = " ".join(_STRIP.sub(" ", html).split())
+    if len(visible) <= SHORT_PAGE_CHARS:
+        parts.append(visible)
+    return " ".join(_STRIP.sub(" ", p) for p in parts)
 
 
 class BlockedError(RuntimeError):
@@ -43,6 +67,7 @@ class BlockDetector:
 
     def reset(self):
         self._streak = 0
+        self._recent = []
 
     def observe(self, obs):
         """obs = {status, url, final_url, html, logged_in}. Returns {'blocked': bool, 'reason': str|None}."""
@@ -50,16 +75,20 @@ class BlockDetector:
         html = obs.get("html") or ""
         url, final_url = obs.get("url") or "", obs.get("final_url") or obs.get("url") or ""
 
-        if status in (403, 429):
+        denied = status in (403, 429)
+        self._recent = (self._recent + [denied])[-STATUS_WINDOW:]
+        if denied:
             self._streak += 1
             if self._streak > STATUS_STREAK_LIMIT:
                 return {"blocked": True, "reason": f"repeated_http_{status}"}
+            if sum(self._recent) >= STATUS_WINDOW_LIMIT:
+                return {"blocked": True, "reason": f"frequent_http_{status}"}
         else:
             self._streak = 0
-        if _CAPTCHA.search(html):
+        if _CAPTCHA_MARKUP.search(html):
             return {"blocked": True, "reason": "captcha_or_human_check"}
-        if _BLOCK_TEXT.search(html):
-            return {"blocked": True, "reason": "explicit_block_text"}
+        if _CHALLENGE_MARKUP.search(html) or _CHROME_TEXT.search(_chrome_text(html)):
+            return {"blocked": True, "reason": "challenge_or_block_page"}
         if obs.get("logged_in") and _is_login(final_url) and not _is_login(url):
             return {"blocked": True, "reason": "unexpected_login_redirect_with_valid_session"}
         return {"blocked": False, "reason": None}
@@ -94,11 +123,16 @@ def handle_block(reason, *, url="", data_dir=None, db_path=None, notify=None, pr
     path = flag_path(data_dir)
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     message = f"BLOCK detected ({reason}) on {block_source(url)} site. All scraping stopped; delete BLOCKED.flag after checking."
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"source={block_source(url)}\nreason={reason}\ntime={stamp}\n", encoding="utf-8")
     printer("=" * 70)
-    printer(f"!!! BLOCK DETECTED: {reason} -- ALL ACTIVITY STOPPED (data/{FLAG_NAME} created) !!!")
+    printer(f"!!! BLOCK DETECTED: {reason} -- ALL ACTIVITY STOPPED (data/{FLAG_NAME}) !!!")
     printer("=" * 70)
+    flag_error = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"source={block_source(url)}\nreason={reason}\ntime={stamp}\n", encoding="utf-8")
+    except OSError as exc:
+        flag_error = exc
+        printer(f"COULD NOT WRITE {path}: {exc}")
     if db_path is not None:
         try:
             from core import db
@@ -113,6 +147,8 @@ def handle_block(reason, *, url="", data_dir=None, db_path=None, notify=None, pr
         notify(message)
     except Exception as exc:  # noqa: BLE001
         printer(f"Discord alert failed: {type(exc).__name__}")
+    if flag_error is not None:
+        raise flag_error
     return path
 
 

@@ -69,6 +69,9 @@ BENIGN = {
     "logged-out login redirect": [obs(final_url=SITE + "/login", logged_in=False)],
     "two 403 then ok": [obs(status=403), obs(status=403), obs()],
     "interleaved 429": [obs(status=429), obs(), obs(status=429), obs(), obs(status=429)],
+    "post quoting recaptcha": [obs(html="<html><title>Thread</title><div class='post'>" + "how to bypass recaptcha " * 100 + "</div></html>")],
+    "post quoting ban text": [obs(html="<html><title>Thread</title><div class='post'>" + "you are banned from reddit " * 100 + "</div></html>")],
+    "login-help thread": [obs(final_url=SITE + "/login-help-thread", logged_in=True)],
 }
 BLOCKS = {
     "three 403": [obs(status=403)] * 3, "three 429": [obs(status=429)] * 3,
@@ -79,6 +82,12 @@ BLOCKS = {
     "arabic human text": [obs(html="<h1>أثبت إنك إنسان</h1>")],
     "block text": [obs(html="<h1>You have been blocked</h1>")],
     "suspended": [obs(html="Your account has been suspended")],
+    "alternating 403/200": [obs(status=403), obs()] * 6,
+    "cloudflare just a moment": [obs(status=503, html="<html><head><title>Just a moment...</title></head><body>" + "x " * 3000 + "</body></html>")],
+    "ddos-guard": [obs(status=403, html="<html><title>DDoS-Guard</title></html>")],
+    "cloudflare 1020": [obs(status=403, html="<html><title>Attention Required! | Cloudflare</title><body>Error 1020</body></html>")],
+    "too many requests": [obs(status=200, html="<html><title>Too Many Requests</title></html>")],
+    "image captcha": [obs(html="<form><img src='/captcha.php?id=1'><input name='imagestring'></form>")],
     "odd redirect": [obs(final_url=SITE + "/member.php?action=login", logged_in=True)],
 }
 
@@ -147,3 +156,12 @@ def test_discord_uses_env_and_never_raises(monkeypatch):
     assert discord_notify.send_alert("hi", sender=lambda url, text: calls.append((url, text)))
     assert calls[0][0] == "https://hook.invalid/x" and "URGENT" in calls[0][1]
     assert discord_notify.send_alert("hi", sender=lambda *_: 1 / 0) is False
+
+
+def test_flag_write_failure_still_alerts(tmp_path):
+    sent = []
+    bad = tmp_path / "file_not_dir"
+    bad.write_text("x")
+    with pytest.raises(OSError):
+        bd.handle_block("t", data_dir=bad, notify=sent.append, printer=lambda *_: None)
+    assert sent
