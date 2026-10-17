@@ -210,3 +210,13 @@ Template:
 - CONCERN-4 (fixed): a second SIGINT/SIGTERM raises KeyboardInterrupt (hard stop); the tool takes --data-dir (guard, BLOCKED.flag) and a test proves it refuses while BLOCKED.flag exists.
 - Spec reference: audit log phase 7
 - Deviation from spec: no
+
+### D-030 [2026-10-17] Phase 7 confirmed (N7.M1, P7.M2). OWNER CORRECTION of decision 15 for backfilled leaks (supersedes proposal P7-E)
+- The owner REJECTED "archive only for all backfill leaks": old leaks that concern our cases are still important and replying is how hidden content is unlocked. Rules (binding for phases 8, 9, 12, 13):
+  1. Backfill leaks go through the SAME analysis, geo labels and reply filter as live leaks. If confirmed (watchlist alias match) or labelled `palestine` they are queued for reply like any other.
+  2. Backfill leaks that are not relevant, ambiguous or hint-only are ARCHIVED with no reply (status skipped_low_interest, origin kept as 'backfill'; the owner's label "archive_no_reply" is represented by origin='backfill' + hidden_content_status='skipped_low_interest'). My reading, to be corrected by the owner if wrong: for BACKFILL an `israel_only` label also counts as "not relevant" and is archived (decision 16's israel_only reply stays for LIVE leaks).
+  3. Replies use the same pacing limits (20/hour, 120/day, pauses, first-hour ramp; decision 18) and any block means full stop. Queue priority: new leaks from the Live Monitor first, then relevant backfill leaks, oldest last.
+  4. Any real backfill starts only after the pilot, with a 20-page trial first (`run_backfill.py --max-pages 20`).
+- Implementation (phase 8/9): leaks.origin ('live'|'backfill', default 'live') set by the store call (backfill passes 'backfill'); the reply filter takes `origin` and applies rule 2; the reply queue is ordered live first, then backfill by newest published first (oldest last); tests: relevant old leak is queued, irrelevant/ambiguous/hint-only old leak is archived, priority order. OWNER_DECISIONS_2026-10-08.md is read-only for the builder, so this entry is where decision 15 is amended.
+- Spec reference: owner message 2026-10-17; OWNER_DECISIONS 15, 16, 18
+- Deviation from spec: yes (narrows/amends decision 15 for backfilled leaks; owner decided)

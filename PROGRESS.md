@@ -252,3 +252,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 7: 18 pass 0 fail; pytest 167 passed
 - Decisions: none new
 - Next: tag phase 7, stop for owner
+
+## [2026-10-17 21:58] Phase 8 -- Phase 7 confirmed; owner correction of decision 15 for backfill leaks 
+- What: Phase 7 confirmed; owner correction of decision 15 for backfill leaks logged (D-030)
+- Files: DECISIONS_LOCAL.md
+- Tests: none (decision only)
+- Decisions: D-030
+- Next: ask proposer to amend P7-E, then phase 8 step by step
