@@ -315,3 +315,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 9: 19 pass 0 fail; pytest 249 passed
 - Decisions: none new
 - Next: tag phase 9, stop for owner
+
+## [2026-10-17 23:01] Phase 10 -- Phase 9 closed by owner; wordings commit; P9-B conditions; docs update
+- What: Phase 9 closed by owner; wordings commit; P9-B conditions; docs updated for 16 tables
+- Files: docs/03_DATABASE_SCHEMA.md docs/05_BUILD_SEQUENCE.md GETTING_STARTED.md DECISIONS_LOCAL.md
+- Tests: none (docs/decisions only)
+- Decisions: D-037
+- Next: read phase 10 and start

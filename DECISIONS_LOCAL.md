@@ -265,3 +265,10 @@ Template:
 - Concerns fixed: the reply form action must stay on the leak's host (HttpReplySender); caps count failed attempts too and separately per host class (mock replies never start the real site's first-hour ramp); an HTTP >= 400 answer to the POST is a failure (recorded `failed`, counted); revealed text capped (50000 chars, 200 links), lost hidden-link enqueues flag the leak for review; approval requires `approved_by_owner` to be the boolean true. Left: hidden image URLs only listed (phase 13 must not auto-fetch them without the image policy).
 - Spec reference: audit log phase 9
 - Deviation from spec: the 16th table (reply_claims) is an addition to the owner's 15-table schema
+
+### D-037 [2026-10-17] Phase 9 CLOSED by the owner; wordings approved; P9-B approved with conditions; 16 tables
+- Owner CONFIRMED phase 9 (N9.M1 33 tests, P9.M2, P9.M3). The four reply wordings are APPROVED as they are (decision 7): the owner ran tools/approve_reply_variants.py --yes (approved_by_owner true, hash bound), committed as "owner approval of reply wordings (decision 7)". This approves the WORDINGS only; a real reply stays impossible (real hidden-content selectors empty, gate closed, switch off).
+- P9-B approved WITH CONDITIONS: ZERO extra requests beyond the pilot's own; a SANITISED copy only (same rules as phase 6), the raw page deleted right after sanitising; the real selectors must NOT be enabled and replies must stay impossible until the OWNER reviews the sanitised page and approves in writing. The pilot has TWO stages: stage 1 read-only (capture up to 3 relevant leaks including a locked one), the owner's review, stage 2 reply. Phase 13 must implement both stages (and a stage marker that blocks every POST in stage 1).
+- Docs updated for the 16th table (reply_claims): docs/03_DATABASE_SCHEMA.md (+ builder-additions section: new columns), docs/05_BUILD_SEQUENCE.md, GETTING_STARTED.md. NOT editable by me (read-only spec): spec/PHASES.md line 75 ("15 tables") and any wording in spec/ that says 15; the owner may update them.
+- Spec reference: owner message 2026-10-17; D-027, D-035, D-036
+- Deviation from spec: no
