@@ -1,15 +1,14 @@
 # TODO -- current phase checklist (rewrite at the start of each phase; keep done items ticked)
 
-Current phase: 4
-Source of criteria: `bash ../scripts/phase_section.sh 4`
+Current phase: 5
+Source of criteria: `bash ../scripts/phase_section.sh 5`
 
-- [x] Phase 3 closed (acceptance PASS; owner said continue; D-011 answer pending)
-- [x] core/llm_client.py + core/model_health.py + config chain (P4.1-P4.4)
-- [x] llm_failure_probe hook, tests/test_llm.py (P4.5)
-- [x] tools/test_models.py/.sh, tools/compare_models.py
-- [ ] acceptance phase 4, auditor, proposer, tag
-- [ ] P4.M1 real call through the proxy (BLOCKED: proxy 8080 not running in this session -> owner starts it, then run tools/test_models.sh and tools/compare_models.py)
-- [ ] P4.M2 owner confirms phase 4
+- [x] mock forum + conftest fixture (tests/mock_forum/server.py)
+- [x] core/site_guard.py, core/fetch.py (P5.1 P5.2 N5.1)
+- [x] adapters/darkforums/auth.py, selectors, login_manual.py, verify_session.py (P5.3 P5.4)
+- [x] tests: test_fetch_guard.py, test_auth.py (101 tests pass)
+- [ ] acceptance phase 5, auditor, proposer, tag_phase.sh 5
+- [ ] P5.M1 / N5.M0 / P5.M2 / P5.M3 owner checks
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
 1 Skeleton/env | 2 Database + watchlist | 3 Safety layer | 4 LLM access | 5 Site access | 6 Read-only scraping | 7 Backfill |

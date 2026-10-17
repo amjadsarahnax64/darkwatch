@@ -67,3 +67,13 @@ def llm_standby_models():
 
 LLM_ATTEMPTS_PER_MODEL = 3
 LLM_TIMEOUT_S = 120
+
+# --- kill switches (constants above + flag files) -----------------------------------------------
+def is_killed(name):
+    """True if the kill-switch flag file for 'reply' | 'backfill' | 'live' exists."""
+    return KILL_SWITCH_FILES[name].exists()
+
+
+def reply_allowed():
+    """Auto-reply runs only if the switch is on (OFF until the pilot gate opens) and not killed."""
+    return bool(ENABLE_AUTO_REPLY) and not is_killed("reply")

@@ -154,3 +154,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: no code change; tag_phase.sh 4 and acceptance below
 - Decisions: D-018
 - Next: STOP before phase 5
+
+## [2026-10-17 19:11] Phase 5 -- Site access: fetch_page, real-site guard, auth with capped login, logi
+- What: Site access: fetch_page, real-site guard, auth with capped login, login_manual, mock forum
+- Files: core/fetch.py core/site_guard.py core/config.py adapters/darkforums/ scripts/login_manual.py scripts/verify_session.py tests/mock_forum/ tests/conftest.py tests/test_fetch_guard.py tests/test_auth.py config/darkforums_selectors.yaml
+- Tests: pytest 101 passed (browser tests against the mock)
+- Decisions: D-019
+- Next: acceptance phase 5

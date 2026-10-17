@@ -1,0 +1,11 @@
+# Site paths and markers used by adapters/darkforums/auth.py. Defaults match the local mock forum;
+# the real values are filled in after the phase-6 sample capture (never guess them).
+login_path: /member.php?action=login
+login_post_path: /member.php
+username_field: username
+password_field: password
+remember_field: remember
+protected_path: /usercp.php
+logged_in_marker: "member.php?action=logout"
+invalid_login_text: ["Invalid username or password"]
+twofactor_text: ["two-factor", "2fa", "verification code"]

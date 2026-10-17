@@ -1,0 +1,181 @@
+"""The ONE site-access layer: fetch_page() and the browser session behind it.
+
+Every site request (read, reply, login POST) goes through fetch_page(), in this order:
+  1. BLOCKED.flag startup guard   2. real-site guard   3. kill switch (replies)
+  4. rate limiter wait_turn       5. the request itself   6. block detector on the response.
+Playwright is imported ONLY here (plus login_manual / capture_samples / check_system_deps).
+
+Guard details: Playwright route handlers do not see redirect hops, so every request is fetched
+with max_redirects=0 and each Location is re-checked before the browser follows it. POSTs go
+through the API request context with the same manual hop check. Images, media and fonts are
+aborted (leak images and links are never fetched by the browser). External non-document
+sub-resources are aborted silently; a navigation to a refused host raises RealSiteRefused.
+"""
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urljoin
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import sync_playwright
+
+from core import block_detector, config, rate_limiter, site_guard
+from core.site_guard import RealSiteRefused
+
+MAX_REDIRECT_HOPS = 5
+ABORTED_RESOURCE_TYPES = {"image", "media", "font", "ping", "websocket", "eventsource", "manifest", "texttrack"}
+REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+NAV_TIMEOUT_MS = 30000
+
+
+class SwitchOff(RuntimeError):
+    """A reply was attempted while the auto-reply switch is off or killed."""
+
+
+@dataclass
+class FetchResult:
+    status: int
+    url: str
+    final_url: str
+    html: str
+    redirects: list = field(default_factory=list)
+
+
+class BrowserSession:
+    """One headless/visible chromium context, optionally loaded from a storage_state file."""
+
+    def __init__(self, session_path=None, headless=True):
+        self.session_path = Path(session_path) if session_path else None
+        self.headless = headless
+        self._pw = self._browser = self.context = None
+        self.violations = []
+
+    def __enter__(self):
+        self._pw = sync_playwright().start()
+        self._browser = self._pw.chromium.launch(headless=self.headless)
+        state = None
+        if self.session_path and self.session_path.is_file():
+            try:
+                state = json.loads(self.session_path.read_text(encoding="utf-8"))
+            except ValueError:
+                state = None  # corrupt session file: start logged out, auth.py reports it
+        self.context = self._browser.new_context(storage_state=state) if state else self._browser.new_context()
+        return self
+
+    def __exit__(self, *exc):
+        for closer in (lambda: self.context.close(), lambda: self._browser.close(), lambda: self._pw.stop()):
+            try:
+                closer()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def save_state(self, path=None):
+        target = Path(path) if path else self.session_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self.context.storage_state(path=str(target))
+        return target
+
+
+def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
+    def handler(route):
+        request = route.request
+        url, method = request.url, request.method
+        if request.resource_type in ABORTED_RESOURCE_TYPES:
+            route.abort()
+            return
+        is_nav = request.is_navigation_request()
+        try:
+            site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
+                                         allow_login_post=allow_login_post)
+            response = route.fetch(max_redirects=0)
+            location = response.headers.get("location")
+            if response.status in REDIRECT_STATUSES and location:
+                site_guard.check_url_allowed(urljoin(url, location), "GET", data_dir=data_dir,
+                                             sample_mode=sample_mode, allow_login_post=allow_login_post)
+            route.fulfill(response=response)
+        except RealSiteRefused as exc:
+            if is_nav:
+                session.violations.append(str(exc))
+            route.abort()
+        except PlaywrightError:
+            route.abort()
+    session.context.route("**/*", handler)
+
+
+def guard_session(session, data_dir=None, sample_mode=False, allow_login_post=False):
+    """Install the real-site route guard on a session (used by login_manual and capture_samples)."""
+    _install_route_guard(session, data_dir, sample_mode, allow_login_post)
+
+
+def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post):
+    """POST through the API context; follow redirects manually, re-checking every hop."""
+    hops, method, current, form = [], "POST", url, data
+    for _ in range(MAX_REDIRECT_HOPS + 1):
+        site_guard.check_url_allowed(current, method, data_dir=data_dir, sample_mode=sample_mode,
+                                     allow_login_post=allow_login_post)
+        if method == "POST":
+            response = session.context.request.post(current, form=form, max_redirects=0)
+        else:
+            response = session.context.request.get(current, max_redirects=0)
+        location = response.headers.get("location")
+        if response.status in REDIRECT_STATUSES and location:
+            hops.append(current)
+            current = urljoin(current, location)
+            if response.status in (301, 302, 303):
+                method, form = "GET", None
+            continue
+        return response.status, current, response.text(), hops
+    raise RealSiteRefused("too many redirects")
+
+
+def fetch_page(url, *, kind="read", method="GET", data=None, session=None, session_path=None, headless=True,
+               logged_in=False, data_dir=None, monitor=None, sample_mode=False, allow_login_post=False):
+    """Fetch one page through the full safety chain and return a FetchResult.
+
+    kind: 'read' (2-5 s spacing) or 'reply' (5-15 s). Raises BlockedError on a block,
+    RealSiteRefused when the guard refuses a host, SwitchOff for a reply while the switch is off.
+    """
+    method = method.upper()
+    block_detector.guard_startup(data_dir)
+    site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
+                                 allow_login_post=allow_login_post)
+    if kind == "reply" and not config.reply_allowed():
+        raise SwitchOff("auto-reply switch is off (or KILL_REPLY.flag exists)")
+    monitor = monitor or block_detector.BlockMonitor(data_dir=data_dir)
+    rate_limiter.wait_turn(kind)
+
+    own = session is None
+    session = session or BrowserSession(session_path, headless=headless)
+    if own:
+        session.__enter__()
+    try:
+        session.violations.clear()
+        if method == "GET":
+            _install_route_guard(session, data_dir, sample_mode, allow_login_post)
+            page = session.context.new_page()
+            try:
+                try:
+                    response = page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+                except PlaywrightError:
+                    if session.violations:
+                        raise RealSiteRefused(session.violations[0]) from None
+                    raise
+                if session.violations:
+                    raise RealSiteRefused(session.violations[0])
+                result_html, final_url = page.content(), page.url
+            finally:
+                page.close()
+                session.context.unroute("**/*")
+            status = response.status if response else 0
+            result = FetchResult(status, url, final_url, result_html)
+        elif method == "POST":
+            status, final_url, html, hops = _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
+            result = FetchResult(status, url, final_url, html, hops)
+        else:
+            raise ValueError(f"unsupported method {method}")
+        monitor.check({"status": result.status, "url": url, "final_url": result.final_url,
+                       "html": result.html, "logged_in": logged_in})
+        return result
+    finally:
+        if own:
+            session.__exit__(None, None, None)

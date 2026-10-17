@@ -1,0 +1,66 @@
+"""Real-site guard: every request (navigation, redirect hop, POST, image) is checked here.
+
+SITE_BASE_URL is ALWAYS the local mock. A non-loopback host is refused unless
+  (a) data/PILOT_GATE_OPEN.flag exists (written only by tools/open_pilot_gate.py) and
+      data/PILOT_DONE.flag does not (the gate closes again after the pilot), or
+  (b) the phase-6 sample-capture mode is on: host == SITE_REAL_BASE_URL host, GET only
+      (plus the login POST when explicitly allowed).
+The decision uses urlparse().hostname + ipaddress.is_loopback, never string prefixes.
+"""
+import ipaddress
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+
+from core import config
+
+GATE_FLAG = "PILOT_GATE_OPEN.flag"
+DONE_FLAG = "PILOT_DONE.flag"
+REAL_URL_ENV = config.SITE_REAL_BASE_URL_ENV  # SITE_REAL_BASE_URL
+
+
+class RealSiteRefused(RuntimeError):
+    """A request to a non-loopback host was refused by the guard."""
+
+
+def is_loopback_host(host):
+    if not host:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def real_host():
+    """Hostname of SITE_REAL_BASE_URL (the only host the sample-capture mode may touch), or None."""
+    from dotenv import load_dotenv
+    load_dotenv(config.ROOT / ".env")
+    return urlparse(os.environ.get(REAL_URL_ENV, "")).hostname
+
+
+def gate_open(data_dir=None):
+    base = Path(data_dir) if data_dir is not None else config.DATA_DIR
+    return (base / GATE_FLAG).exists() and not (base / DONE_FLAG).exists()
+
+
+def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, allow_login_post=False):
+    """Raise RealSiteRefused unless the request may go out. Loopback is always allowed."""
+    parsed = urlparse(url or "")
+    if parsed.scheme not in ("http", "https"):
+        if parsed.scheme in ("about", "data", "blob") and not parsed.netloc:
+            return  # inert, no network
+        raise RealSiteRefused(f"scheme {parsed.scheme!r} is not allowed")
+    host = parsed.hostname
+    if is_loopback_host(host):
+        return
+    if gate_open(data_dir):
+        return
+    if sample_mode and host and host == real_host():
+        method = method.upper()
+        if method == "GET" or (method == "POST" and allow_login_post):
+            return
+        raise RealSiteRefused(f"sample-capture mode allows GET (and the login POST) only, got {method}")
+    raise RealSiteRefused(f"non-loopback host {host!r} refused (no {GATE_FLAG}, no sample-capture mode)")
