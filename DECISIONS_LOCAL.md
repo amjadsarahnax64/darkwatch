@@ -201,3 +201,12 @@ Template:
 - Pacing estimate for a real run: 1 list page + 20 threads = 21 reads per page at 2-5 s each, about 75 s per page, about 11 hours for a 535-page forum; the owner decided the full real backfill is NOT run before the pilot review (decision 13), so phase 7 makes NO real request.
 - Spec reference: 05_BUILD_SEQUENCE step 14; phases/07 BRIEF; owner decisions 13, 18
 - Deviation from spec: no
+
+### D-029 [2026-10-17] Phase 7 -- audit follow-ups (CRITICAL-1 and concerns)
+- CRITICAL-1 (fixed): with the page count unknown a run where every list page fails never ended and moved the checkpoint past unread pages. Now: a failed page when the page count is still unknown stops the run at once (fail closed, scrape_runs 'failed'), and 3 consecutive page failures stop it (`too_many_page_failures`, MAX_CONSECUTIVE_PAGE_FAILURES); the checkpoint is never advanced past a page that was not read in the first-page-unknown case.
+- CONCERN-1 (fixed): on every resume (checkpoint > 0) page 1 is read first (newest threads + current page count), then last+1; a finished backfill or a shrunken forum ends without walking past the last page. Resume overlap is therefore exactly 1 page (page 1), which the acceptance hook allows.
+- CONCERN-2 (fixed): failed threads are kept in checkpoint `backfill_failed_threads` ({id, tid, url, title, page, attempts}, cap 500) and retried at the start of the next runs; after MAX_THREAD_ATTEMPTS = 3 total attempts they are left listed but no longer fetched; a thread is attempted at most once per run.
+- CONCERN-3 (noted): the hook's "GET only" evidence is structural: run_backfill has no way to issue a request, only the injected read-only sources do (production sources call fetch_page with the default GET); the real-page evidence is tests/test_backfill.py::test_tool_kill_and_resume_on_mock (mock log shows only GET).
+- CONCERN-4 (fixed): a second SIGINT/SIGTERM raises KeyboardInterrupt (hard stop); the tool takes --data-dir (guard, BLOCKED.flag) and a test proves it refuses while BLOCKED.flag exists.
+- Spec reference: audit log phase 7
+- Deviation from spec: no

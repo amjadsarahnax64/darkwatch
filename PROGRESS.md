@@ -238,3 +238,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 162 passed incl. SIGKILL+resume against the mock
 - Decisions: D-028
 - Next: acceptance phase 7
+
+## [2026-10-17 21:41] Phase 7 -- Audit follow-ups: consecutive-failure stop, page-1 resume, failed-thre
+- What: Audit follow-ups: consecutive-failure stop, page-1 resume, failed-thread retry queue, hard stop on 2nd signal, data-dir flag
+- Files: core/backfill.py tools/run_backfill.py tests/test_backfill.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_backfill.py 16 passed
+- Decisions: D-029
+- Next: full tests, acceptance phase 7, proposer, tag

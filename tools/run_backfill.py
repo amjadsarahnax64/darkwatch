@@ -44,13 +44,14 @@ def main(argv=None):
     ap.add_argument("--list-path", default=LIST_PATH)
     ap.add_argument("--db", default=str(db.DB_PATH))
     ap.add_argument("--session-path")
+    ap.add_argument("--data-dir", help="data directory holding BLOCKED.flag / KILL flags (default: data/)")
     args = ap.parse_args(argv)
     if not args.start:
         print("not started: pass --start (manual start only)")
         return 0
     try:
-        block_detector.guard_startup()
-        site_guard.check_url_allowed(args.base_url + args.list_path, "GET")
+        block_detector.guard_startup(args.data_dir)
+        site_guard.check_url_allowed(args.base_url + args.list_path, "GET", data_dir=args.data_dir)
     except (block_detector.BlockedError, site_guard.RealSiteRefused) as exc:
         print("REFUSED:", type(exc).__name__)
         return 2
@@ -58,16 +59,20 @@ def main(argv=None):
     scale = float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")) if site_guard.is_loopback_host(urlparse(args.base_url).hostname) else 1.0
     rate_limiter.configure(None, scale=scale)
     stop = {"flag": False}
+    def on_signal(signum, _frame):
+        if stop["flag"]:
+            raise KeyboardInterrupt  # second signal: hard stop (a hung fetch can be interrupted)
+        stop["flag"] = True
     for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stop.update(flag=True))
+        signal.signal(sig, on_signal)
     session_path = args.session_path or auth.session_path()
     db.init_db(args.db)
     conn = db.connect(args.db)
     site_id = dedup.ensure_site(conn, base_url=args.base_url)
     try:
-        auth.ensure_session(session_path, base_url=args.base_url)
+        auth.ensure_session(session_path, base_url=args.base_url, data_dir=args.data_dir)
         with fetch.BrowserSession(session_path) as session:
-            list_source, thread_source = make_sources(session, args.base_url, args.list_path)
+            list_source, thread_source = make_sources(session, args.base_url, args.list_path, data_dir=args.data_dir)
             result = backfill.run_backfill(conn, site_id, list_source, thread_source, max_pages=args.max_pages,
                                            should_stop=lambda: stop["flag"])
     except (block_detector.BlockedError, site_guard.RealSiteRefused, auth.LoginNeedsManual) as exc:

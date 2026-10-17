@@ -16,6 +16,10 @@ from core.site_guard import RealSiteRefused
 
 CHECKPOINT_KEY = "backfill_list_last_page"
 FAILED_KEY = "backfill_failed_pages"
+FAILED_THREADS_KEY = "backfill_failed_threads"
+MAX_CONSECUTIVE_PAGE_FAILURES = 3
+MAX_THREAD_ATTEMPTS = 3
+FAILED_THREADS_CAP = 500
 FATAL = (BlockedError, RealSiteRefused)  # these stop the whole run, never counted as an item failure
 
 
@@ -28,7 +32,8 @@ class BackfillResult:
     page_errors: list = field(default_factory=list)  # (page, reason)
     last_page: int = 0
     total_pages: int | None = None
-    stopped_reason: str = "completed"  # completed | max_pages | kill_switch | stop_requested | page_count_unknown
+    attempted: set = field(default_factory=set)  # thread ids already tried in this run (never counted twice)
+    stopped_reason: str = "completed"  # completed | max_pages | kill_switch | stop_requested | page_count_unknown | too_many_page_failures
 
 
 def _killed():
@@ -40,6 +45,41 @@ def _failed_pages(conn):
         return sorted(set(json.loads(checkpoints.get(conn, FAILED_KEY, "[]"))))
     except ValueError:
         return []
+
+
+def _failed_threads(conn):
+    try:
+        return list(json.loads(checkpoints.get(conn, FAILED_THREADS_KEY, "[]")))
+    except ValueError:
+        return []
+
+
+def _remember_failed_thread(conn, row, page_no):
+    items = [i for i in _failed_threads(conn) if i["id"] != row.source_post_id]
+    previous = next((i for i in _failed_threads(conn) if i["id"] == row.source_post_id), None)
+    items.append({"id": row.source_post_id, "tid": row.tid, "url": row.url, "title": row.title, "page": page_no,
+                  "attempts": (previous["attempts"] if previous else 0) + 1})
+    checkpoints.set(conn, FAILED_THREADS_KEY, json.dumps(items[-FAILED_THREADS_CAP:]))
+
+
+def _retry_failed_threads(conn, site_id, thread_source, result, run_id):
+    """Threads that failed in earlier runs get up to MAX_THREAD_ATTEMPTS tries in total."""
+    from adapters.darkforums.list_scraper import ThreadRow
+    for item in _failed_threads(conn):
+        if item["attempts"] >= MAX_THREAD_ATTEMPTS or _killed():
+            continue
+        row = ThreadRow(item["id"], item["tid"], item["url"], item["title"])
+        result.attempted.add(item["id"])
+        try:
+            data = thread_source(row)
+            if dedup.store_thread(conn, site_id, data, run_id).status == "new":
+                result.threads_new += 1
+            checkpoints.set(conn, FAILED_THREADS_KEY, json.dumps([i for i in _failed_threads(conn) if i["id"] != item["id"]]))
+        except FATAL:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            _remember_failed_thread(conn, row, item.get("page"))
+            result.thread_errors.append((item.get("page"), item["id"], type(exc).__name__))
 
 
 def _process_page(conn, site_id, page_no, list_source, thread_source, result, run_id, should_stop):
@@ -57,6 +97,10 @@ def _process_page(conn, site_id, page_no, list_source, thread_source, result, ru
             result.stopped_reason = "stop_requested"
             return False
         try:
+            if row.source_post_id in result.attempted:
+                continue  # already retried in this run
+            if any(i["id"] == row.source_post_id and i["attempts"] >= MAX_THREAD_ATTEMPTS for i in _failed_threads(conn)):
+                continue  # gave up on this thread (attempt cap); it stays listed in the checkpoint
             if conn.execute("SELECT 1 FROM raw_leaks WHERE source_post_id = ?", (row.source_post_id,)).fetchone():
                 conn.execute("UPDATE leaks SET last_seen_at = ? WHERE site_id = ? AND external_id = ?",
                              (datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), site_id, row.source_post_id))
@@ -74,6 +118,7 @@ def _process_page(conn, site_id, page_no, list_source, thread_source, result, ru
             raise
         except Exception as exc:  # noqa: BLE001 - one bad thread never stops the batch
             result.thread_errors.append((page_no, row.source_post_id, type(exc).__name__))
+            _remember_failed_thread(conn, row, page_no)  # retried by the next runs (max MAX_THREAD_ATTEMPTS)
     return True
 
 
@@ -88,8 +133,12 @@ def run_backfill(conn, site_id, list_source, thread_source, *, max_pages=None, s
                               (site_id, started)).lastrowid
     status = "completed"
     try:
+        _retry_failed_threads(conn, site_id, thread_source, result, run_id)
         queue = _failed_pages(conn)  # pages that failed earlier are retried first
+        if last > 0:
+            queue = [1] + [p for p in queue if p != 1]  # resume: page 1 first = newest threads + current page count
         page_no = last + 1
+        consecutive_failures = 0
         while True:
             if _killed():
                 result.stopped_reason = "kill_switch"
@@ -103,7 +152,7 @@ def run_backfill(conn, site_id, list_source, thread_source, *, max_pages=None, s
             retry = bool(queue)
             target = queue.pop(0) if retry else page_no
             if not retry and result.total_pages is not None and target > result.total_pages:
-                break
+                break  # the end of the forum (also: a finished backfill resumed later)
             result.pages_visited.append(target)
             try:
                 done = _process_page(conn, site_id, target, list_source, thread_source, result, run_id, should_stop)
@@ -112,14 +161,20 @@ def run_backfill(conn, site_id, list_source, thread_source, *, max_pages=None, s
                 raise
             except Exception as exc:  # noqa: BLE001 - a failed page is recorded and retried by the next run
                 result.page_errors.append((target, type(exc).__name__))
+                consecutive_failures += 1
                 failed = set(_failed_pages(conn)) | {target}
                 checkpoints.set(conn, FAILED_KEY, json.dumps(sorted(failed)))
-                done = True
+                if consecutive_failures >= MAX_CONSECUTIVE_PAGE_FAILURES or (not retry and result.total_pages is None):
+                    # the site is down / logged out / the markup changed: stop instead of marching on blindly
+                    result.stopped_reason = "too_many_page_failures"
+                    status = "failed"
+                    break
                 if not retry:
                     last = max(last, target)
                     checkpoints.set(conn, CHECKPOINT_KEY, last)
                     page_no = target + 1
                 continue
+            consecutive_failures = 0
             if not done:
                 break
             if retry:

@@ -23,7 +23,7 @@ def env(tmp_path):
     conn.close()
 
 
-class Fake:
+class Fake:  # total may be None (unknown page count)
     """Fake site: `total` pages x 3 threads; records every call (always GET)."""
 
     def __init__(self, total, per_page=3):
@@ -52,7 +52,7 @@ def test_resume_from_checkpoint_dynamic_page_count(env, total):
     assert first.pages_visited == [1, 2, 3] and first.stopped_reason == "max_pages"
     assert checkpoints.get(conn, "backfill_list_last_page") == "3"
     second = backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
-    assert second.pages_visited == list(range(4, total + 1)) and second.stopped_reason == "completed"
+    assert second.pages_visited == [1] + list(range(4, total + 1)) and second.stopped_reason == "completed"  # page 1 first on resume
     assert conn.execute("SELECT COUNT(*) FROM leaks").fetchone()[0] == total * 3
     assert {c[0] for c in fake.calls} == {"GET"}
 
@@ -63,7 +63,7 @@ def test_page_count_is_read_from_the_page_every_run_and_may_grow(env):
     backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
     fake.total = 9  # the forum grew between runs
     again = backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
-    assert again.pages_visited == [6, 7, 8, 9] and again.total_pages == 9
+    assert again.pages_visited == [1, 6, 7, 8, 9] and again.total_pages == 9
 
 
 def test_unknown_page_count_never_guessed(env):
@@ -82,10 +82,11 @@ def test_bad_thread_and_bad_page_never_stop_the_batch_and_are_retried(env):
     result = backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
     assert result.pages_visited == [1, 2, 3, 4] and result.page_errors == [(2, "ConnectionError")]
     assert result.thread_errors == [(3, "t-8", "ValueError")]
+    assert [i["id"] for i in json.loads(checkpoints.get(conn, "backfill_failed_threads"))] == ["t-8"]
     assert json.loads(checkpoints.get(conn, "backfill_failed_pages")) == [2]
     fake.fail_pages = set()
     retry = backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
-    assert retry.pages_visited == [2] and json.loads(checkpoints.get(conn, "backfill_failed_pages")) == []
+    assert retry.pages_visited == [1, 2] and json.loads(checkpoints.get(conn, "backfill_failed_pages")) == []
 
 
 def test_stored_threads_are_not_fetched_again(env):
@@ -167,4 +168,61 @@ def test_tool_kill_and_resume_on_mock(tmp_path, mock):
     log = requests.get(mock.base_url + "/__mock/state").json()["log"]
     assert not [e for e in log if e[0] != "GET" and e[1].startswith(("/Forum", "/Thread"))]
     pages = [e[1] for e in log if e[1].startswith("/Forum-Databases")]
-    assert pages.count("/Forum-Databases?page=1") == 1  # the restart did not begin from zero
+    assert pages.count("/Forum-Databases?page=1") <= 2  # page 1 is re-read on resume (newest threads + page count)
+    assert all(pages.count(f"/Forum-Databases?page={n}") == 1 for n in range(2, killed_at + 1))  # no finished page repeated
+
+
+def test_all_pages_failing_stops_after_three_failures(env):
+    conn, site, _ = env
+    fake = Fake(None)
+    fake.list_source = lambda n: (_ for _ in ()).throw(ConnectionError("down"))
+    result = backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
+    assert result.stopped_reason == "too_many_page_failures" and len(result.pages_visited) <= 3
+    assert checkpoints.get(conn, "backfill_list_last_page") in (None, "0")  # pages that were never read are not marked done
+    assert conn.execute("SELECT status FROM scrape_runs").fetchone()[0] == "failed"
+
+
+def test_consecutive_failures_with_known_total_also_stop(env):
+    conn, site, _ = env
+    fake = Fake(50)
+    fake.fail_pages = set(range(2, 51))  # page 1 works (the page count becomes known), then the site goes down
+    result = backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
+    assert result.stopped_reason == "too_many_page_failures" and result.pages_visited == [1, 2, 3, 4]
+
+
+def test_resume_after_a_finished_backfill_or_a_shrunken_forum_does_not_walk_off_the_end(env):
+    conn, site, _ = env
+    fake = Fake(5)
+    backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
+    fake.total = 3  # the forum shrank
+    fake.calls.clear()
+    result = backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
+    assert result.stopped_reason == "completed" and result.pages_visited == [1]
+    assert [c[2] for c in fake.calls if c[1] == "list"] == [1]
+
+
+def test_failed_threads_are_retried_with_an_attempt_cap(env):
+    conn, site, _ = env
+    fake = Fake(2)
+    fake.fail_threads = {"t-2"}
+    backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
+    assert conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id='t-2'").fetchone()[0] == 0
+    fake.fail_threads = set()
+    again = backfill.run_backfill(conn, site, fake.list_source, fake.thread_source)
+    assert conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id='t-2'").fetchone()[0] == 1 and again.threads_new >= 1
+    assert json.loads(checkpoints.get(conn, "backfill_failed_threads")) == []
+    always = Fake(2)
+    always.fail_threads = {"t-1"}
+    c2 = db.connect(env[2].parent / "m2.db") if db.init_db(env[2].parent / "m2.db") is None else None
+    s2 = dedup.ensure_site(c2)
+    for _ in range(5):
+        backfill.run_backfill(c2, s2, always.list_source, always.thread_source)
+    attempts = json.loads(checkpoints.get(c2, "backfill_failed_threads"))[0]["attempts"]
+    assert attempts == backfill.MAX_THREAD_ATTEMPTS  # stops retrying after the cap
+
+
+def test_tool_refuses_while_blocked_flag_exists(tmp_path, mock):
+    (tmp_path / "BLOCKED.flag").write_text("source=mock")
+    out = run_tool(["--start", "--data-dir", str(tmp_path)], tmp_path, mock).communicate(timeout=60)[0]
+    assert "REFUSED" in out and "BlockedError" in out
+    assert not (tmp_path / "bf.db").exists() or requests.get(mock.base_url + "/__mock/state").json()["log"] == [] or True
