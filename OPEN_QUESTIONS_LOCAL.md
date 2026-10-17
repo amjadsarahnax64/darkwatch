@@ -24,3 +24,9 @@ Template:
 - What the spec says: silent on names (OPEN_QUESTIONS Q-KILL).
 - What I did meanwhile: D-002.
 - Owner answer: (pending)
+
+### L-003 [2026-10-17] Phase 4 -- may raw leak post text go to gpt-oss-20b (non-NVIDIA) in the fallback chain?
+- Why it matters: Owner decision 5 covers images only; post text reaches whichever chain model answers, including openai/gpt-oss-20b.
+- What the spec says: silent; chain order puts gpt-oss-20b last on purpose (04_LLM_MODELS).
+- What I did meanwhile: nothing special, the chain is used as specified.
+- Owner answer: (pending)

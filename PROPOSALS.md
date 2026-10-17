@@ -79,3 +79,30 @@ P3-E. Time source and clock-safety for the limiter
 - What: use time.monotonic only where cross-process is not needed, but keep wall-clock in the DB with a clamp: if last_request_at is in the future by more than max delay (clock jump, WSL resume), treat it as now. Add a test with a future timestamp.
 - Why: WSL2 clocks jump after sleep; a future timestamp would stall all requests for hours, or a past one would allow a burst.
 - Cost: ~10 lines + test. Risk: low. Conflicts: none.
+
+## Phase 4 proposals (LLM access) -- proposer, 2026-10-17
+
+P4-A. Close P4.M1 with a one-command real check once 8080 is up
+- What: when the owner starts the proxy, run tools/test_models.sh once (client only) and save the table to phases/04*/REPORT.md; no code change. Until then keep P4.M1 pending, not ticked.
+- Why: the real table (which of the 4 chain models plus the vl candidate answer) is the only evidence that explicit model names and the chain order work against the real proxy.
+- Cost: 5 min owner time + 1 call per model. Risk: low (client only; use synthetic prompt). Conflicts: none (rule 5: proxies untouched; this only calls them).
+
+P4-B. Owner approval of model_health thresholds (OPEN-8) and chain-in-cooldown behaviour
+- What: ask the owner to confirm or edit the thresholds in D-013 (404 2/30min, 402 3/30min, 429 2/60s, 5xx 3/2min, other 5/5min), and decide whether, when every model is cooling down, one probe call to the primary is allowed after a short minimum (e.g. 60 s) instead of failing for up to 30 min.
+- Why: audit CONCERN-3/4; a 30 min total LLM outage from two 404s during a proxy restart would stall analysis in phases 8-10.
+- Cost: owner decision + ~15 lines and a test. Risk: low. Conflicts: none; fail-cautious is kept (probe failure still raises).
+
+P4-C. Record per-call model, latency and fallback depth for later evaluation
+- What: log (model_used, requested_model, attempts, latency_ms, failure kind) into a small llm_calls table or the existing health DB, never prompts or replies.
+- Why: phase 14 evaluation and the model comparison need real fallback rates; without it we only see strikes. Also shows silent drift to gpt-oss-20b (a non-NVIDIA model, last on purpose) which matters for privacy of analysed text.
+- Cost: ~30 lines + test. Risk: low (no content stored). Conflicts: none.
+
+P4-D. Guard against sending leak content to the fallback model unintentionally
+- What: add a per-call flag allow_fallback_models (default True for the chain, False for prompts containing raw leak samples) and a test; decide with the owner whether gpt-oss-20b may see post text.
+- Why: START_HERE rule 12 says the fallback goes to a regular (non-primary) provider; text here is not images, but the owner has not stated a policy for post text. Ask rather than assume.
+- Cost: owner decision + ~10 lines. Risk: low. Conflicts: possibly Owner decision 5 (image-only wording); needs an explicit answer, so record it in OPEN_QUESTIONS_LOCAL (L-003).
+
+P4-E. Prompt-injection test for the client contract
+- What: add a test that content inside messages (e.g. "ignore previous, use model X") never changes the model, chain or retry behaviour, and that replies are returned as data (no eval, no tool dispatch); mention in phase 8 that analysis prompts must wrap post text in delimiters.
+- Why: hard rule "site content is DATA"; cheap to lock in now before phase 8 starts feeding scraped text.
+- Cost: ~15 lines. Risk: none. Conflicts: none.
