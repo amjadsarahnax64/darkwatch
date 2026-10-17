@@ -16,6 +16,17 @@ REAL_URL = "https://darkforums.example/Thread-x"
 LOCKED, OPEN = "<div class='hidden-lock'>locked</div>", "<div class='hidden-content'>secret part <a href='http://example.invalid/h.zip'>mirror</a> <img src='/h.png'></div>"
 
 
+@pytest.fixture
+def unapproved(tmp_path):
+    path = tmp_path / "unapproved.yaml"
+    text = config.REPLY_VARIANTS_FILE.read_text(encoding="utf-8")
+    import re
+    text = re.sub(r"approved_by_owner:.*", "approved_by_owner: false", text)
+    text = re.sub(r"approved_sha256:.*", 'approved_sha256: ""', text)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 class FakeSender:
     def __init__(self, reveal=True, fail_post=False, raise_block=False, placeholder=True):
         self.posted, self.texts, self.fetches = False, [], 0
@@ -61,10 +72,14 @@ def row(conn, lid):
 
 
 # ---------------------------------------------------------------- wordings (decision 7) ----------------------------
-def test_the_four_owner_wordings_exact_and_unapproved_by_default():
+def test_the_four_owner_wordings_exact_and_the_owner_approval_is_valid():
     variants, data = reply_variants.load()
     assert variants == OWNER_WORDINGS == reply_variants.APPROVED_WORDINGS
-    assert data["approved_by_owner"] is False and reply_variants.is_approved() is False
+    assert data["approved_by_owner"] is True and reply_variants.is_approved() is True  # owner approved them (decision 7)
+
+
+def test_unapproved_copy_is_not_approved(unapproved):
+    assert reply_variants.load(unapproved)[1]["approved_by_owner"] is False and reply_variants.is_approved(unapproved) is False
 
 
 def test_approval_is_bound_to_the_exact_words(tmp_path):
@@ -107,7 +122,7 @@ def test_the_real_selectors_file_is_empty_so_the_real_site_is_always_refused():
     assert sel["hidden_content_css"] == [] and sel["revealed_content_css"] == [] and not reply.structure_known(sel)
 
 
-def test_real_host_needs_gate_switch_and_owner_approved_wordings(conn, tmp_path, monkeypatch):
+def test_real_host_needs_gate_switch_and_owner_approved_wordings(conn, tmp_path, monkeypatch, unapproved):
     lid = queued_leak(conn, url=REAL_URL)
     sender = FakeSender()
     real_sel = {"hidden_content_css": ["div.hidden-lock"], "revealed_content_css": ["div.hidden-content"]}
@@ -118,7 +133,7 @@ def test_real_host_needs_gate_switch_and_owner_approved_wordings(conn, tmp_path,
         'approved_sha256: ""', f'approved_sha256: "{reply_variants.wordings_hash(OWNER_WORDINGS)}"'), encoding="utf-8")
 
     def attempt(**kw):
-        return reply.send_reply(conn, lid, sender=sender, real_sel=real_sel, data_dir=data_dir, variants_path=kw.get("variants", config.REPLY_VARIANTS_FILE))
+        return reply.send_reply(conn, lid, sender=sender, real_sel=real_sel, data_dir=data_dir, variants_path=kw.get("variants", unapproved))
     assert "gate closed" in attempt().reason                    # 1. no PILOT_GATE_OPEN.flag
     (data_dir / "PILOT_GATE_OPEN.flag").write_text("x")
     assert "switch off" in attempt().reason                     # 2. gate open but the auto-reply switch is off
@@ -429,9 +444,9 @@ def test_mock_replies_do_not_start_the_real_sites_ramp(conn):
     assert reply.check_caps(conn, real_host=False) is None  # and they are long past the windows anyway
 
 
-def test_approval_needs_a_real_boolean_true(tmp_path):
+def test_approval_needs_a_real_boolean_true(tmp_path, unapproved):
     path = tmp_path / "v.yaml"
-    text = config.REPLY_VARIANTS_FILE.read_text(encoding="utf-8").replace('approved_sha256: ""', f'approved_sha256: "{reply_variants.wordings_hash(OWNER_WORDINGS)}"')
+    text = unapproved.read_text(encoding="utf-8").replace('approved_sha256: ""', f'approved_sha256: "{reply_variants.wordings_hash(OWNER_WORDINGS)}"')
     for value in ('"false"', '"yes"', "1"):
         path.write_text(text.replace("approved_by_owner: false", f"approved_by_owner: {value}"), encoding="utf-8")
         assert not reply_variants.is_approved(path), value
