@@ -145,3 +145,10 @@ Template:
 - Concerns fixed: browser context uses service_workers="block" and intercepts WebSockets (route_web_socket with a handler that never connects to a server); the session file is chmod 600; login_manual now runs wait_turn and the block detector for its protected-page check; auth.login no longer retries on RealSiteRefused.
 - Spec reference: audit log phase 5
 - Deviation from spec: no
+
+### D-021 [2026-10-17] Phase 6 -- sample capture tool and pre-flight (owner: wait for "go" before the first real request)
+- Owner confirmed phase 5 (P5.M1, P5.M2, P5.M3). Owner instruction: before the first real request in phase 6 give a pre-flight and WAIT for "go"; any block or 403/429 = full stop + Discord, no retry on my own.
+- tools/capture_samples.py is the only phase-6 code that may touch the real site. Without --go it only prints the plan. Strict block detection: BlockDetector(status_streak_limit=0) so the FIRST 403/429 blocks (the normal rule stays "more than twice" everywhere else). Hard cap MAX_PAGES = 6 requests including the single login POST; planned 5. Login form fields are read from the real login page (never guessed); an unexpected extra field, 2FA, rejected credentials, a login redirect after the POST, or a missing thread link => CaptureStop, nothing retried.
+- Raw HTML: data/raw_html/ (gitignored, dir 700, files 600), deleted with --purge-raw after the fixtures are verified. Only sanitised copies (tools/sanitize_html.py: tokens/my_post_key, username, inline scripts, comments, emails, IPs, long text nodes, thread titles, foreign-host links) go to tests/fixtures/real_html/ (tracked); a leftover-secret scan runs before each write. Thread URL slugs are kept in hrefs (parsers need the pattern); owner may ask for slug masking.
+- Spec reference: PILOT_GATE.md exception, phases/06 BRIEF "Real HTML samples", owner decisions 12/14
+- Deviation from spec: no

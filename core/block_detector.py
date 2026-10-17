@@ -62,7 +62,9 @@ def _is_login(url):
 
 
 class BlockDetector:
-    def __init__(self):
+    def __init__(self, status_streak_limit=STATUS_STREAK_LIMIT):
+        """status_streak_limit=0 is the strict mode used by real-site sample capture: the FIRST 403/429 blocks."""
+        self.status_streak_limit = status_streak_limit
         self.reset()
 
     def reset(self):
@@ -79,7 +81,7 @@ class BlockDetector:
         self._recent = (self._recent + [denied])[-STATUS_WINDOW:]
         if denied:
             self._streak += 1
-            if self._streak > STATUS_STREAK_LIMIT:
+            if self._streak > self.status_streak_limit:
                 return {"blocked": True, "reason": f"repeated_http_{status}"}
             if sum(self._recent) >= STATUS_WINDOW_LIMIT:
                 return {"blocked": True, "reason": f"frequent_http_{status}"}

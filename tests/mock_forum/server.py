@@ -47,7 +47,7 @@ def create_app(username="mockuser", credential="mock-credential-1"):
             return redirect("/member.php?action=login")
         extra = "<script src='https://www.google.com/recaptcha/api.js'></script><div class='g-recaptcha'></div>" \
             if state["mode"] == "captcha" else ""
-        return page("Login", "<form method='post' action='/member.php'><input type='hidden' name='action' value='do_login'>"
+        return page("Login", "<form method='post' action='/member.php'><input type='hidden' name='action' value='do_login'><input type='hidden' name='my_post_key' value='tok-abc123'>"
                     "<input name='username'><input type='password' name='password'>"
                     f"<input type='checkbox' name='remember' value='yes'><button>Login</button></form>{extra}")
 

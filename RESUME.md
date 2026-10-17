@@ -1,11 +1,11 @@
 # RESUME -- where I am
 
-- Current phase: 5
-- Status: DONE - waiting for owner confirmation (P5.M1, N5.M0, P5.M2, P5.M3)
-- Last completed step: acceptance phase 5 PASS (20/20), audit CRITICAL C1 fixed (D-020), proposals written
-- Next exact action: STOP; wait for owner; then phase 6 (read-only scraping; starts with the real HTML sample capture under decisions 12/14: needs phases 3 and 5 tagged, site_lock held)
+- Current phase: 6
+- Status: IN PROGRESS - capture tool built and tested on the mock; WAITING for the owner's "go" before the first real request
+- Last completed step: tools/capture_samples.py + tools/sanitize_html.py + tests (121 tests pass); pre-flight given to the owner
+- Next exact action: on "go": `bash ../scripts/site_lock.sh acquire claude`, then `.venv/bin/python tools/capture_samples.py --go`; release the lock after; then write parsers against tests/fixtures/real_html/ (never guess selectors); `--purge-raw` when fixtures are verified
 - Files in flight: none
-- Failing criteria now: none (4 MANUAL pending)
-- Known issues / blockers: D-017 allow-list for real leak text to implement in phase 8; real selectors only after phase 6 samples; phase 6 must use INSERT OR IGNORE + cursor.rowcount
+- Failing criteria now: unknown (phase 6 not built yet)
+- Known issues / blockers: no real request before "go"; any block/403/429 = full stop, Discord alert, no retry; phase 6 must use INSERT OR IGNORE + cursor.rowcount; D-017 allow-list in phase 8
 - Last acceptance run: phase 5 PASS
-- Owner confirmations so far: phases 1, 2, 3, 4
+- Owner confirmations so far: phases 1, 2, 3, 4, 5

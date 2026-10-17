@@ -175,3 +175,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 5: 20 pass 0 fail; pytest 110 passed
 - Decisions: none new
 - Next: tag phase 5, stop for owner
+
+## [2026-10-17 19:32] Phase 6 -- Pre-flight prepared: capture_samples tool (dry-run default, strict blo
+- What: Pre-flight prepared: capture_samples tool (dry-run default, strict block stop), sanitizer, mock tests
+- Files: tools/capture_samples.py tools/sanitize_html.py core/block_detector.py tests/test_capture.py tests/mock_forum/server.py DECISIONS_LOCAL.md RESUME.md TODO.md
+- Tests: pytest 121 passed; dry run printed the plan, no network
+- Decisions: D-021
+- Next: wait for the owner's go, then acquire site lock and capture
