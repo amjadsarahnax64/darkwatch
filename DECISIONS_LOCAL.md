@@ -97,3 +97,9 @@ Template:
 - Client design: call_llm(model, messages, ...) has no default model; requested model first (3 attempts, backoff 2**n + jitter), then the rest of the chain in order; model_health (table model_health in darkwatch.db, fail-open, thresholds PROPOSED per OPEN-8: 404 2/30min, 402 3/30min, 429 2/60s, 5xx|timeout|connection 3/2min, other 5/5min) skips dead models; empty/unexpected-shape replies are not charged to health; LLMUnavailableError only when the chain is exhausted.
 - Spec reference: 04_LLM_MODELS.md; owner instruction 2026-10-17
 - Deviation from spec: no
+
+### D-014 [2026-10-17] Phase 4 -- audit follow-ups
+- Choice: 404 (not_found) and 402 (payment) skip the remaining retries and go straight to the next model (still charged to model_health); test added. DARKWATCH_MODEL_HEALTH_DB is NOT read by the main client: it names the agents' separate health file (04_LLM_MODELS), the main client keeps model_health in darkwatch.db. When every model is in cooldown call_llm raises LLMUnavailableError at once (fail toward caution).
+- Open for owner: confirm the proposed model_health thresholds (D-013).
+- Spec reference: 04_LLM_MODELS.md; audit log phase 4
+- Deviation from spec: no

@@ -20,6 +20,9 @@ class LLMUnavailableError(Exception):
     """Every model in the chain failed (3 attempts each) or was skipped as unhealthy."""
 
 
+NO_RETRY_KINDS = ('not_found', 'payment')
+
+
 class EmptyReply(Exception):
     """200 OK with no usable content: a content problem, not an outage (never charged to health)."""
 
@@ -90,6 +93,8 @@ def call_llm(model, messages, max_tokens=1000, *, chain=None, transport=None, sl
                 kind = _classify(exc)
                 health.record_failure(name, kind, f"{type(exc).__name__}")
                 errors.append(f"{name}: {kind}")
+                if kind in NO_RETRY_KINDS:  # retrying a missing model / exhausted quota cannot help
+                    break
                 if attempt < attempts - 1:
                     sleep((2 ** attempt) + random.uniform(0, 1))
     raise LLMUnavailableError("all models failed: " + "; ".join(errors))

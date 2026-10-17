@@ -105,3 +105,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 62 passed; real proxy test: connection refused on 127.0.0.1:8080 (proxy not running), table not produced
 - Decisions: D-013
 - Next: acceptance phase 4
+
+## [2026-10-17 18:25] Phase 4 -- Audit follow-up: no retries on 404/402
+- What: Audit follow-up: no retries on 404/402
+- Files: core/llm_client.py tests/test_llm.py DECISIONS_LOCAL.md
+- Tests: pytest 63 passed
+- Decisions: D-014
+- Next: acceptance, proposer, stop

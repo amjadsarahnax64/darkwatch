@@ -121,3 +121,18 @@ def test_compare_tool_parses_and_reports(capsys):
     cm.print_tables(results)
     out = capsys.readouterr().out
     assert "5/5" in out and "ERR ConnectionError" in out and len(cm.SAMPLES) == 5
+
+
+def test_404_and_402_skip_retries(tmp_path):
+    calls = []
+
+    def transport(base, model, msgs, mt, to):
+        calls.append(model)
+        if model == "m1":
+            raise http_error(404)
+        if model == "m2":
+            raise http_error(402)
+        return "ok"
+    out = llm_client.call_llm("m1", [], chain=["m1", "m2", "m3"], transport=transport,
+                              sleep=lambda s: None, health=make_health(tmp_path))
+    assert out == "ok" and calls == ["m1", "m2", "m3"]
