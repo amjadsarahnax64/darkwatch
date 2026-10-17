@@ -1,0 +1,11 @@
+# The four fixed, neutral reply wordings of OWNER DECISION 7 (chosen at random, never repeated on a thread, never a
+# second reply on the same thread). A REAL reply is refused until the owner approves THESE exact words:
+#   .venv/bin/python tools/approve_reply_variants.py --yes     (writes approved_sha256 for the wordings below)
+# Editing a wording invalidates the approval. The mock (tests) does not need the approval.
+variants:
+  - "Thanks for sharing."
+  - "Appreciate the share, thanks."
+  - "Nice post, thank you."
+  - "Thanks for the info."
+approved_by_owner: false
+approved_sha256: ""

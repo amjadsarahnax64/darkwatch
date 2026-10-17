@@ -41,7 +41,13 @@ def render_list(page, total_pages, per_page=THREADS_PER_PAGE):
             f"<table>{''.join(rows)}</table></body></html>")
 
 
-def render_thread(tid):
+def render_thread(tid, locked=False, revealed=False):
+    extra = ""
+    if locked and not revealed:
+        extra = "<div class='hidden-lock'>Reply to this thread to see the hidden content.</div>"
+    elif revealed:
+        extra = (f"<div class='hidden-content'><span>Hidden part: credentials sample</span> <a href='http://example.invalid/hidden/{tid}.zip'>mirror</a> "
+                 f"<img class='mycode_img' src='/hidden_{tid}.png'> see http://example.invalid/hidden-more</div>")
     return (
         "<html><head><title>Synthetic thread</title></head><body>"
         "<div class='thread-info__thread'><span class='thread-info__name rounded'><strong>"
@@ -53,7 +59,7 @@ def render_thread(tid):
         f"<div class='post_body scaleimages' id='pid_{tid}1'><img class='mycode_img' src='/leak_{tid}.png' width='500'>"
         f"<br><span class='mycode_b'>Records: 1200</span><br>"
         "<div class='codeblock'><div class='title'>Sample</div><div class='body'><code>id,name,phone\n1,alice,0599000000</code></div></div>"
-        "<a href='http://example.invalid/dl/file.zip'>download</a> see http://example.invalid/more</div></div></div>"
+        "<a href='http://example.invalid/dl/file.zip'>download</a> see http://example.invalid/more</div>" + extra + "</div></div>"
         f"<form action='newreply.php?tid={tid}&processed=1' method='post'><input type='hidden' name='my_post_key' value='tok-abc123'>"
         f"<input type='hidden' name='tid' value='{tid}'><textarea name='message'></textarea><input type='submit'></form>"
         "</body></html>")
@@ -61,7 +67,7 @@ def render_thread(tid):
 
 def create_app(username="mockuser", credential="mock-credential-1"):
     app = Flask(__name__)
-    state = {"mode": "normal", "total_pages": 3, "sessions": set(), "log": [], "login_posts": 0}
+    state = {"mode": "normal", "total_pages": 3, "sessions": set(), "log": [], "login_posts": 0, "replies": [], "replied": set()}
     app.config["MOCK_STATE"] = state
 
     def logged_in():
@@ -152,7 +158,22 @@ def create_app(username="mockuser", credential="mock-credential-1"):
     @app.get("/Thread-Synthetic-<tid>")
     @protected
     def real_thread(tid):
-        return render_thread(tid)
+        locked = tid.isdigit() and int(tid) % 5 == 0  # every 5th thread hides content until the visitor replies
+        return render_thread(tid, locked=locked, revealed=locked and (request.cookies.get("mock_sid"), tid) in state["replied"])
+
+    @app.post("/newreply.php")
+    @protected
+    def newreply():
+        tid = request.args.get("tid", "")
+        if request.form.get("my_post_key") != "tok-abc123" or not request.form.get("message", "").strip():
+            return make_response("<h1>Invalid reply</h1>", 400)
+        state["replies"].append((tid, request.form["message"], request.cookies.get("mock_sid")))
+        state["replied"].add((request.cookies.get("mock_sid"), tid))
+        return redirect(f"/Thread-Synthetic-{tid}")
+
+    @app.get("/hidden_<name>.png")
+    def hidden_image(name):
+        return make_response(b"\x89PNG", 200, {"Content-Type": "image/png"})
 
     @app.get("/redir")
     def redir():
@@ -178,11 +199,13 @@ def create_app(username="mockuser", credential="mock-credential-1"):
         if data.get("reset_log"):
             state["log"].clear()
             state["login_posts"] = 0
+            state["replies"].clear()
+            state["replied"].clear()
         return jsonify(ok=True)
 
     @app.get("/__mock/state")
     def get_state():
-        return jsonify(mode=state["mode"], log=state["log"], login_posts=state["login_posts"])
+        return jsonify(mode=state["mode"], log=state["log"], login_posts=state["login_posts"], replies=state["replies"])
 
     return app
 
@@ -205,4 +228,6 @@ class MockServer:
     def reset(self):
         self.state.update(mode="normal", total_pages=3, login_posts=0)
         self.state["sessions"].clear()
+        self.state["replies"].clear()
+        self.state["replied"].clear()
         self.state["log"].clear()

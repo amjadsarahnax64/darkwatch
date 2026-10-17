@@ -17,6 +17,9 @@ DEFAULTS = {
     "invalid_login_text": ["Invalid username or password"],
     "twofactor_text": ["two-factor", "2fa", "verification code"],
     "hidden_content_css": [],
+    "revealed_content_css": [],
+    "reply_form_css": "form[action*='newreply.php']",
+    "reply_message_field": "message",
 }
 
 
@@ -25,3 +28,8 @@ def load(path=SELECTORS_PATH):
     if Path(path).is_file():
         data.update(yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})
     return data
+
+
+# The mock forum's own structure (known, so replies on the mock work). The REAL pair stays empty in the yaml until a
+# locked real thread has been seen: then every real-host reply is refused (fail closed, D-027).
+MOCK_REPLY_STRUCTURE = {"hidden_content_css": ["div.hidden-lock"], "revealed_content_css": ["div.hidden-content"]}

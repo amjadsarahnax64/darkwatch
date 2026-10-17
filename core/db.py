@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS leaks (
   images_json TEXT,
   origin TEXT NOT NULL DEFAULT 'live' CHECK (origin IN ('live','backfill')),
   reply_layer TEXT,
+  needs_manual_attention BOOLEAN NOT NULL DEFAULT 0,
+  reply_note TEXT,
   hidden_content_status TEXT NOT NULL DEFAULT 'pending'
     CHECK (hidden_content_status IN ('not_applicable','pending','queued','revealed','skipped_low_interest','failed')),
   first_seen_at DATETIME, last_seen_at DATETIME
@@ -186,6 +188,10 @@ def _migrate(conn):
         conn.execute("ALTER TABLE leaks ADD COLUMN origin TEXT NOT NULL DEFAULT 'live'")
     if "reply_layer" not in leak_cols:
         conn.execute("ALTER TABLE leaks ADD COLUMN reply_layer TEXT")
+    if "needs_manual_attention" not in leak_cols:
+        conn.execute("ALTER TABLE leaks ADD COLUMN needs_manual_attention BOOLEAN NOT NULL DEFAULT 0")
+    if "reply_note" not in leak_cols:
+        conn.execute("ALTER TABLE leaks ADD COLUMN reply_note TEXT")
 
 
 def init_db(db_path=None):

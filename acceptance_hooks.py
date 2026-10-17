@@ -173,7 +173,35 @@ def watchlist_match(text, entries):
 def reply_twice(db_path, thread_id):
     """Call the REAL reply routine twice for the same thread with a fake sender (db_path is an initialised main DB;
     use a temp data dir for the limiter). Return {"sent": [bool, bool]} -- whether each call actually 'sent'."""
-    raise NotImplementedError
+    import os
+    import tempfile
+    from adapters.darkforums import reply, selectors
+    from core import db, dedup, rate_limiter
+
+    class FakeSender:  # the mock-shaped locked thread: placeholder before, revealed content after the (fake) POST
+        def __init__(self):
+            self.posted = False
+
+        def fetch(self, url):
+            return ("<div class='hidden-content'>secret</div>" if self.posted else "<div class='hidden-lock'>locked</div>")
+
+        def post_reply(self, url, page_html, text):
+            self.posted = True
+
+    rate_limiter.configure(tempfile.mkdtemp(prefix="dw_hook_"), scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")))
+    conn = db.connect(db_path)
+    site_id = dedup.ensure_site(conn)
+    conn.execute("INSERT INTO leaks (site_id, external_id, raw_url, hidden_content_status) VALUES (?, ?, ?, 'queued')",
+                 (site_id, str(thread_id), "http://127.0.0.1:8765/Thread-Synthetic-5"))
+    conn.commit()
+    leak_id = conn.execute("SELECT id FROM leaks WHERE external_id = ?", (str(thread_id),)).fetchone()[0]
+    sender, sent = FakeSender(), []
+    for _ in range(2):
+        sent.append(bool(reply.send_reply(conn, leak_id, sender=sender, sel=selectors.MOCK_REPLY_STRUCTURE).sent))
+        conn.execute("UPDATE leaks SET hidden_content_status = 'queued' WHERE id = ?", (leak_id,))  # even if re-queued: never twice
+        conn.commit()
+    conn.close()
+    return {"sent": sent}
 
 # ---------------------------------------------------------------- Phase 8 (geo part)
 def geo_classify(db_path, leak_id, palestine_conf, israel_strong):

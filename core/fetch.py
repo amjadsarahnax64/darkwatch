@@ -14,7 +14,7 @@ sub-resources are aborted silently; a navigation to a refused host raises RealSi
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
@@ -135,7 +135,7 @@ def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
 
 
 def fetch_page(url, *, kind="read", method="GET", data=None, session=None, session_path=None, headless=True,
-               logged_in=False, data_dir=None, monitor=None, sample_mode=False, allow_login_post=False):
+               logged_in=False, data_dir=None, monitor=None, sample_mode=False, allow_login_post=False, pace=True):
     """Fetch one page through the full safety chain and return a FetchResult.
 
     kind: 'read' (2-5 s spacing) or 'reply' (5-15 s). Raises BlockedError on a block,
@@ -145,10 +145,13 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
     block_detector.guard_startup(data_dir)
     site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
                                  allow_login_post=allow_login_post)
-    if kind == "reply" and not config.reply_allowed():
-        raise SwitchOff("auto-reply switch is off (or KILL_REPLY.flag exists)")
+    if kind == "reply" and config.is_killed("reply"):
+        raise SwitchOff("KILL_REPLY.flag exists")
+    if kind == "reply" and not site_guard.is_loopback_host(urlparse(url).hostname) and not config.reply_allowed():
+        raise SwitchOff("auto-reply switch is off for a real host")  # mock replies are always allowed (tests)
     monitor = monitor or block_detector.BlockMonitor(data_dir=data_dir)
-    rate_limiter.wait_turn(kind)
+    if pace:  # a caller that already took its turn (the reply layer takes wait_turn('reply') itself) passes pace=False
+        rate_limiter.wait_turn(kind)
 
     own = session is None
     session = session or BrowserSession(session_path, headless=headless)

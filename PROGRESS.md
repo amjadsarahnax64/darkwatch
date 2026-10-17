@@ -294,3 +294,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_phase8.py tests/test_llm.py 69 passed
 - Decisions: D-034
 - Next: phase 9 build
+
+## [2026-10-17 22:37] Phase 9 -- Reply layer: fail-closed sender, 4 wordings with owner approval, pacin
+- What: Reply layer: fail-closed sender, 4 wordings with owner approval, pacing, reveal storage, mock locked threads
+- Files: adapters/darkforums/reply.py core/reply_variants.py config/reply_variants.yaml core/config.py core/db.py core/fetch.py adapters/darkforums/selectors.py tools/run_replies.py tools/approve_reply_variants.py tests/mock_forum/server.py tests/test_reply.py tests/test_fetch_guard.py acceptance_hooks.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_reply.py 19 passed (mock server end-to-end incl. 403 on the reply POST)
+- Decisions: D-035
+- Next: full tests + acceptance phase 9

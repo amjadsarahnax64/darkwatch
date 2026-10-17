@@ -1,12 +1,12 @@
 # TODO -- current phase checklist (rewrite at the start of each phase; keep done items ticked)
 
-Current phase: 8
-Source of criteria: `bash ../scripts/phase_section.sh 8`
+Current phase: 9
+Source of criteria: `bash ../scripts/phase_section.sh 9`
 
-- [x] Phase 7 confirmed; D-030 (backfill reply rules) logged
-- [x] normalize / watchlist / context signals / geo / analyzer / reply filter / D-017 allow-list + tests (synthetic only)
-- [x] acceptance phase 8 PASS, auditor (D-033), proposer, tag
-- [ ] N8.MC owner confirms phase 8 (manual: tools/run_analysis.py --demo-synthetic)
+- [x] Phase 8 confirmed; D-034 (strong/weak signals, proxy model check)
+- [x] reply layer, wordings + approval, pacing, mock locked threads, tools, tests (mock only)
+- [ ] acceptance phase 9, auditor, proposer, tag_phase.sh 9
+- [ ] owner: P8.M1 (approve the 4 wordings), P8.M2, P8.M3, N9.M1; phase 9 confirmation
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
 1 Skeleton/env | 2 Database + watchlist | 3 Safety layer | 4 LLM access | 5 Site access | 6 Read-only scraping | 7 Backfill |

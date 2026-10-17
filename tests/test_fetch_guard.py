@@ -97,9 +97,21 @@ def test_images_and_external_subresources_are_never_fetched(site, mock, tmp_path
     assert not [e for e in mock_log(mock) if "leak_5.png" in e[1] or "tracker" in e[1]]
 
 
-def test_reply_needs_the_switch(site, mock):
+def test_reply_switch_gates_real_hosts_only_and_the_kill_flag_gates_all(site, mock, monkeypatch, tmp_path):
+    kill = tmp_path / "KILL_REPLY.flag"
+    monkeypatch.setitem(config.KILL_SWITCH_FILES, "reply", kill)
+    # a real-looking host with the gate open but the auto-reply switch OFF: refused before any network use
+    (site / "PILOT_GATE_OPEN.flag").write_text("x")
+    monkeypatch.setattr(fetch, "sync_playwright", lambda: (_ for _ in ()).throw(AssertionError("browser started")))
+    with pytest.raises(fetch.SwitchOff):
+        fetch.fetch_page(REAL + "/newreply.php", kind="reply", method="POST", data={}, data_dir=site)
+    monkeypatch.undo()
+    monkeypatch.setitem(config.KILL_SWITCH_FILES, "reply", kill)
+    kill.write_text("x")  # the kill flag stops replies everywhere, the mock included
     with pytest.raises(fetch.SwitchOff):
         fetch.fetch_page(mock.base_url + "/member.php", kind="reply", method="POST", data={}, data_dir=site)
+    kill.unlink()
+    assert fetch.fetch_page(mock.base_url + "/member.php", kind="reply", method="POST", data={}, data_dir=site).status == 200  # mock reply allowed
 
 
 def test_blocked_flag_refuses_to_start(site, mock):

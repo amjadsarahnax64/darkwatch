@@ -12,3 +12,9 @@ twofactor_text: ["two-factor", "2fa", "verification code"]
 # CSS selectors of the "hidden content / reply to unlock" placeholder inside a post. EMPTY on purpose: no captured
 # real page showed the placeholder yet (never guess). Empty = every thread stays hidden_content_status 'pending'.
 hidden_content_css: []
+# CSS selectors of the content that appears AFTER a reply. EMPTY on purpose, like hidden_content_css: until both are
+# known from a real locked thread the reply layer FAILS CLOSED on any real host (D-027). The mock has its own pair.
+revealed_content_css: []
+# The standard reply form seen on the real thread page (newreply.php?tid=...&processed=1, field "message").
+reply_form_css: "form[action*='newreply.php']"
+reply_message_field: message

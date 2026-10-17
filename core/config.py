@@ -88,3 +88,14 @@ def is_killed(name):
 def reply_allowed():
     """Auto-reply runs only if the switch is on (OFF until the pilot gate opens) and not killed."""
     return bool(ENABLE_AUTO_REPLY) and not is_killed("reply")
+
+
+# --- reply pacing (Owner decision 18; defaults, tune via DECISIONS_LOCAL) -------------------------------------
+# Gap 5-15 s between replies comes from the limiter (kind 'reply', READ/REPLY_DELAY_RANGE above). The caps live in
+# the reply layer, not inside wait_turn.
+REPLY_MAX_PER_HOUR = 20
+REPLY_MAX_PER_DAY = 120
+REPLY_FIRST_HOUR_MAX = 10  # ramp: during the first hour after the very first reply
+REPLY_PAUSE_EVERY = (8, 12)  # a random pause after this many replies
+REPLY_PAUSE_SECONDS = (60, 180)
+REPLY_VARIANTS_FILE = ROOT / "config" / "reply_variants.yaml"
