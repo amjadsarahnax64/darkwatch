@@ -21,3 +21,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: find . -type d lists all architecture folders: OK
 - Decisions: D-001 reset of stale state
 - Next: Step 2: venv + requirements + deps
+
+## [2026-10-17 17:25] Phase 1 -- Steps 2-3: venv 3.11.9, pinned requirements, deps check, check_env, co
+- What: Steps 2-3: venv 3.11.9, pinned requirements, deps check, check_env, config kill switches, test
+- Files: requirements.txt tools/check_system_deps.py tools/check_env.py core/config.py tests/test_skeleton.py .env.example OPEN_QUESTIONS_LOCAL.md
+- Tests: pytest 3 passed; check_system_deps all OK; import line prints ok; check_env: NVIDIA_API_KEY MISSING (L-001)
+- Decisions: L-001 treat NVIDIA key optional
+- Next: run phase 1 acceptance

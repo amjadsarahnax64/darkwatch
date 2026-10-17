@@ -12,3 +12,9 @@ Template:
 ```
 
 ## Entries
+
+### L-001 [2026-10-17] Phase 1 -- NVIDIA_API_KEY empty in .env
+- Why it matters: 05_BUILD_SEQUENCE step 3 lists NVIDIA_API_KEY as required; .env.example (workspace) says optional if the proxy on 8080 holds the keys.
+- What the spec says: contradictory (05 step 3 vs .env.example comment).
+- What I did meanwhile: treated it as optional (the proxy holds the keys); tools/check_env.py reports MISSING for it but the other names are SET.
+- Owner answer: (pending)
