@@ -5,7 +5,7 @@ Source of criteria: `bash ../scripts/phase_section.sh 7`
 
 - [x] Phase 6 confirmed by owner; raw HTML purged; fixtures stay untracked
 - [x] core/backfill.py + core/checkpoints.py + tools/run_backfill.py + backfill_run hook + tests/test_backfill.py (mock only)
-- [ ] acceptance phase 7, auditor, proposer, tag_phase.sh 7
+- [x] acceptance phase 7 PASS, auditor (CRITICAL-1 fixed), proposer, tag
 - [ ] N7.M1 (mock: completes, resumes after kill, dynamic page count) and P7.M2 owner checks
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)

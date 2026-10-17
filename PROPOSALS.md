@@ -160,3 +160,30 @@ P6-E. Close the hidden-content gap early (decision needed, not code)
 - What: ask the owner now to point to one locked/hidden-content thread (or its URL for a manual save) so the real markup can be captured before phase 9; today hidden_content_css is empty and every thread stays 'pending'. The 6-request budget is exhausted, so this needs the owner either to save one sanitised page by hand or to explicitly raise the cap.
 - Why: phase 9 reply and reveal logic would otherwise be built on a guess; an unverified selector could mis-detect content as revealed.
 - Cost: owner time, or an owner decision to raise the cap by 1 (a new DECISIONS entry). Risk: any extra live request must go through the lock and limiter. Conflicts: touches the owner's 4-6 page cap (decision 12), so it needs written approval; otherwise keep the mock-based plan and confirm in the pilot.
+
+## Phase 7 proposals (backfill) -- proposer, 2026-10-17
+
+P7-A. Session-expiry handling mid-run (must exist before a real backfill)
+- What: in run_backfill treat "redirected to login / logged-out page" as its own state (SessionExpired), distinct from a block and from a generic page failure. On it: one automatic re-login via the existing auth.login (shares the cap of 3), then retry the same page once; if it fails again, stop with stopped_reason="session_lost" and an alert. Add a mock test where the mock drops the session at page N.
+- Why: at ~75 s/page a full run is ~11 h, so expiry is certain. Today it appears as "list page without any thread rows", which after 3 consecutive failures stops the run (safe, but wastes the night) or, worse, a login redirect could be confused with a block or selector drift.
+- Cost: ~40 lines + test. Risk: low-medium (must not turn a CAPTCHA/2FA into a retry loop; those stay a full stop). Conflicts: none (decision 14 cap 3 is respected).
+
+P7-B. Unattended-run wrapper with a supervisor loop and heartbeat
+- What: a small tools/backfill_service.sh (or Python) that runs tools/run_backfill.py --start in a loop with exit-code rules: 0 = done, stop-reasons session_lost/too_many_page_failures = wait with backoff (e.g. 10 min, max 3 restarts), BLOCKED.flag or exit for block = never restart. Write data/backfill_heartbeat.json (last page, total, ETA, new threads, last error) every page, and expose it later on the dashboard. Hold the site lock for the whole run and release on exit.
+- Why: 11 h is longer than a normal session; resumability exists but nothing restarts or reports. ETA = remaining pages x observed seconds/page also lets the owner decide when to start.
+- Cost: ~60 lines + test with mock kill. Risk: low if block exit codes are never retried. Conflicts: none; start stays manual (F6).
+
+P7-C. Backfill budget and disk guard
+- What: before each page check free disk (refuse below a configurable floor, e.g. 2 GB) and DB size; log growth per 100 pages to the heartbeat. Add a pre-flight estimate in run_backfill.py --dry-run (mock or checkpoint only, no network): pages left x 75 s, rows x average bytes from the current DB. Decide beforehand whether raw_leaks keeps the full post body (the biggest growth) and whether WAL checkpointing (PRAGMA wal_checkpoint(TRUNCATE) every N pages) is on.
+- Why: ~535 pages x ~20-50 threads of raw bodies plus link rows can reach hundreds of MB; a full disk mid-write on WSL would corrupt the "after every completed page" guarantee.
+- Cost: ~30 lines. Risk: low. Conflicts: none.
+
+P7-D. Reconcile "stored vs listed" and the thread attempt cap before the real run
+- What: after the run (and as a report in run_backfill.py --status) print: pages done/total, threads listed vs stored, entries in backfill_failed_threads with attempts>=3 (given up), failed pages. Provide an explicit --retry-given-up flag, so a thread that hit the cap is not lost silently. Also make resume skip page last+1 when total is known to be smaller (audit CONCERN-1 style) and cover it with a test if not already covered.
+- Why: the audit noted failures can be silent; the owner needs one command to know whether the archive is complete before trusting Live gap catch-up (which relies on source_post_id).
+- Cost: ~40 lines. Risk: low. Conflicts: none.
+
+P7-E. Gate and ordering decision for the real backfill (owner decision, not code)
+- What: ask the owner to record in DECISIONS: (1) real backfill starts only after the pilot review (N7.M1) and with Live disabled or its rate share set, since both run through one limiter and 8 req/min-style budgets double the load; (2) run window (night hours) and a conservative page delay (keep ~75 s, not lower); (3) whether the owner wants a first partial run (e.g. --max-pages 20) as a canary, review of the 20 pages, then the full run; (4) whether backfill threads are replied to at all (suggest NO: backfill is archive only, queue/reply stay with Live, to avoid hundreds of replies on old posts and ban risk, decisions 15-18 were written for live leaks).
+- Why: decision 15 says any queued leak is replied to automatically; without an explicit exclusion a backfill could trigger a reply storm on years-old threads. This is the highest-risk gap.
+- Cost: owner time; then a small flag (backfilled leaks get reply_state="skipped_backfill"). Risk: high if left unanswered. Conflicts: possibly narrows decision 15 for historical posts, so it needs the owner's written approval.
