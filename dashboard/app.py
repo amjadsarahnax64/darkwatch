@@ -22,6 +22,7 @@ from core import alert_states, block_detector, checkpoints, config, db, reply_va
 from adapters.darkforums import reply, selectors
 
 PAGE_SIZE = 50
+MAX_PAGE = 100000
 ALLOWED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 
 
@@ -36,6 +37,7 @@ def create_app(db_path=None, data_dir=None, port=None):
     app.config["CSRF_SECRET"] = secrets.token_bytes(32)
     app.config["EXPECTED_PORT"] = port
     app.jinja_env.autoescape = True
+    app.jinja_env.finalize = lambda value: value.replace("\x00", "") if isinstance(value, str) else value  # no raw NUL bytes in the HTML
 
     @contextmanager
     def read():
@@ -73,8 +75,8 @@ def create_app(db_path=None, data_dir=None, port=None):
 
     def page_args():
         try:
-            page = max(1, int(request.args.get("page", 1)))
-        except ValueError:
+            page = min(max(1, int(request.args.get("page", 1))), MAX_PAGE)
+        except (ValueError, OverflowError):
             page = 1
         return page, (page - 1) * PAGE_SIZE
 
@@ -113,7 +115,13 @@ def create_app(db_path=None, data_dir=None, port=None):
 
     @app.post("/alerts/<int:alert_id>/state")
     def alert_state(alert_id):
-        if not hmac.compare_digest(request.form.get("csrf", ""), csrf_token()):
+        origin = request.headers.get("Origin")
+        if request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+            abort(403)  # a cross-site browser request
+        if origin and origin != "null" and (urlparse(origin).hostname not in ("127.0.0.1", "localhost", "::1")
+                                            or (app.config["EXPECTED_PORT"] and urlparse(origin).port not in (None, app.config["EXPECTED_PORT"]))):
+            abort(403)
+        if not hmac.compare_digest(request.form.get("csrf", "").encode("utf-8", "replace"), csrf_token().encode()):
             abort(403)
         new_state = request.form.get("state", "")
         if new_state not in alert_states.STATES:

@@ -78,6 +78,8 @@ CREATE TABLE IF NOT EXISTS leak_analysis (
 );
 CREATE INDEX IF NOT EXISTS idx_leak_analysis_leak_id ON leak_analysis(leak_id);
 CREATE INDEX IF NOT EXISTS idx_leak_analysis_geo ON leak_analysis(geo_classification);
+-- the urgent_leaks view picks the LATEST analysis per leak: this index makes that lookup O(log n) (audit phase 11)
+CREATE INDEX IF NOT EXISTS idx_leak_analysis_latest ON leak_analysis(leak_id, analyzed_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS geo_ambiguous_log (
   id INTEGER PRIMARY KEY, leak_id INTEGER REFERENCES leaks(id), created_at DATETIME,
   reviewed_at DATETIME, reviewer_note TEXT,
@@ -154,11 +156,12 @@ BEFORE DELETE ON raw_leaks
 BEGIN SELECT RAISE(ABORT, 'raw_leaks rows are never deleted'); END;
 
 -- 'urgent' is a VIEW (latest analysis per leak), never a table; israel_only has no banner/alert
-CREATE VIEW IF NOT EXISTS urgent_leaks AS
+DROP VIEW IF EXISTS urgent_leaks;
+CREATE VIEW urgent_leaks AS
 SELECT l.*, a.geo_classification AS geo_classification FROM leaks l
-JOIN leak_analysis a ON a.id = (
-  SELECT id FROM leak_analysis WHERE leak_id = l.id ORDER BY analyzed_at DESC, id DESC LIMIT 1)
-WHERE a.geo_classification IN ('palestine','israel_only');
+JOIN leak_analysis a ON a.leak_id = l.id
+WHERE a.id = (SELECT id FROM leak_analysis WHERE leak_id = l.id ORDER BY analyzed_at DESC, id DESC LIMIT 1)
+  AND a.geo_classification IN ('palestine','israel_only');
 """
 
 

@@ -83,7 +83,10 @@ def check_caps(conn, now=None, real_host=False):
     stamps = _attempts(conn, real_host)
     count = lambda since: sum(1 for t in stamps if t >= _stamp(since))  # noqa: E731
     first = min(stamps) if stamps else None
-    first_dt = datetime.strptime(first, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc) if first else None
+    try:
+        first_dt = datetime.strptime(first, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc) if first else None
+    except ValueError:  # one malformed timestamp must not break the page or the caps: fall back to the stricter ramp
+        first_dt = None
     in_first_hour = first_dt is None or now - first_dt < timedelta(hours=1)
     hour_limit = config.REPLY_FIRST_HOUR_MAX if in_first_hour else config.REPLY_MAX_PER_HOUR
     if count(now - timedelta(hours=1)) >= hour_limit:

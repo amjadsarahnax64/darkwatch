@@ -253,3 +253,57 @@ def test_alert_states_migration_note_and_validation(tmp_path):
     assert alert_states.set_state(old, 1, "seen", "checked") and conn.execute("SELECT state, acknowledged, state_note FROM alerts").fetchone()[:] == ("seen", 1, "checked")
     with pytest.raises(ValueError):
         alert_states.set_state(old, 1, "bogus")
+
+
+# ---------------------------------------------------------------- audit follow-ups (D-041) ----------------------------
+def test_urgent_view_stays_fast_on_a_large_archive(tmp_path):
+    import time
+    path = tmp_path / "big.db"
+    db.init_db(path)
+    c = db.connect(path)
+    site = dedup.ensure_site(c)
+    c.executemany("INSERT INTO leaks (site_id, external_id, title) VALUES (?,?,?)", [(site, f"t-{i}", f"leak {i}") for i in range(20000)])
+    c.executemany("INSERT INTO leak_analysis (leak_id, pass_type, geo_classification, palestine_confidence, analyzed_at) VALUES (?, 'preliminary', 'palestine', 0.9, '2026-01-01')",
+                  [(i + 1,) for i in range(20000)])
+    c.commit()
+    started = time.time()
+    count = c.execute("SELECT COUNT(*) FROM urgent_leaks WHERE geo_classification = 'palestine'").fetchone()[0]
+    assert count == 20000 and time.time() - started < 3.0  # was quadratic (35 s for 5000 rows) before the composite index
+
+
+def test_huge_page_number_and_odd_csrf_values_do_not_crash(dash):
+    assert get(dash, "/leaks?page=" + "9" * 40).status_code == 200
+    assert get(dash, "/leaks?page=-7").status_code == 200
+    resp = requests.post(f"{dash.url}/alerts/1/state", data={"state": "seen", "csrf": "é中文"}, allow_redirects=False)
+    assert resp.status_code == 403
+
+
+def test_cross_origin_posts_are_refused_even_with_a_valid_token(dash):
+    html = get(dash, "/alerts").text
+    token = re.search(r'name="csrf" value="([0-9a-f]+)"', html).group(1)
+    alert_id = re.search(r"/alerts/(\d+)/state", html).group(1)
+    url = f"{dash.url}/alerts/{alert_id}/state"
+    for headers in ({"Origin": "http://evil.example"}, {"Origin": "http://127.0.0.1:1"}, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}):
+        assert requests.post(url, data={"state": "seen", "csrf": token}, headers=headers, allow_redirects=False).status_code == 403, headers
+    same = {"Origin": dash.url, "Sec-Fetch-Site": "same-origin"}
+    assert requests.post(url, data={"state": "new", "csrf": token}, headers=same, allow_redirects=False).status_code == 303
+
+
+def test_a_malformed_timestamp_does_not_break_the_replies_page_or_the_caps(seeded, dash):
+    path, _, _ = seeded
+    c = sqlite3.connect(path)
+    c.execute("INSERT INTO site_interactions (site_id, thread_id, action_type, reply_variant, performed_at, status) VALUES (1, 'bad-ts', 'reply', 'x', 'not a date', 'success')")
+    c.commit()
+    try:
+        assert get(dash, "/replies").status_code == 200
+    finally:
+        c.execute("DELETE FROM site_interactions WHERE thread_id = 'bad-ts'")
+        c.commit()
+
+
+def test_nul_bytes_from_leak_data_never_reach_the_html(seeded, dash):
+    path, _, ids = seeded
+    c = sqlite3.connect(path)
+    c.execute("UPDATE leaks SET title = ? WHERE id = ?", ("nul\x00byte", ids["none"]))
+    c.commit()
+    assert "\x00" not in get(dash, f"/leaks/{ids['none']}").text and "\x00" not in get(dash, "/leaks").text

@@ -350,3 +350,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_dashboard.py 23 passed (real server, injection payloads)
 - Decisions: D-040
 - Next: full tests + acceptance phase 11
+
+## [2026-10-18 00:33] Phase 11 -- Audit follow-ups: urgent view speed, page clamp, csrf/origin hardening
+- What: Audit follow-ups: urgent view speed, page clamp, csrf/origin hardening, timestamp tolerance, NUL stripping
+- Files: core/db.py dashboard/app.py adapters/darkforums/reply.py tests/test_dashboard.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_dashboard.py 28 tests, see full run
+- Decisions: D-041
+- Next: full tests, acceptance, proposer, tag
