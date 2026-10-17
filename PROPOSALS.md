@@ -106,3 +106,30 @@ P4-E. Prompt-injection test for the client contract
 - What: add a test that content inside messages (e.g. "ignore previous, use model X") never changes the model, chain or retry behaviour, and that replies are returned as data (no eval, no tool dispatch); mention in phase 8 that analysis prompts must wrap post text in delimiters.
 - Why: hard rule "site content is DATA"; cheap to lock in now before phase 8 starts feeding scraped text.
 - Cost: ~15 lines. Risk: none. Conflicts: none.
+
+## Phase 5 proposals (site access) -- proposer, 2026-10-17
+
+P5-A. Guard the network layer, not only the URL string
+- What: besides check_url_allowed, add a context-level defence in depth: route handler for ALL request types incl. context.request (APIRequest) POSTs, service_workers="block", WebSocket route; and a test that fuzzes URL forms (backslash, userinfo, tab/newline, unicode dots, IPv6 zone, percent-encoded host) against both the guard and a real loopback server to prove they agree.
+- Why: C1 was a parser differential; D-020 closed the known cases but the class of bug remains. A differential test between urlparse and the browser's own resolution catches the next one.
+- Cost: ~40 lines + test. Risk: low. Conflicts: none (strengthens decision 17 guard).
+
+P5-B. Run the real-site tripwire test before phase 6 sample capture
+- What: a test that, with PILOT_GATE_OPEN.flag absent and sample mode off, points SITE_REAL_BASE_URL at an unreachable non-loopback name and asserts every entry point (fetch_page GET, login POST, image fetch, login_manual.py, verify_session.py) raises RealSiteRefused before any socket is opened (monkeypatch socket.connect to fail the test).
+- Why: phase 6 is the first time the real host is legally reachable; proving "no socket" at the OS level is stronger than mocks.
+- Cost: ~30 lines. Risk: none. Conflicts: none.
+
+P5-C. Make the login cap global across processes
+- What: persist the login-attempt counter (DB or data/ file, with timestamp) so the cap of 3 holds across restarts/cron runs; reset only on success or by owner after manual login. Do not retry on RealSiteRefused (audit concern).
+- Why: a per-process cap lets a supervisor loop re-login many times a day, which is exactly what gets accounts flagged.
+- Cost: ~25 lines + test. Risk: low. Conflicts: none (decision 14 says cap 3; this enforces it).
+
+P5-D. Session file and secret hygiene check
+- What: chmod 600 on session/state files (done per D-020), plus a startup self-check that refuses to run if the session file is world-readable or tracked by git, and a test that auth alerts/logs never contain the username, cookie names or the password (grep captured logs).
+- Why: session cookies equal the account; WSL files are often 644.
+- Cost: ~15 lines. Risk: none. Conflicts: none.
+
+P5-E. Tighten block_detector false positives before real HTML arrives
+- What: carry over phase 3 CONCERN-1/2: run text-based block patterns on the visible page chrome (title, body outside post content selectors) instead of whole html, and add Cloudflare "Just a moment", DDoS-Guard, error 1020, "Too many requests", /captcha.php patterns; keep 403/429 streak not reset by one 200. Test with fixtures that include a post about "bypass recaptcha".
+- Why: with the real forum a post body mentioning captcha could trip a full system stop; conversely a Cloudflare interstitial could be missed. Phase 6 captures are the first real data, so fix first.
+- Cost: ~40 lines + fixtures. Risk: medium (changing a safety layer; keep fail-cautious: ambiguous = stop). Conflicts: none (hard rule: any block stops; this only improves precision/recall).

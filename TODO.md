@@ -7,7 +7,7 @@ Source of criteria: `bash ../scripts/phase_section.sh 5`
 - [x] core/site_guard.py, core/fetch.py (P5.1 P5.2 N5.1)
 - [x] adapters/darkforums/auth.py, selectors, login_manual.py, verify_session.py (P5.3 P5.4)
 - [x] tests: test_fetch_guard.py, test_auth.py (101 tests pass)
-- [ ] acceptance phase 5, auditor, proposer, tag_phase.sh 5
+- [x] acceptance phase 5 PASS, auditor (C1 fixed), proposer, tag
 - [ ] P5.M1 / N5.M0 / P5.M2 / P5.M3 owner checks
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
