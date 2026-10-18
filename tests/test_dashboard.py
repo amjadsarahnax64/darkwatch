@@ -340,3 +340,14 @@ def test_monitor_page_shows_running_when_the_lock_is_held(dash, seeded):
     finally:
         holder.release()
     assert "YES" not in get(dash, "/monitor").text.split("Running now")[1].split("</tr>")[0]
+
+
+@pytest.mark.parametrize("garbage", ["abc", "nan", "inf", "-5", "1e999", "[1, 2]", "\"text\"", "{\"a\": [1]}", "7"])
+def test_monitor_page_survives_garbage_checkpoint_values(dash, seeded, garbage):
+    from core import checkpoints
+    path, _, _ = seeded
+    conn = db.connect(path)
+    for key in ("monitor_heartbeat", "monitor_next_cycle_at", "monitor_last_result", "monitor_cycles", "monitor_last_cycle_at"):
+        checkpoints.set(conn, key, garbage)
+    assert get(dash, "/monitor").status_code == 200
+    assert get(dash, "/").status_code == 200

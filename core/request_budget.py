@@ -9,6 +9,7 @@ from pathlib import Path
 from core import config
 
 HOUR, DAY = 3600, 86400
+FUTURE_SLACK = 300  # rows dated more than this in the future (the clock was wrong) are discarded, they must never lock the budget
 
 
 class BudgetExhausted(RuntimeError):
@@ -40,7 +41,7 @@ def charge(data_dir=None, kind="read", hour_cap=None, day_cap=None, now=time.tim
     conn = _connect(data_dir)
     try:
         conn.execute("BEGIN EXCLUSIVE")
-        conn.execute("DELETE FROM request_log WHERE ts < ?", (stamp - 2 * DAY,))
+        conn.execute("DELETE FROM request_log WHERE ts < ? OR ts > ?", (stamp - 2 * DAY, stamp + FUTURE_SLACK))  # old rows and rows from a clock that ran ahead
         for window, cap, label in ((HOUR, hour_cap, "hour"), (DAY, day_cap, "day")):
             rows = [r[0] for r in conn.execute("SELECT ts FROM request_log WHERE kind = ? AND ts > ? ORDER BY ts", (kind, stamp - window))]
             if len(rows) >= cap:
@@ -60,7 +61,7 @@ def usage(data_dir=None, kind="read", now=time.time):
     stamp = now()
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
     try:
-        count = lambda window: conn.execute("SELECT COUNT(*) FROM request_log WHERE kind = ? AND ts > ?", (kind, stamp - window)).fetchone()[0]  # noqa: E731
+        count = lambda window: conn.execute("SELECT COUNT(*) FROM request_log WHERE kind = ? AND ts > ? AND ts <= ?", (kind, stamp - window, stamp + FUTURE_SLACK)).fetchone()[0]  # noqa: E731
         return count(HOUR), count(DAY)
     except sqlite3.OperationalError:
         return 0, 0

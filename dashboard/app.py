@@ -238,6 +238,8 @@ def create_app(db_path=None, data_dir=None, port=None):
                 last = json.loads(state["last_result"] or "{}")
             except ValueError:
                 last = {}
+            if not isinstance(last, dict):  # a list / string / number in the checkpoint must not break the page
+                last = {"result": str(last)[:300]}
         used_hour, used_day = request_budget.usage(app.config["DATA_DIR"])
         return render_template("monitor.html", s=state, last=last, backfill_page=backfill_page, used_hour=used_hour, used_day=used_day,
                                caps={"hour": config.READ_MAX_PER_HOUR, "day": config.READ_MAX_PER_DAY},

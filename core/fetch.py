@@ -142,7 +142,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
     RealSiteRefused when the guard refuses a host, SwitchOff for a reply while the switch is off.
     """
     method = method.upper()
-    block_detector.guard_startup(data_dir)
+    block_detector.guard_all_flags(data_dir)
     site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
                                  allow_login_post=allow_login_post)
     if kind == "reply" and config.is_killed("reply"):
@@ -152,6 +152,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
     monitor = monitor or block_detector.BlockMonitor(data_dir=data_dir)
     if pace:  # a caller that already took its turn (the reply layer takes wait_turn('reply') itself) passes pace=False
         rate_limiter.wait_turn(kind)
+    block_detector.guard_all_flags(data_dir)  # a flag that appeared while we waited for our turn stops this request too
 
     own = session is None
     session = session or BrowserSession(session_path, headless=headless)

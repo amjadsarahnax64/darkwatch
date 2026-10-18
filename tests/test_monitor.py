@@ -131,13 +131,25 @@ def test_fatal_errors_propagate_and_the_guard_runs_before_every_request(env):
         live_monitor.run_cycle(conn, site, FakeSite([[201]]).list_source, fake.thread_source, guard=stopping)
 
 
-def test_new_leaks_go_through_process_new_once(env):
+def test_process_new_runs_for_new_and_for_left_over_unanalysed_leaks_and_then_stays_idle(env):
     conn, site, _ = env
     got = []
+
+    def analyse(c, ids):
+        got.append(list(ids))
+        for (lid,) in c.execute("SELECT id FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM leak_analysis a WHERE a.leak_id = l.id)").fetchall():
+            c.execute("INSERT INTO leak_analysis (leak_id, pass_type, geo_classification, palestine_confidence) VALUES (?, 'preliminary', 'not_applicable', 0)", (lid,))
+        c.commit()
+        return len(ids)
     fake = FakeSite([[2, 1]])
-    live_monitor.run_cycle(conn, site, fake.list_source, fake.thread_source, process_new=lambda c, ids: got.append(list(ids)) or len(ids))
-    live_monitor.run_cycle(conn, site, fake.list_source, fake.thread_source, process_new=lambda c, ids: got.append(list(ids)) or len(ids))
-    assert len(got) == 1 and len(got[0]) == 2  # the idle second cycle does not call it
+    live_monitor.run_cycle(conn, site, fake.list_source, fake.thread_source, process_new=analyse)
+    live_monitor.run_cycle(conn, site, fake.list_source, fake.thread_source, process_new=analyse)
+    assert len(got) == 1 and len(got[0]) == 2  # nothing new and nothing left over: the idle cycle does not call it
+    # a cycle that was killed between store and analysis leaves an un-analysed leak: the next cycle finishes it even with nothing new
+    conn.execute("INSERT INTO leaks (site_id, external_id, title) VALUES (?, 't-99', 'left over')", (site,))
+    conn.commit()
+    live_monitor.run_cycle(conn, site, fake.list_source, fake.thread_source, process_new=analyse)
+    assert len(got) == 2 and got[1] == []
 
 
 # ---------------------------------------------------------------- request budget -------------------------------------------
@@ -548,3 +560,150 @@ def test_the_monitor_never_installs_or_starts_anything_by_itself():
     text = (pathlib.Path(config.ROOT) / "tools" / "run_monitor.py").read_text() + (pathlib.Path(config.ROOT) / "core" / "scheduler.py").read_text()
     for forbidden in ("crontab", "systemctl", "@reboot", ".service", "/etc/", "launchd"):
         assert forbidden not in text, forbidden
+
+
+# ---------------------------------------------------------------- audit follow-ups (D-045) ----------------------------------
+def long_forum(top, per_page=10):
+    pages = [list(range(i, max(i - per_page, 0), -1)) for i in range(top, 0, -per_page)]
+    return FakeSite(pages)
+
+
+def test_C1_a_long_downtime_gap_is_closed_over_several_cycles_without_a_hole(env):
+    conn, site, _ = env
+    old = FakeSite([[40, 39, 38]])
+    conn.execute("INSERT INTO sites (id, name) SELECT 99, 'x' WHERE 0")
+    for i in range(1, 41):  # the archive already holds 1..40
+        dedup.store_thread(conn, site, ThreadData(f"t-{i}", str(i), f"http://x/{i}", f"t{i}", body_text=f"b{i}"), origin="backfill")
+    forum = long_forum(100)  # 60 threads appeared while the monitor was off: 100..41 (six pages of ten)
+    for _ in range(6):
+        live_monitor.run_cycle(conn, site, forum.list_source, forum.thread_source)
+    stored = {r[0] for r in conn.execute("SELECT source_post_id FROM raw_leaks")}
+    assert stored == {f"t-{i}" for i in range(1, 101)}, sorted(set(f"t-{i}" for i in range(1, 101)) - stored)[:5]
+    assert checkpoints.get(conn, live_monitor.FRONTIER_KEY) == "0"  # the gap is closed again
+    forum.calls.clear()
+    idle = live_monitor.run_cycle(conn, site, forum.list_source, forum.thread_source)
+    assert idle.fetched_pages == 1 and not [c for c in forum.calls if c[0] == "thread"]  # and steady state is one page again
+
+
+def test_K1_a_stop_request_inside_a_backfill_slice_is_never_counted_as_a_failed_thread(env):
+    from core import backfill
+    conn, site, _ = env
+    fake = FakeSite([[3, 2, 1]])
+
+    def stopping(row):
+        raise MonitorStop("KILL_BACKFILL.flag exists")
+    with pytest.raises(MonitorStop):
+        backfill.run_backfill(conn, site, fake.list_source, stopping)
+    assert checkpoints.get(conn, "backfill_failed_threads") is None and checkpoints.get(conn, "backfill_list_last_page") in (None, "0")
+    assert conn.execute("SELECT status FROM scrape_runs").fetchone()[0] == "failed"
+
+
+def test_K2_budget_exhaustion_is_not_a_login_failure_nor_a_failed_cycle(env, monkeypatch):
+    from adapters.darkforums import auth
+    from core import fetch
+    conn, site, tmp = env
+
+    def spent(*a, **k):
+        raise request_budget.BudgetExhausted("hour", 120)
+    monkeypatch.setattr(fetch, "fetch_page", spent)
+    alerts = []
+    with pytest.raises(request_budget.BudgetExhausted):
+        auth.login(str(tmp / "s.json"), data_dir=tmp, notify=alerts.append, sleep=lambda s: None)
+    assert alerts == []  # no false "auto login failed 3 times" alert
+
+
+def test_K3_future_dated_budget_rows_cannot_lock_the_budget(tmp_path):
+    import sqlite3 as sq
+    request_budget.charge(tmp_path)
+    c = sq.connect(request_budget.path_for(tmp_path))
+    c.executemany("INSERT INTO request_log (ts, kind) VALUES (?, 'read')", [(time.time() + 3 * 365 * 86400,)] * 130)
+    c.commit()
+    c.close()
+    request_budget.charge(tmp_path)  # does not raise: the rows from a wrong clock are discarded
+    assert request_budget.usage(tmp_path)[0] == 2
+
+
+def test_K3_a_clock_set_back_while_waiting_pulls_the_due_time_in(env):
+    conn, _, tmp = env
+    calls = []
+    clock = Clock()
+    mon, _, _ = make_monitor(tmp, conn, lambda guard: calls.append(clock.now) or {}, clock=clock)
+    mon.sleep = lambda s: clock.sleep(s)
+    checkpoints.set(conn, "monitor_next_cycle_at", f"{clock.now + 600:.0f}")
+    original = clock.sleep
+
+    def jump_back(seconds):
+        original(seconds)
+        if len(clock.slept) == 3:
+            clock.now -= 5 * 365 * 86400  # NTP / WSL drift: the wall clock is suddenly years in the past
+    mon.sleep = jump_back
+    started = clock.now
+    mon.run(max_cycles=1)
+    assert calls and calls[0] < started + 5 * 365 * 86400 - 4 * 365 * 86400 and len(clock.slept) < 5000  # the cycle still ran soon after
+
+
+@pytest.mark.parametrize("garbage", ["abc", "nan", "inf", "-5", "", "1e999", "[1]"])
+def test_K4_garbage_checkpoint_values_never_stop_the_monitor_or_break_the_dashboard(env, garbage):
+    conn, _, tmp = env
+    for key in ("monitor_next_cycle_at", "monitor_heartbeat", "monitor_failures"):
+        checkpoints.set(conn, key, garbage)
+    calls = []
+    mon, _, _ = make_monitor(tmp, conn, lambda guard: calls.append(1) or {})
+    mon.run(max_cycles=1)
+    assert calls == [1]
+    state = scheduler.read_state(conn, tmp)
+    assert state["next_cycle_at"] is None or isinstance(state["next_cycle_at"], str)
+
+
+def test_K5_deleting_monitor_lock_ends_the_monitor_and_cannot_create_a_second_one(env):
+    conn, _, tmp = env
+    seen = []
+
+    def cycle(guard):
+        seen.append(1)
+        (tmp / scheduler.LOCK_NAME).unlink()  # somebody removes the lock file while we hold it
+        guard()
+        seen.append("not reached")
+        return {}
+    mon, _, alerts = make_monitor(tmp, conn, cycle)
+    reason = mon.run(max_cycles=3)
+    assert seen == [1] and "monitor.lock was removed" in reason and len(alerts) == 1
+
+
+def test_K7_a_flag_that_appears_while_a_request_waits_for_its_turn_stops_that_request(tmp_path, mock):
+    from core import fetch
+    rate_limiter.configure(tmp_path, scale=0.0)
+    original = rate_limiter.wait_turn
+
+    def wait_then_flag(kind, **kw):
+        original(kind, **kw)
+        (tmp_path / "KILL_LIVE.flag").write_text("owner")  # appears during the limiter's sleep
+    try:
+        import unittest.mock as um
+        with um.patch.object(rate_limiter, "wait_turn", wait_then_flag):
+            with pytest.raises(block_detector.KillFlagError):
+                fetch.fetch_page(mock.base_url + "/member.php?action=login", data_dir=tmp_path)
+        requests.post(mock.base_url + "/__mock/control", json={"reset_log": True})
+        with pytest.raises(block_detector.KillFlagError):  # and before: a flag that is already there stops it at the door
+            fetch.fetch_page(mock.base_url + "/member.php?action=login", data_dir=tmp_path)
+        assert requests.get(mock.base_url + "/__mock/state").json()["log"] == []
+    finally:
+        rate_limiter.configure(None)
+
+
+def test_K7_a_kill_flag_of_any_kind_even_a_directory_stops_requests(tmp_path):
+    (tmp_path / "KILL_WHATEVER.flag").mkdir()
+    assert block_detector.kill_flag(tmp_path) == "KILL_WHATEVER.flag"
+    with pytest.raises(block_detector.KillFlagError):
+        block_detector.guard_all_flags(tmp_path)
+
+
+def test_K8_background_start_is_refused_when_one_is_running(tmp_path, mock):
+    holder = scheduler.Monitor(tmp_path, None, None)
+    holder.acquire()
+    try:
+        p = Proc(tmp_path, mock)
+        out = p.run("--start", "--background")
+        assert out.returncode == 2 and "already running" in out.stdout
+    finally:
+        holder.release()

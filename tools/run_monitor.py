@@ -39,7 +39,8 @@ def pid_info(data_dir):
 
 def is_our_process(pid):
     try:
-        return b"run_monitor" in Path(f"/proc/{pid}/cmdline").read_bytes()
+        cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
+        return b"run_monitor.py" in cmd and b"--start" in cmd
     except OSError:
         return False
 
@@ -92,6 +93,9 @@ def cmd_stop(args):
 
 
 def start_background(args):
+    if scheduler.lock_held(args.data_dir):
+        print("REFUSED: a monitor is already running")
+        return 2
     log_dir = Path(args.data_dir) / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, str(Path(__file__).resolve()), "--start"] + [a for a in sys.argv[1:] if a not in ("--start", "--background")]

@@ -392,3 +392,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_monitor.py 33 passed incl. kill -9, long-gap restart, double start, flags, 403; tests/test_dashboard.py 30 passed
 - Decisions: D-044
 - Next: full tests + acceptance phase 12
+
+## [2026-10-18 05:08] Phase 12 -- Audit follow-ups: gap frontier (hole after long downtime), stop/budget
+- What: Audit follow-ups: gap frontier (hole after long downtime), stop/budget exceptions, clock jumps, garbage state, lock inode check, kill-flag checks inside every request
+- Files: core/live_monitor.py core/scheduler.py core/backfill.py core/request_budget.py core/block_detector.py core/fetch.py adapters/darkforums/auth.py adapters/darkforums/reply.py dashboard/app.py tools/run_monitor.py tests/test_monitor.py tests/test_dashboard.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_monitor.py tests/test_dashboard.py 88 passed
+- Decisions: D-045
+- Next: full tests, acceptance, proposer, tag

@@ -57,6 +57,10 @@ class BlockedError(RuntimeError):
     """Raised at startup / before a request while BLOCKED.flag exists."""
 
 
+class KillFlagError(BlockedError):
+    """A data/KILL_*.flag exists: the owner stopped everything. Treated like a block by every caller (no retry)."""
+
+
 def _is_login(url):
     return bool(url) and bool(_LOGIN_PATH.search(url))
 
@@ -117,6 +121,21 @@ def guard_startup(data_dir=None):
     """Refuse to start/continue while BLOCKED.flag exists (only the owner deletes it)."""
     if is_blocked(data_dir):
         raise BlockedError(f"{flag_path(data_dir)} exists: a block was detected; owner must verify and delete it")
+
+
+def kill_flag(data_dir=None):
+    """Name of the first data/KILL_*.flag (file, directory or link: anything with that name), else None."""
+    base = config.DATA_DIR if data_dir is None else Path(data_dir)
+    hits = sorted(p.name for p in base.glob("KILL_*.flag")) if base.is_dir() else []
+    return hits[0] if hits else None
+
+
+def guard_all_flags(data_dir=None):
+    """BLOCKED.flag or any KILL_*.flag stops the request (checked before the limiter wait AND after it)."""
+    guard_startup(data_dir)
+    name = kill_flag(data_dir)
+    if name:
+        raise KillFlagError(f"{name} exists: the owner stopped everything")
 
 
 def handle_block(reason, *, url="", data_dir=None, db_path=None, notify=None, printer=print):

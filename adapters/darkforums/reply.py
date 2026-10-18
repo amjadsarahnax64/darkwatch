@@ -175,6 +175,11 @@ def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=
 
     try:
         revealed = _extract_hidden(sender.fetch(url), url, sel)
+    except BudgetExhausted:
+        # the reply is out and recorded; only the read of the revealed page ran into the budget: flag it, never reply again
+        _mark_failed(conn, leak, "reply sent; reading the revealed page hit the read budget: check the thread by hand")
+        _flag_attention(conn, leak, "reply sent but the reveal read was postponed by the read budget")
+        raise
     except (block_detector.BlockedError, RealSiteRefused):
         raise
     except Exception as exc:  # noqa: BLE001

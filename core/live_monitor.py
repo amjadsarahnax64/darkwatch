@@ -8,11 +8,12 @@ Idempotent: INSERT OR IGNORE + rowcount in dedup.store_thread, analysis only for
 """
 from dataclasses import dataclass, field
 
-from core import config, dedup
+from core import checkpoints, config, dedup
 from core.block_detector import BlockedError
 from core.request_budget import BudgetExhausted
 from core.site_guard import RealSiteRefused
 
+FRONTIER_KEY = "live_gap_next_page"  # where an unfinished gap walk continues (0 = no open gap)
 FATAL = (BlockedError, RealSiteRefused, BudgetExhausted)  # stop the whole monitor; never counted as an item failure
 
 
@@ -31,11 +32,16 @@ class CycleResult:
     analysed: int = 0
 
 
-def catch_up(fetch_items, key, is_known, max_pages):
+def catch_up(fetch_items, key, is_known, max_pages, start_page=1, report=None):
     """Generic gap catch-up. fetch_items(page_no) -> list of items (newest first), empty/None = no such page.
-    Returns (pages_fetched, new_items in newest-first order, de-duplicated)."""
-    fetched, new, seen, page = 0, [], set(), 1
-    while page <= max_pages:
+    Walks from start_page; stops at the first page holding a known id, at an empty page, or after max_pages pages.
+    Returns (pages_fetched, new_items in newest-first order, de-duplicated). `report` (a dict) receives
+    report["open_at"] = the next page to read when the walk was cut by max_pages while every page was unknown (a gap that
+    continues beyond the window), else None."""
+    fetched, new, seen, page = 0, [], set(), start_page
+    if report is not None:
+        report["open_at"] = None
+    while page < start_page + max_pages:
         items = fetch_items(page)
         fetched += 1
         if not items:
@@ -48,6 +54,8 @@ def catch_up(fetch_items, key, is_known, max_pages):
         if len(unknown) < len(items):  # this page holds a known id: the gap is closed
             break
         page += 1
+        if report is not None and page >= start_page + max_pages:
+            report["open_at"] = page  # still all unknown at the end of the window: the gap goes on
     return fetched, new
 
 
@@ -65,7 +73,23 @@ def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pa
     def known(source_post_id):
         return conn.execute("SELECT 1 FROM raw_leaks WHERE source_post_id = ?", (source_post_id,)).fetchone() is not None
 
-    result.fetched_pages, rows = catch_up(fetch_rows, lambda r: r.source_post_id, known, max_pages)
+    report = {}
+    result.fetched_pages, rows = catch_up(fetch_rows, lambda r: r.source_post_id, known, max_pages, report=report)
+    # A gap longer than the window (long downtime): remember where it continues, so the following cycles walk on from there
+    # instead of leaving a permanent hole between the old archive and the threads fetched so far.
+    frontier = int(checkpoints.get(conn, FRONTIER_KEY, 0) or 0)
+    open_at = report.get("open_at")
+    if frontier > 1:
+        frontier_report = {}
+        fetched_more, older = catch_up(fetch_rows, lambda r: r.source_post_id, known, max_pages, start_page=frontier, report=frontier_report)
+        result.fetched_pages += fetched_more
+        seen = {r.source_post_id for r in rows}
+        rows = rows + [r for r in older if r.source_post_id not in seen]  # newest-first order is kept: the older ones come last
+        open_at = frontier_report.get("open_at")
+    if open_at:
+        checkpoints.set(conn, FRONTIER_KEY, open_at)
+    elif frontier:
+        checkpoints.set(conn, FRONTIER_KEY, 0)  # the gap is closed
     result.new_found = len(rows)
     todo = list(reversed(rows))  # oldest first, so ids are stored in publication order
     result.deferred = max(0, len(todo) - max_new)
@@ -88,7 +112,8 @@ def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pa
             new_ids.append(stored.leak_id)
         else:
             result.duplicates += 1
-    if process_new is not None and new_ids:
+    unanalysed = conn.execute("SELECT 1 FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM leak_analysis a WHERE a.leak_id = l.id AND a.pass_type = 'preliminary') LIMIT 1").fetchone()
+    if process_new is not None and (new_ids or unanalysed):  # leftovers of an interrupted cycle are picked up too
         try:
             result.analysed = process_new(conn, new_ids) or 0
         except FATAL:

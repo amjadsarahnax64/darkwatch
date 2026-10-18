@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from core import checkpoints, config, dedup
 from core.block_detector import BlockedError
+from core.live_monitor import MonitorStop
 from core.request_budget import BudgetExhausted
 from core.site_guard import RealSiteRefused
 
@@ -21,7 +22,7 @@ FAILED_THREADS_KEY = "backfill_failed_threads"
 MAX_CONSECUTIVE_PAGE_FAILURES = 3
 MAX_THREAD_ATTEMPTS = 3
 FAILED_THREADS_CAP = 500
-FATAL = (BlockedError, RealSiteRefused, BudgetExhausted)  # these stop the whole run, never counted as an item failure
+FATAL = (BlockedError, RealSiteRefused, BudgetExhausted, MonitorStop)  # these stop the whole run, never counted as an item failure
 
 
 @dataclass
@@ -157,8 +158,8 @@ def run_backfill(conn, site_id, list_source, thread_source, *, max_pages=None, s
             result.pages_visited.append(target)
             try:
                 done = _process_page(conn, site_id, target, list_source, thread_source, result, run_id, should_stop)
-            except FATAL:
-                status = "halted_block"
+            except FATAL as exc:
+                status = "halted_block" if isinstance(exc, (BlockedError, RealSiteRefused)) else "failed"  # budget / stop request: not a block
                 raise
             except Exception as exc:  # noqa: BLE001 - a failed page is recorded and retried by the next run
                 result.page_errors.append((target, type(exc).__name__))

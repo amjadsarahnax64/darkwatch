@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core import checkpoints, config, discord_notify
-from core.block_detector import BlockedError
+from core.block_detector import BlockedError, KillFlagError
 from core.live_monitor import FATAL, MonitorStop
 from core.request_budget import BudgetExhausted
 from core.site_guard import RealSiteRefused
@@ -60,6 +60,15 @@ def lock_held(data_dir):
         return True
     finally:
         os.close(fd)
+
+
+def _num(value):
+    """A finite float or None (garbage / nan / inf in a checkpoint never crashes anything)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
 
 
 def _iso(ts):
@@ -116,16 +125,32 @@ class Monitor:
             raise MonitorStop(f"{flag} exists")
         if self.stop_requested:
             raise MonitorStop("stop requested")
+        if self._lock_fd is not None:
+            try:
+                same = os.stat(self.data_dir / LOCK_NAME).st_ino == os.fstat(self._lock_fd).st_ino
+            except OSError:
+                same = False
+            if not same:  # somebody deleted or replaced monitor.lock: a second monitor could now start, so this one ends
+                raise MonitorStop("monitor.lock was removed")
 
     # ---------------------------------------------------------------- lock / signals -----------------------------------
     def acquire(self):
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self.data_dir / LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            os.close(fd)
-            raise AlreadyRunning("another monitor is running (data/monitor.lock is held)") from None
+        for _ in range(5):
+            fd = os.open(self.data_dir / LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+                raise AlreadyRunning("another monitor is running (data/monitor.lock is held)") from None
+            try:
+                if os.stat(self.data_dir / LOCK_NAME).st_ino == os.fstat(fd).st_ino:
+                    break
+            except OSError:
+                pass
+            os.close(fd)  # the file was replaced between open and flock: lock the new one
+        else:
+            raise AlreadyRunning("could not lock data/monitor.lock")
         self._lock_fd = fd
         (self.data_dir / PID_NAME).write_text(json.dumps({"pid": os.getpid(), "started_at": _iso(self.clock())}))
 
@@ -153,30 +178,36 @@ class Monitor:
         except Exception:  # noqa: BLE001 - an alert failure must not hide the stop
             pass
 
-    def _wait_until(self, due):
-        """Sleep until `due` (wall clock) in short monotonic steps, noticing flags and stop requests within STEP_SECONDS."""
+    def _wait_until(self, due, max_wait):
+        """Sleep until `due` (wall clock) in short steps, noticing flags and stop requests within STEP_SECONDS. If the wall clock
+        was set back so that `due` is further away than any wait we ever schedule (max_wait), the due time is pulled in."""
         while True:
             self.guard()
             self.heartbeat()
             remaining = due - self.clock()
+            if remaining > max_wait + 60:
+                due = self.clock() + max_wait
+                self._set("monitor_next_cycle_at", f"{due:.0f}")
+                remaining = max_wait
             if remaining <= 0:
-                return
+                return due
             self.sleep(min(STEP_SECONDS, remaining))
 
     def run(self, max_cycles=None):
         """Run until stopped. Returns the stop reason: 'stop requested' | 'max cycles' | 'stopped: <why>'."""
         self.acquire()
-        reason, cycles_done, failures = "stop requested", 0, int(self._get("monitor_failures", 0) or 0)
+        reason, cycles_done, failures = "stop requested", 0, int(_num(self._get("monitor_failures", 0)) or 0)
         try:
             self._set("monitor_running", "1")
             self._set("monitor_started_at", _iso(self.clock()))
             self._set("monitor_stop_reason", "")
             now = self.clock()
-            persisted = self._get("monitor_next_cycle_at")
-            due = sanitize_next(float(persisted) if persisted else None, now, self.rng, self.interval, self.jitter, self.first_delay_max)
+            persisted = _num(self._get("monitor_next_cycle_at"))
+            due = sanitize_next(persisted, now, self.rng, self.interval, self.jitter, self.first_delay_max)
             self._set("monitor_next_cycle_at", f"{due:.0f}")
+            max_wait = max(self.interval * (1 + self.jitter), 60 * max(self.backoff), self._budget_wait, 3600) * 1.5 + (self.first_delay_max or config.MONITOR_RESTART_DELAY_MAX)
             while True:
-                self._wait_until(due)
+                due = self._wait_until(due, max_wait)
                 if max_cycles is not None and cycles_done >= max_cycles:
                     reason = "max cycles"
                     break
@@ -195,6 +226,7 @@ class Monitor:
                                60 * self.backoff[min(failures - 1, len(self.backoff) - 1)])
                 else:  # budget: wait for the budget window, never an error
                     wait = max(next_delay(self.rng, self.interval, self.jitter), self._budget_wait)
+                    max_wait = max(max_wait, wait * 1.5 + 60)
                 self._set("monitor_failures", failures)
                 due = self.clock() + wait
                 self._set("monitor_next_cycle_at", f"{due:.0f}")
@@ -202,6 +234,9 @@ class Monitor:
             reason = f"stopped: {exc}"
             if "stop requested" not in str(exc):
                 self._alert(str(exc))
+        except KillFlagError as exc:  # a kill flag appeared inside a request: same as a flag found by the guard
+            reason = f"stopped: {exc}"
+            self._alert(str(exc))
         except BlockedError as exc:  # the block detector already raised the red alert, wrote BLOCKED.flag and told Discord
             reason = f"stopped: block detected ({exc})"
         except RealSiteRefused as exc:
@@ -244,11 +279,16 @@ class Monitor:
 def read_state(conn, data_dir, now=time.time):
     """Everything the dashboard shows about the monitor (read only)."""
     get = lambda k, d=None: checkpoints.get(conn, k, d)  # noqa: E731
-    heartbeat = get("monitor_heartbeat")
-    age = now() - float(heartbeat) if heartbeat else None
+    heartbeat = _num(get("monitor_heartbeat"))
+    age = max(0.0, now() - heartbeat) if heartbeat is not None else None
+    next_at = _num(get("monitor_next_cycle_at"))
+    try:
+        next_text = _iso(next_at) if next_at is not None else None
+    except (OverflowError, OSError, ValueError):
+        next_text = None
     held = lock_held(data_dir)
     return {"running": held, "heartbeat_age": age, "stale": bool(held and age is not None and age > 3 * STEP_SECONDS + 60),
             "started_at": get("monitor_started_at"), "last_cycle_at": get("monitor_last_cycle_at"),
-            "next_cycle_at": _iso(float(get("monitor_next_cycle_at"))) if get("monitor_next_cycle_at") else None,
+            "next_cycle_at": next_text,
             "last_error": get("monitor_last_error"), "last_result": get("monitor_last_result"), "cycles": get("monitor_cycles", "0"),
             "failures": get("monitor_failures", "0"), "stop_reason": get("monitor_stop_reason"), "flag": scan_flags(data_dir)}
