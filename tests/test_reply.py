@@ -39,7 +39,7 @@ class FakeSender:
             return OPEN
         return LOCKED if self.placeholder else "<p>nothing hidden</p>"
 
-    def post_reply(self, url, page_html, text):
+    def post_reply(self, url, page_html, text, thread_id=None):
         if self.raise_block:
             raise block_detector.BlockedError("captcha")
         if self.fail_post:

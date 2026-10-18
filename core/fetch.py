@@ -139,6 +139,10 @@ def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
         else:
             response = session.context.request.get(current, max_redirects=0, headers={"accept-encoding": "identity"})
         location = response.headers.get("location")
+        if response.status in (307, 308) and method == "POST":
+            if location:  # a hostile target is still reported as a guard refusal first
+                site_guard.check_url_allowed(urljoin(current, location), "POST", data_dir=data_dir, sample_mode=sample_mode, allow_login_post=allow_login_post)
+            raise UnsafeRedirect(f"POST answered HTTP {response.status}: not replayed")
         if response.status in REDIRECT_STATUSES and location:
             hops.append(current)
             current = urljoin(current, location)
@@ -173,6 +177,11 @@ def _check_size(response, body=None):
         raise ResponseTooLarge(f"response declares {declared} bytes (cap {MAX_RESPONSE_BYTES})")
     if body is not None and len(body) > MAX_RESPONSE_BYTES:
         raise ResponseTooLarge(f"response has {len(body)} bytes (cap {MAX_RESPONSE_BYTES})")
+
+
+class UnsafeRedirect(RuntimeError):
+    """A POST was answered with 307/308 (which means: send the same POST again). It is never replayed (L6-08): one logical reply must
+    be exactly one POST. The caller treats it as 'sent, result unknown' (fail closed)."""
 
 
 class SiteRequestError(RuntimeError):

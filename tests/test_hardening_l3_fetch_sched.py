@@ -93,7 +93,7 @@ def test_post_redirect_chain_is_bounded(site):
     class Req:
         def post(self, url, form=None, max_redirects=0, headers=None):
             calls.append(url)
-            return type("R", (), {"status": 307, "headers": {"location": "/again"}, "text": lambda s: "", "body": lambda s: b""})()
+            return type("R", (), {"status": 302, "headers": {"location": "/again"}, "text": lambda s: "", "body": lambda s: b""})()
         get = post
     session = type("S", (), {"context": type("C", (), {"request": Req()})()})()
     with pytest.raises(site_guard.RealSiteRefused, match="too many redirects"):
