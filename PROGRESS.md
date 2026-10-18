@@ -483,3 +483,24 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 614 passed
 - Decisions: D-053
 - Next: owner decision
+
+## [2026-10-18 18:56] Phase 13 -- Steps 1-3: backup tool (restore tested), agent interpreter decision D-
+- What: Steps 1-3: backup tool (restore tested), agent interpreter decision D-054, login cap global
+- Files: tools/backup_db.py adapters/darkforums/auth.py core/request_budget.py scripts/login_manual.py requirements.txt tests/test_backup.py tests/test_login_cap.py
+- Tests: pytest targeted: 6 + 4 passed
+- Decisions: D-054
+- Next: step 4
+
+## [2026-10-18 18:56] Phase 13 -- Steps 4-5: image caps 3/9 + image_analysis_log.jsonl; agents only as t
+- What: Steps 4-5: image caps 3/9 + image_analysis_log.jsonl; agents only as tools/worker.py subprocesses (clean env, alerts, consumer rules)
+- Files: core/image_fetch.py core/agent_runner.py core/agent_results.py core/agent_db.py tools/run_agents.py core/fetch.py acceptance_hooks.py tests/test_image_fetch.py tests/test_agent_runner.py
+- Tests: pytest targeted: 7 + 9 passed; offline worker smoke on synthetic rows OK
+- Decisions: D-055
+- Next: step 6
+
+## [2026-10-18 18:56] Phase 13 -- Steps 6-8: signed gate/reply flags + open_pilot_gate.py + PILOT_DONE f
+- What: Steps 6-8: signed gate/reply flags + open_pilot_gate.py + PILOT_DONE from code; Discord policy; reply preflight, no 307 replay, exact reply form, atomic caps, stop after 3 failures
+- Files: core/site_guard.py core/config.py tools/open_pilot_gate.py core/palestine_notify.py tools/preflight_reply.py adapters/darkforums/reply.py core/fetch.py tests/test_pilot_gate.py tests/test_discord_policy.py tests/test_step8.py
+- Tests: full suite: 681 passed
+- Decisions: D-055 D-056 D-057
+- Next: acceptance phase 13

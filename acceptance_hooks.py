@@ -228,4 +228,15 @@ def run_worker_once(agent, db_path, agents_dir):
     """agent in {"image","link"}.  Launch the agent's tools/worker.py THROUGH YOUR REAL LAUNCHER as a subprocess
     (--db db_path --once) with agents_dir/<agent>_agent as its cwd.
     Return {"returncode": int, "summary": <the worker's LAST stdout line parsed as JSON>}."""
-    raise NotImplementedError
+    from pathlib import Path
+    from core import agent_runner
+    previous = os.environ.get("DARKWATCH_AGENTS_DIR")
+    os.environ["DARKWATCH_AGENTS_DIR"] = str(agents_dir)  # the REAL launcher resolves the agent root from here (never copied)
+    try:
+        result = agent_runner.run_worker(agent, str(db_path), args=("--once",), data_dir=Path(db_path).parent, timeout=600)
+    finally:
+        if previous is None:
+            os.environ.pop("DARKWATCH_AGENTS_DIR", None)
+        else:
+            os.environ["DARKWATCH_AGENTS_DIR"] = previous
+    return {"returncode": result.exit_code, "summary": result.summary}
