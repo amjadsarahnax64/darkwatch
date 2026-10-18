@@ -462,3 +462,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 568 passed
 - Decisions: D-051
 - Next: lens L5 scale/chaos
+
+## [2026-10-18 15:18] Phase 12 -- Hardening lens L5 scale/chaos fixes + tests; full suite once
+- What: Hardening lens L5 scale/chaos fixes + tests; full suite once
+- Files: core/fetch.py core/live_monitor.py dashboard/ tools/run_backfill.py adapters/darkforums/reply.py tests/test_hardening_l5.py ../supervisor/HARDENING/
+- Tests: pytest 577 passed
+- Decisions: D-052
+- Next: acceptance phase 12, Arabic summary
