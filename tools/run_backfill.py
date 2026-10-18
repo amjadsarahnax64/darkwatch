@@ -57,7 +57,8 @@ def main(argv=None):
         return 2
     # scaled delays only against the local mock (tests); a real host always uses the full delays
     scale = float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")) if site_guard.is_loopback_host(urlparse(args.base_url).hostname) else 1.0
-    rate_limiter.configure(None, scale=scale)
+    args.data_dir = args.data_dir or str(Path(args.db).parent)  # limiter + budget files live next to the database
+    rate_limiter.configure(args.data_dir, scale=scale)
     stop = {"flag": False}
     def on_signal(signum, _frame):
         if stop["flag"]:

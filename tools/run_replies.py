@@ -38,7 +38,8 @@ def main(argv=None):
     except (block_detector.BlockedError, site_guard.RealSiteRefused) as exc:
         print("REFUSED:", type(exc).__name__)
         return 2
-    rate_limiter.configure(None, scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")) if loopback else 1.0)
+    data_dir = args.data_dir or str(Path(args.db).parent)  # limiter + budget files live next to the database
+    rate_limiter.configure(data_dir, scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")) if loopback else 1.0)
     sel = {**selectors.load(), **(selectors.MOCK_REPLY_STRUCTURE if loopback else {})}  # send_reply picks by the LEAK's host anyway
     db.migrate_if_needed(args.db)
     conn = db.connect(args.db)
