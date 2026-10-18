@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timezone
 
 from core import config, geo, llm_client
-from core import checkpoints
+from core import block_detector, checkpoints
 from core.llm_client import LLMContentError, LLMUnavailableError
 from core.normalize import normalize_text
 
@@ -124,11 +124,12 @@ def latest_geo(conn, leak_id):
 MAX_DEEP_ATTEMPTS = 3
 
 
-def run_pending(conn, *, limit=None, call=None, model=None):
+def run_pending(conn, *, limit=None, call=None, model=None, data_dir=None):
     """Retry batch: palestine-labelled leaks (latest analysis) that still have no deep-analysis row."""
     rows = conn.execute("SELECT l.* FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM palestine_deep_analysis d WHERE d.leak_id = l.id) ORDER BY l.id").fetchall()
     summary = {"created": 0, "unavailable": 0, "failed": 0}
     for leak in rows:
+        block_detector.guard_all_flags(data_dir)  # L6-15
         if latest_geo(conn, leak["id"]) != geo.PALESTINE:
             continue
         key = f"deep_failed:{leak['id']}"

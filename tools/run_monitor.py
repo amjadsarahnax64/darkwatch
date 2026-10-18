@@ -158,7 +158,7 @@ def process_new_factory(args, data_dir):
     the full pass on revealed leaks and the Palestine pipeline."""
     def process_new(conn, new_ids):
         entries = watchlist.load_entries(conn)
-        done = leak_analyzer.run_preliminary(conn, entries).analyzed
+        done = leak_analyzer.run_preliminary(conn, entries, data_dir=data_dir).analyzed
         if args.with_replies:
             loopback = site_guard.is_loopback_host(urlparse(args.base_url).hostname)
             sel = {**selectors.load(), **(selectors.MOCK_REPLY_STRUCTURE if loopback else {})}
@@ -166,8 +166,8 @@ def process_new_factory(args, data_dir):
             with fetch.BrowserSession(args.session_path or auth.session_path()) as session:
                 summary = reply.run_reply_queue(conn, reply.HttpReplySender(session, sel=sel, data_dir=data_dir), sel=sel, data_dir=data_dir,
                                                 max_replies=5)
-            leak_analyzer.run_full(conn, entries)
-        palestine_pipeline.run_pending(conn)
+            leak_analyzer.run_full(conn, entries, data_dir=data_dir)
+        palestine_pipeline.run_pending(conn, data_dir=data_dir)
         return done
     return process_new
 

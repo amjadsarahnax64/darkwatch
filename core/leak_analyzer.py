@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from core import checkpoints, config, geo, llm_client, palestine_pipeline, reply_filter, watchlist
+from core import block_detector, checkpoints, config, geo, llm_client, palestine_pipeline, reply_filter, watchlist
 from core.llm_client import LLMContentError, LLMUnavailableError
 
 MAX_TEXT_CHARS = 6000
@@ -243,7 +243,7 @@ def _count_failure(conn, key, leak_id, label):
                          (f"{label} analysis unusable {count} times: needs manual review", leak_id))
 
 
-def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
+def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None, data_dir=None):
     """Analyse every leak that has no preliminary analysis yet. One bad item never stops the batch; three LLM
     outages in a row stop it (the rest is retried by the next run)."""
     entries = entries if entries is not None else watchlist.load_entries(conn)
@@ -256,6 +256,7 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
     result, outages = BatchResult(), 0
     result.gave_up = sorted(given_up)
     for leak in rows:
+        block_detector.guard_all_flags(data_dir)  # L6-15: BLOCKED.flag / any KILL_*.flag stops the batch before the next leak text is sent
         if leak["id"] in given_up:
             continue
         try:
@@ -280,7 +281,7 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
     return result
 
 
-def run_full(conn, entries=None, *, limit=None, call=None, model=None):
+def run_full(conn, entries=None, *, limit=None, call=None, model=None, data_dir=None):
     """FULL pass (pass_type='full') on every `revealed` leak that has no full analysis yet: the complete text (visible +
     revealed part), one LLM call, mandatory verbatim evidence, Israel signal re-checked. A revealed israel_only leak whose
     Palestine confidence reaches 0.70 is reclassified `palestine` (pipeline + alert); otherwise it stays israel_only,
@@ -293,6 +294,7 @@ def run_full(conn, entries=None, *, limit=None, call=None, model=None):
     result, outages = BatchResult(), 0
     result.gave_up = sorted(given_up)
     for leak in rows:
+        block_detector.guard_all_flags(data_dir)  # L6-15: BLOCKED.flag / any KILL_*.flag stops the batch before the next leak text is sent
         if leak["id"] in given_up:
             continue
         try:

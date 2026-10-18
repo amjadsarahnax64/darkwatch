@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import config, db, dedup, leak_analyzer, watchlist  # noqa: E402
+from core import block_detector, config, db, dedup, leak_analyzer, watchlist  # noqa: E402
 from scripts import seed_watchlist  # noqa: E402
 
 SYNTHETIC = [  # (label, origin, title, body)  -- all invented
@@ -65,7 +65,16 @@ def main(argv=None):
         print("nothing to do: pass --demo-synthetic or --db PATH")
         return 0
     print(f"proxy {config.LLM_PROXY_URL}; sensitive allow-list {', '.join(config.llm_sensitive_allowlist())}")
-    result = leak_analyzer.run_preliminary(conn, watchlist.load_entries(conn), limit=args.limit)
+    data_dir = Path(args.db).parent if args.db else None  # the flags of the database's own folder (L5-14)
+    try:
+        return _run(args, conn, labels, data_dir)
+    except block_detector.BlockedError as exc:
+        print("STOPPED:", type(exc).__name__, "- BLOCKED.flag or a KILL_*.flag exists; no further leak text is sent")
+        return 2
+
+
+def _run(args, conn, labels, data_dir):
+    result = leak_analyzer.run_preliminary(conn, watchlist.load_entries(conn), limit=args.limit, data_dir=data_dir)
     print(f"analyzed={result.analyzed} failed={len(result.failed)} unavailable={len(result.unavailable)} "
           f"queued={result.queued} archived={result.archived} stopped={result.stopped_reason}")
     for lid, reason in result.failed:
@@ -78,7 +87,7 @@ def main(argv=None):
         for lid, extra in hidden.items():
             conn.execute("UPDATE leaks SET description = description || ?, hidden_content_status = 'revealed' WHERE id = ?", (extra, lid))
         conn.commit()
-        full = leak_analyzer.run_full(conn, watchlist.load_entries(conn))
+        full = leak_analyzer.run_full(conn, watchlist.load_entries(conn), data_dir=data_dir)
         print(f"full pass: analyzed={full.analyzed} failed={len(full.failed)} unavailable={len(full.unavailable)} stopped={full.stopped_reason}")
         for lid, reason in full.failed:
             print(f"  failed leak {lid}: {reason}")
