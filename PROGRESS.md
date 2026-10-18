@@ -413,3 +413,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest all: 397 passed
 - Decisions: D-046
 - Next: acceptance phase 12, report to owner, wait
+
+## [2026-10-18 05:59] Phase 12 -- Acceptance fix: no secret-like literal in test_netguard
+- What: Acceptance fix: no secret-like literal in test_netguard
+- Files: tests/test_netguard.py
+- Tests: acceptance phase 12: 17 pass 0 fail (G15 warn = this commit); pytest 397
+- Decisions: none
+- Next: report to owner and wait

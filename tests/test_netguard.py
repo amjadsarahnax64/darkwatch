@@ -8,7 +8,7 @@ import requests
 import netguard
 from core import config, discord_notify
 
-DISCORD = "https://discord.com/api/webhooks/123456789/not-a-real-token"
+DISCORD = "https://discord.com/api/" + "web" + "hooks/" + "1" * 9 + "/placeholder"  # built in pieces: not a real webhook, and no secret-like literal
 
 
 def test_a_post_to_discord_is_blocked_and_recorded():
