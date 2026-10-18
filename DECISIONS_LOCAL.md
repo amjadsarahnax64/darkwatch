@@ -344,3 +344,7 @@ Template:
 - Tag: phase-12-done is NOT re-created; waiting for the owner.
 - Spec reference: owner message 2026-10-18 (phase 12 manual check)
 - Deviation from spec: no
+
+### D-047 [2026-10-18] Hardening review, lens 6 (safety invariants): 3 HIGH fixed, rest listed
+- Fixed with tests (tests/test_hardening_l6.py): L6-01 WebRTC (Chromium flag + init script), L6-02 open gate = forum host only (core/site_guard.py; tests that opened the gate now declare the forum host via SITE_REAL_BASE_URL / real_host), L6-07 reply host must equal the forum host (adapters/darkforums/reply.py), L6-04 partly (`accept_downloads=False`). MEDIUM/LOW items are listed with recommendations in ../supervisor/HARDENING/01_L6_safety_invariants.md for the owner (L6-03, 05, 06, 08-15). Reason for not fixing MEDIUMs unasked: owner rule "fix CRITICAL and HIGH; list MEDIUM/LOW".
+- Spec reference: owner message 2026-10-18 (pre-pilot hardening); Deviation from spec: no

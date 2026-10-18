@@ -128,6 +128,7 @@ def test_real_host_needs_gate_switch_and_owner_approved_wordings(conn, tmp_path,
     real_sel = {"hidden_content_css": ["div.hidden-lock"], "revealed_content_css": ["div.hidden-content"]}
     data_dir = tmp_path / "d"
     data_dir.mkdir()
+    monkeypatch.setattr("core.site_guard.real_host", lambda: "darkforums.example")  # the configured forum host (L6-07)
     approved = tmp_path / "approved.yaml"
     approved.write_text(config.REPLY_VARIANTS_FILE.read_text(encoding="utf-8").replace("approved_by_owner: false", "approved_by_owner: true").replace(
         'approved_sha256: ""', f'approved_sha256: "{reply_variants.wordings_hash(OWNER_WORDINGS)}"'), encoding="utf-8")

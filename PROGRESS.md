@@ -427,3 +427,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: clean workspace pytest 396 pass; acceptance 17/0
 - Decisions: none
 - Next: L6 safety invariants
+
+## [2026-10-18 07:30] Phase 12 -- Hardening lens L6: 3 HIGH fixed (WebRTC, gate=forum host only, reply h
+- What: Hardening lens L6: 3 HIGH fixed (WebRTC, gate=forum host only, reply host check)
+- Files: core/site_guard.py core/fetch.py adapters/darkforums/reply.py tests/test_hardening_l6.py tests/test_reply.py tests/test_fetch_guard.py ../supervisor/HARDENING/
+- Tests: pytest 401 passed
+- Decisions: D-047
+- Next: lens L2 pentest

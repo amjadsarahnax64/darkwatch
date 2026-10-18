@@ -52,7 +52,8 @@ class BrowserSession:
 
     def __enter__(self):
         self._pw = sync_playwright().start()
-        self._browser = self._pw.chromium.launch(headless=self.headless)
+        # L6-01: WebRTC sends UDP (STUN/ICE) straight from the browser process, past context.route; both measures are applied
+        self._browser = self._pw.chromium.launch(headless=self.headless, args=["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
         state = None
         if self.session_path and self.session_path.is_file():
             try:
@@ -62,9 +63,10 @@ class BrowserSession:
         # service workers could issue requests outside the route guard; WebSockets never reach
         # context.route, so they are intercepted and never connected to a server (the handler does
         # not call connect_to_server, so no WebSocket traffic leaves the browser)
-        options = {"service_workers": "block"}
+        options = {"service_workers": "block", "accept_downloads": False}  # L6-04: a page can never make the browser save a file
         self.context = self._browser.new_context(storage_state=state, **options) if state else self._browser.new_context(**options)
         self.context.route_web_socket("**/*", lambda ws: None)
+        self.context.add_init_script("try { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; } catch (e) {}")
         return self
 
     def __exit__(self, *exc):

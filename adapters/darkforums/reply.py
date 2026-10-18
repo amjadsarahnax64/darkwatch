@@ -138,6 +138,8 @@ def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=
     if real_host:
         if not site_guard.gate_open(data_dir):
             return _refuse(conn, leak, "pilot gate closed for a real host", attention=False)
+        if urlparse(url).hostname != site_guard.real_host():  # L6-07: a scraped URL never decides where a reply goes
+            return _refuse(conn, leak, "thread URL host is not the configured forum host")
         if not config.reply_allowed():
             return _refuse(conn, leak, "auto-reply switch off or killed", attention=False)
         if not reply_variants.is_approved(variants_path):

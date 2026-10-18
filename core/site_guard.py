@@ -66,7 +66,11 @@ def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, al
     if is_loopback_host(host):
         return
     if gate_open(data_dir):
-        return
+        # L6-02: an open gate allows the FORUM host only (exactly SITE_REAL_BASE_URL's hostname), never "every host":
+        # a redirect, a tracker, a scraped link or a wrong --base-url pointing elsewhere stays refused.
+        if host and host == real_host():
+            return
+        raise RealSiteRefused(f"host {host!r} is not the configured forum host: refused even with the gate open")
     if sample_mode and host and host == real_host():
         method = method.upper()
         if method == "GET" or (method == "POST" and allow_login_post):
