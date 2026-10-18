@@ -12,6 +12,7 @@ aborted (leak images and links are never fetched by the browser). External non-d
 sub-resources are aborted silently; a navigation to a refused host raises RealSiteRefused.
 """
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
@@ -173,6 +174,16 @@ def _check_size(response, body=None):
         raise ResponseTooLarge(f"response has {len(body)} bytes (cap {MAX_RESPONSE_BYTES})")
 
 
+class SiteRequestError(RuntimeError):
+    """A browser-level failure (connection refused, timeout, target closed) with a message that cannot contain cookies or headers."""
+
+
+def _safe_error_text(exc):
+    first = (str(exc).strip().splitlines() or [""])[0]  # the call log (headers, cookies) starts on the lines after the first
+    first = re.sub(r"(?i)(cookie|authorization|set-cookie)\s*[:=]\s*\S+", r"\1: [removed]", first)
+    return f"{type(exc).__name__}: {first[:200]}"
+
+
 class HttpStatusError(RuntimeError):
     """A read answered with an HTTP error status (404/5xx ...): an item / cycle failure, never an empty page (L5-02)."""
 
@@ -253,6 +264,8 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
         monitor.check({"status": result.status, "url": url, "final_url": result.final_url,
                        "html": result.html, "logged_in": logged_in})
         return result
+    except PlaywrightError as exc:
+        raise SiteRequestError(_safe_error_text(exc)) from None  # L2-10: the browser's call log contains the request headers (cookies)
     finally:
         if own:
             session.__exit__(None, None, None)

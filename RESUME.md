@@ -36,4 +36,5 @@ Checkpoints (update after each lens):
 - ROUND 2 (c) L6-15/L5-14 DONE+committed (batches call guard_all_flags per leak, data_dir param; run_analysis exits 2). NEXT: (d) response size cap in fetch route handler.
 - ROUND 2 (d) L2-06/L5-08 DONE (fetch: accept-encoding identity, ResponseTooLarge, MAX_RESPONSE_BYTES 8 MB, route.fetch timeout; tests/test_hardening_r2d.py). NEXT: (e) LLM total deadline + stop.
 - ROUND 2 (e) L4-07/L4-08 DONE+committed (llm_client: worker-thread call with 0.5 s interrupt polling, INTERRUPT hook set by run_monitor, total deadline LLM_TOTAL_DEADLINE_S=300, streamed reply capped 4 MB + total time; analysis re-raises BlockedError/MonitorStop; KILL_LLM_MISMATCH.flag now stops sensitive calls via guard_all_flags). NEXT: (f) monitor.log + cookie text; then D-053, full suite once, ONE auditor.
+- ROUND 2 (f) DONE (monitor.log lines, SiteRequestError sanitised), D-053 written. NEXT: full suite ONCE, commit, ONE auditor on changed files only (git diff 6572042..HEAD names), fix findings, report. No tag/push/phase 13.
 

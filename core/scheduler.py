@@ -12,6 +12,7 @@ Rules (owner, phase 12):
   remainder (keeps BACKFILL_HOURLY_RESERVE requests for live) in slices of BACKFILL_SLICE_REQUESTS.
 """
 import fcntl
+import logging
 import glob
 import json
 import os
@@ -28,6 +29,7 @@ from core.live_monitor import FATAL, MonitorDone, MonitorStop
 from core.request_budget import BudgetExhausted, PilotCapReached
 from core.site_guard import RealSiteRefused
 
+log = logging.getLogger("darkwatch.monitor")
 LOCK_NAME, PID_NAME = "monitor.lock", "monitor.pid"
 STEP_SECONDS = 5  # the longest uninterrupted sleep: flags and stop requests are noticed within this time
 KEYS = ("monitor_running", "monitor_heartbeat", "monitor_started_at", "monitor_last_cycle_at", "monitor_next_cycle_at",
@@ -209,6 +211,7 @@ class Monitor:
         try:
             self._set("monitor_running", "1")
             self._set("monitor_started_at", _iso(self.clock()))
+            log.info("monitor started (interval %s s)", self.interval)
             self._set("monitor_stop_reason", "")
             now = self.clock()
             persisted = _num(self._get("monitor_next_cycle_at"))
@@ -256,6 +259,7 @@ class Monitor:
         except KeyboardInterrupt:
             reason = "stopped: hard stop"
         finally:
+            log.info("monitor ended: %s", reason)
             for key, value in (("monitor_running", "0"), ("monitor_stop_reason", reason)):
                 try:
                     self._set(key, value)
@@ -279,13 +283,16 @@ class Monitor:
             raise MonitorDone(str(exc)) from None
         except BudgetExhausted as exc:
             self._budget_wait = exc.retry_after
+            log.info("cycle waits for the read budget: %s", exc.which)
             self._set("monitor_last_error", f"budget: {exc.which}")
             self._set("monitor_last_cycle_at", _iso(started))
             return "budget"
         except Exception as exc:  # noqa: BLE001 - a transient problem (network, 5xx, proxy down): back off, count, maybe stop
+            log.warning("cycle failed: %s: %s", type(exc).__name__, str(exc).replace("\n", " ")[:200])  # L4-12 (messages are ours; browser errors are sanitised)
             self._set("monitor_last_error", type(exc).__name__)
             self._set("monitor_last_cycle_at", _iso(started))
             return "failed"
+        log.info("cycle ok: %s", json.dumps(result, default=str)[:300] if isinstance(result, dict) else str(result)[:300])
         self._set("monitor_last_error", "")
         self._set("monitor_last_cycle_at", _iso(started))
         self._set("monitor_cycles", int(self._get("monitor_cycles", 0) or 0) + 1)

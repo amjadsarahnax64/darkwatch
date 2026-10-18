@@ -209,6 +209,8 @@ def cmd_start(args):
             list_source, thread_source = run_backfill.make_sources(session, args.base_url, args.list_path, data_dir=data_dir, monitor=strict)
             return make_cycle(conn, site_id, list_source, thread_source, data_dir=data_dir, process_new=None if args.no_analysis else process_new_factory(args, data_dir),
                               with_backfill=args.with_backfill, backfill_max_pages=args.backfill_max_pages, pilot=args.pilot)(guard)
+    import logging
+    logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(asctime)s %(levelname)s %(name)s: %(message)s", force=True)  # background: stdout is data/logs/monitor.log (L4-12)
     mon = scheduler.Monitor(data_dir, conn, cycle, interval=args.interval, notify=notifier, first_delay_max=args.first_delay_max)
     mon.install_signal_handlers()
     try:
