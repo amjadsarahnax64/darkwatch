@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from core import config, geo, llm_client
 from core import block_detector, checkpoints
+from core.live_monitor import MonitorStop
 from core.llm_client import LLMContentError, LLMUnavailableError
 from core.normalize import normalize_text
 
@@ -98,6 +99,8 @@ def run_pipeline(conn, leak, text, *, severity_score=None, call=None, model=None
     except LLMUnavailableError:
         result["deep"] = "unavailable"  # the alert exists; the next batch run fills in the deep analysis
         return result
+    except (block_detector.BlockedError, MonitorStop):
+        raise
     except Exception:  # noqa: BLE001
         return result
     try:

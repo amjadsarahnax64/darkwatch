@@ -79,6 +79,7 @@ def llm_sensitive_allowlist():
 
 LLM_ATTEMPTS_PER_MODEL = 3
 LLM_TIMEOUT_S = 120
+LLM_TOTAL_DEADLINE_S = 300  # hard limit for ONE call_llm (all attempts and models together)
 
 # --- kill switches (constants above + flag files) -----------------------------------------------
 def is_killed(name):

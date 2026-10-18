@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from core import config, db, dedup, leak_analyzer, llm_client
+from core import block_detector, config, db, dedup, leak_analyzer, llm_client
 from core.model_health import ModelHealth
 from adapters.darkforums.thread_scraper import ThreadData
 
@@ -29,7 +29,7 @@ def test_L6_13_after_a_wrong_model_answer_no_leak_text_is_sent_again(tmp_path):
         sent.append(1)
         return "x", "openai/gpt-oss-20b"
     for _ in range(3):
-        with pytest.raises(llm_client.ModelMismatchError):
+        with pytest.raises((llm_client.ModelMismatchError, block_detector.BlockedError)):  # 1st: the mismatch; then the KILL flag stops it
             llm_client.call_llm(ALLOWED, [{"role": "user", "content": "LEAK"}], chain=[ALLOWED], transport=wrong, sleep=lambda s: None,
                                 health=ModelHealth(tmp_path / "h.db"))
     assert len(sent) == 1  # the flag stops every later sensitive call before anything is sent
@@ -54,7 +54,10 @@ def test_L6_13_a_misrouting_proxy_is_not_resent_every_cycle_by_the_analysis_batc
     llm_client._http_transport = wrong
     try:
         for _ in range(3):
-            leak_analyzer.run_preliminary(conn, [])
+            try:
+                leak_analyzer.run_preliminary(conn, [])
+            except block_detector.BlockedError:
+                pass  # the KILL_LLM_MISMATCH flag stops the batch (and the monitor) at once
     finally:
         llm_client._http_transport = real
     assert len(sent) == 1

@@ -13,7 +13,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from core import block_detector, checkpoints, config, geo, llm_client, palestine_pipeline, reply_filter, watchlist
+from core.live_monitor import MonitorStop
 from core.llm_client import LLMContentError, LLMUnavailableError
+
+_STOP = (block_detector.BlockedError, MonitorStop)  # a stop request / block is never an item failure (L4-07)
 
 MAX_TEXT_CHARS = 6000
 MAX_MATCH_CHARS = 20000  # watchlist/context matching never runs on more than this (cost grows with length)
@@ -186,6 +189,8 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         return Outcome("failed", leak["id"], reason=str(exc)[:200])
     except LLMUnavailableError as exc:
         return Outcome("unavailable", leak["id"], reason=str(exc)[:200])
+    except _STOP:
+        raise
     except Exception as exc:  # noqa: BLE001
         return Outcome("failed", leak["id"], reason=type(exc).__name__)
     try:
@@ -214,6 +219,8 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         try:
             pipeline = palestine_pipeline.run_pipeline(conn, leak, f"{leak['title'] or ''}\n\n{leak['description'] or ''}",
                                                        severity_score=data.get("severity_score"), call=call, model=model)
+        except _STOP:
+            raise
         except Exception:  # noqa: BLE001 - the analysis above is kept; run_pending retries the deep part
             pipeline = None
     if pass_type == "full":
@@ -261,6 +268,8 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None, da
             continue
         try:
             outcome = analyze_leak(conn, leak, entries, call=call, model=model)
+        except _STOP:
+            raise
         except Exception as exc:  # noqa: BLE001 - defensive: nothing may stop the batch
             outcome = Outcome("failed", leak["id"], reason=type(exc).__name__)
         if outcome.status == "analyzed":
@@ -299,6 +308,8 @@ def run_full(conn, entries=None, *, limit=None, call=None, model=None, data_dir=
             continue
         try:
             outcome = analyze_leak(conn, leak, entries, call=call, model=model, pass_type="full")
+        except _STOP:
+            raise
         except Exception as exc:  # noqa: BLE001
             outcome = Outcome("failed", leak["id"], reason=type(exc).__name__)
         if outcome.status == "analyzed":

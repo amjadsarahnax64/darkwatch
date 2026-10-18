@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from adapters.darkforums import auth, reply, selectors  # noqa: E402
-from core import block_detector, config, db, dedup, fetch, leak_analyzer, palestine_pipeline, rate_limiter, request_budget, scheduler, site_guard, watchlist  # noqa: E402
+from core import llm_client, block_detector, config, db, dedup, fetch, leak_analyzer, palestine_pipeline, rate_limiter, request_budget, scheduler, site_guard, watchlist  # noqa: E402
 from core import backfill_eta  # noqa: E402
 from core.monitor_cycle import make_cycle  # noqa: E402
 from tools import run_backfill  # noqa: E402
@@ -202,6 +202,7 @@ def cmd_start(args):
     notifier = file_notifier(args.notify_file) if args.notify_file else None  # None = the normal Discord alert
 
     def cycle(guard):
+        llm_client.INTERRUPT = guard  # a hung LLM call must not delay --stop or a KILL flag (L4-07)
         strict = block_detector.BlockMonitor(data_dir=data_dir, notify=notifier, detector=block_detector.BlockDetector(status_streak_limit=0))
         auth.ensure_session(session_path, base_url=args.base_url, data_dir=data_dir, monitor=strict, notify=notifier)
         with fetch.BrowserSession(session_path) as session:
