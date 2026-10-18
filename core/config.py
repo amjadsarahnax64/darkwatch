@@ -130,3 +130,7 @@ PILOT_MAX_PAGES = 1  # the pilot reads only the newest list page: it never walks
 IMAGE_MAX_PER_LEAK = 3  # images downloaded / enqueued per real leak
 IMAGE_MAX_TOTAL = 9  # lifetime total of real-leak images for the pilot (persisted counter, reset only by the owner)
 IMAGE_LOG_NAME = "image_analysis_log.jsonl"  # append-only, in the data dir; never image bytes, never OCR text
+
+# --- Discord policy (P12-E): immediate alert ONLY for critical Palestine leaks, rate-capped; everything else stays on the dashboard ---
+DISCORD_PALESTINE_MAX_PER_HOUR = 5
+DISCORD_PALESTINE_MAX_PER_DAY = 20

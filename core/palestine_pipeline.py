@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timezone
 
 from core import config, geo, llm_client
-from core import block_detector, checkpoints
+from core import block_detector, checkpoints, palestine_notify
 from core.live_monitor import MonitorStop
 from core.llm_client import LLMContentError, LLMUnavailableError
 from core.normalize import normalize_text
@@ -46,7 +46,7 @@ def evidence_in_text(evidence, text):
     return ev in body or fuzz.partial_ratio(ev[:200], body) >= 90
 
 
-def raise_alert(conn, leak, severity_score):
+def raise_alert(conn, leak, severity_score, *, data_dir=None):
     """One palestine_leak alert per leak (INSERT OR IGNORE + the unique index). Returns True if a new alert was created."""
     severity = "critical" if (severity_score or 0) >= CRITICAL_SEVERITY else "normal"
     title = re.sub(r"[<>\x00-\x1f]", " ", leak["title"] or "")[:150]  # plain text only (the dashboard must still escape it)
@@ -55,6 +55,8 @@ def raise_alert(conn, leak, severity_score):
                            (leak["id"], severity, f"Palestinian leak detected: {title}", _now()))
         if cur.rowcount == 0 and severity == "critical":  # a later pass found it worse: upgrade, never downgrade
             conn.execute("UPDATE alerts SET severity = 'critical' WHERE leak_id = ? AND alert_type = 'palestine_leak' AND severity = 'normal'", (leak["id"],))
+    if severity == "critical":
+        palestine_notify.notify_critical(conn, leak, severity_score, data_dir=data_dir)  # new or upgraded to critical; once per leak
     return cur.rowcount == 1
 
 

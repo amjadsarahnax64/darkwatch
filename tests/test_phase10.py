@@ -85,6 +85,7 @@ def test_no_discord_anywhere_in_analysis_code():
     for name in ("leak_analyzer.py", "palestine_pipeline.py", "geo.py"):
         text = (pathlib.Path(__file__).parent.parent / "core" / name).read_text().lower()
         assert "discord_notify" not in text and "send_alert" not in text  # leak output goes to the dashboard only
+    # the single exception (P12-E, step 7): core/palestine_notify.py sends one compact id/score line for CRITICAL Palestine leaks
 
 
 # ---------------------------------------------------------------- full pass --------------------------------------------

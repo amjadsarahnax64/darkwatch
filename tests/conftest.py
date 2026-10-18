@@ -67,3 +67,10 @@ def _clear_llm_mismatch_flag():
     flag.unlink(missing_ok=True)
     yield
     flag.unlink(missing_ok=True)
+
+
+@pytest.fixture(autouse=True)
+def _no_discord_from_the_pipeline(monkeypatch):
+    """The Palestine pipeline's Discord policy (P12-E) must never reach the network in a test: the default notifier is replaced."""
+    from core import palestine_notify
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda message: True)
