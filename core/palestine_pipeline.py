@@ -11,7 +11,8 @@ import re
 from datetime import datetime, timezone
 
 from core import config, geo, llm_client
-from core.llm_client import LLMUnavailableError
+from core import checkpoints
+from core.llm_client import LLMContentError, LLMUnavailableError
 from core.normalize import normalize_text
 
 MAX_TEXT_CHARS = 6000
@@ -91,6 +92,9 @@ def run_pipeline(conn, leak, text, *, severity_score=None, call=None, model=None
                 {"role": "user", "content": "<<<POST\n" + _window(text).replace("POST>>>", "POST>> >") + "\nPOST>>>"}]
     try:
         reply = call(model or config.llm_text_chain()[0], messages, 1500, sensitive=True)
+    except LLMContentError:
+        result["deep"] = "failed"
+        return result
     except LLMUnavailableError:
         result["deep"] = "unavailable"  # the alert exists; the next batch run fills in the deep analysis
         return result
@@ -117,6 +121,9 @@ def latest_geo(conn, leak_id):
     return row[0] if row else None
 
 
+MAX_DEEP_ATTEMPTS = 3
+
+
 def run_pending(conn, *, limit=None, call=None, model=None):
     """Retry batch: palestine-labelled leaks (latest analysis) that still have no deep-analysis row."""
     rows = conn.execute("SELECT l.* FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM palestine_deep_analysis d WHERE d.leak_id = l.id) ORDER BY l.id").fetchall()
@@ -124,10 +131,20 @@ def run_pending(conn, *, limit=None, call=None, model=None):
     for leak in rows:
         if latest_geo(conn, leak["id"]) != geo.PALESTINE:
             continue
+        key = f"deep_failed:{leak['id']}"
+        if int(checkpoints.get(conn, key, 0) or 0) >= MAX_DEEP_ATTEMPTS:
+            continue  # gave up (flagged for the owner below): the leak text is not sent again every cycle (L4-05)
         if limit and sum(summary.values()) >= limit:
             break
         outcome = run_pipeline(conn, leak, f"{leak['title'] or ''}\n\n{leak['description'] or ''}", call=call, model=model)["deep"]
         summary["created" if outcome in ("created", "updated") else outcome] += 1
+        if outcome == "failed":
+            count = int(checkpoints.get(conn, key, 0) or 0) + 1
+            checkpoints.set(conn, key, count)
+            if count >= MAX_DEEP_ATTEMPTS:
+                with conn:
+                    conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = ? WHERE id = ?",
+                                 (f"deep analysis unusable {count} times: needs manual review (the alert exists)", leak["id"]))
         if outcome == "unavailable":
             break
     return summary

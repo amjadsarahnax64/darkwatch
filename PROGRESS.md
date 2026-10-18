@@ -455,3 +455,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 560 passed
 - Decisions: D-050
 - Next: lens L4 SRE fault injection
+
+## [2026-10-18 14:17] Phase 12 -- Hardening lens L4 SRE: 6 HIGH fixed (pending after kill, lost links, p
+- What: Hardening lens L4 SRE: 6 HIGH fixed (pending after kill, lost links, poison leak, scheduler state writes, deep retry cap, limiter clock step)
+- Files: core/dedup.py core/leak_analyzer.py core/live_monitor.py core/llm_client.py core/palestine_pipeline.py core/rate_limiter.py core/scheduler.py tests/test_hardening_l4.py ../supervisor/HARDENING/
+- Tests: pytest 568 passed
+- Decisions: D-051
+- Next: lens L5 scale/chaos

@@ -60,6 +60,8 @@ def wait_turn(kind, rng=random.uniform, sleep=time.sleep, now=time.time):
         conn.execute("BEGIN EXCLUSIVE")
         last = conn.execute("SELECT last_request_at FROM site_rate_limiter WHERE id = 1").fetchone()[0]
         started = now()
+        if last > started + 4 * KIND_RANGES[kind][1]:  # L4-06: a wall clock that stepped back (NTP, WSL resume) must not freeze the caller
+            last = started
         slot = max(started, last + delay)
         conn.execute("UPDATE site_rate_limiter SET last_request_at = ? WHERE id = 1", (float(slot),))
         conn.execute("COMMIT")

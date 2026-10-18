@@ -15,6 +15,7 @@ import fcntl
 import glob
 import json
 import os
+import sqlite3
 import random
 import signal
 import time
@@ -110,7 +111,15 @@ class Monitor:
 
     # ---------------------------------------------------------------- state (database) ---------------------------------
     def _set(self, key, value):
-        checkpoints.set(self.conn, key, value)
+        """State write. A failing state database (disk full, locked for ever, read-only) must not kill the monitor silently (L4-04):
+        a single failure is tolerated, the third in a row ends the monitor with an alert (MonitorStop)."""
+        try:
+            checkpoints.set(self.conn, key, value)
+            self._state_errors = 0
+        except sqlite3.Error as exc:
+            self._state_errors = getattr(self, "_state_errors", 0) + 1
+            if self._state_errors >= 3:
+                raise MonitorStop(f"state database not writable ({type(exc).__name__}: {str(exc)[:80]})") from None
 
     def _get(self, key, default=None):
         return checkpoints.get(self.conn, key, default)
@@ -247,8 +256,11 @@ class Monitor:
         except KeyboardInterrupt:
             reason = "stopped: hard stop"
         finally:
-            self._set("monitor_running", "0")
-            self._set("monitor_stop_reason", reason)
+            for key, value in (("monitor_running", "0"), ("monitor_stop_reason", reason)):
+                try:
+                    self._set(key, value)
+                except Exception:  # noqa: BLE001 - best effort: release() below MUST always run
+                    pass
             self.release()
         return reason
 

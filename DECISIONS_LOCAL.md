@@ -358,3 +358,6 @@ Template:
 
 ### D-050 [2026-10-18] Hardening review, lens 3 (engineer + mutation testing)
 - 296 mutants (in clones only; the source tree is never mutated); 94 survived the old suite; 9 new test files (115 cases, tests/test_hardening_l3_*.py) kill 91, 3 are equivalent. Fixed: dashboard EXPECTED_PORT with port 0 (L3-02), BudgetExhausted caught in run_backfill/run_replies (L3-06), explicit raise instead of assert for the proxy-port guard (L3-10). Rest (L3-03/04/05/07/08/09) listed with recommendations in ../supervisor/HARDENING/04_L3_engineer_mutation.md. Spec reference: owner message 2026-10-18; Deviation from spec: no
+
+### D-051 [2026-10-18] Hardening review, lens 4 (SRE): 6 HIGH fixed
+- L4-01 (pending leaks re-analysed), L4-02 (core/dedup.reconcile_links + `links_done:*` checkpoints, called at the start of each live cycle), L4-03 (LLMContentError = item failure, capped), L4-04 (scheduler state writes tolerant, 3rd failure stops with alert, release() always runs), L4-05 (deep analysis cap 3), L4-06 (limiter clock-step reset). Tests: tests/test_hardening_l4.py (8). MEDIUM/LOW in ../supervisor/HARDENING/05_L4_SRE.md with recommendations; the backup/restore procedure (Python sqlite3 backup API) and the RUNBOOK discrepancies are recorded there. Spec reference: owner message 2026-10-18; Deviation from spec: no

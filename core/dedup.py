@@ -8,7 +8,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from core import agent_db
+from core import agent_db, checkpoints
 from core.normalize import normalize_text
 
 
@@ -42,6 +42,58 @@ def _enqueue_links(conn, leak_id, links):
         except Exception:  # noqa: BLE001
             errors += 1
     return errors
+
+
+def _links_marker(leak_id, found_in):
+    return f"links_done:{found_in}:{leak_id}"
+
+
+def reconcile_links(conn, limit=500):
+    """L4-02: links are enqueued AFTER the leak commit, one commit per link (the LinkAgent's own writer), so a kill in between used to
+    lose the rest for good (the thread is known and is never fetched again). A leak whose links are not marked complete is checked:
+    rows that are missing (counted in order, they are written in order) are added, then the leak is marked complete. Returns the
+    number of links added. Visible links come from raw other_links_raw, hidden ones from hidden_links_raw."""
+    added = 0
+    rows = conn.execute(
+        "SELECT l.id, r.other_links_raw, r.hidden_links_raw FROM leaks l JOIN raw_leaks r ON r.id = l.raw_leak_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM checkpoints c WHERE c.key = 'links_done:visible:' || l.id) "
+        "AND r.other_links_raw IS NOT NULL AND r.other_links_raw != '[]' ORDER BY l.id LIMIT ?", (limit,)).fetchall()
+    for leak_id, visible_raw, _hidden in rows:
+        try:
+            links = [u for u in json.loads(visible_raw) if isinstance(u, str) and u.strip()]
+        except ValueError:
+            links = []
+        have = conn.execute("SELECT COUNT(*) FROM leak_links WHERE leak_id = ? AND found_in = 'visible'", (str(leak_id),)).fetchone()[0]
+        errors = 0
+        if have < len(links):
+            for url in links[have:]:
+                try:
+                    agent_db.enqueue_link(conn, leak_id, "visible", url)
+                    added += 1
+                except Exception:  # noqa: BLE001
+                    errors += 1
+        if not errors:
+            checkpoints.set(conn, _links_marker(leak_id, "visible"), "1")
+    hidden_rows = conn.execute(
+        "SELECT l.id, r.hidden_links_raw FROM leaks l JOIN raw_leaks r ON r.id = l.raw_leak_id "
+        "WHERE l.hidden_content_status = 'revealed' AND r.hidden_links_raw IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM checkpoints c WHERE c.key = 'links_done:hidden:' || l.id) ORDER BY l.id LIMIT ?", (limit,)).fetchall()
+    for leak_id, hidden_raw in hidden_rows:
+        try:
+            links = [u for u in json.loads(hidden_raw).get("links", []) if isinstance(u, str) and u.strip()]
+        except (ValueError, AttributeError):
+            links = []
+        have = conn.execute("SELECT COUNT(*) FROM leak_links WHERE leak_id = ? AND found_in = 'hidden'", (str(leak_id),)).fetchone()[0]
+        errors = 0
+        for url in links[have:]:
+            try:
+                agent_db.enqueue_link(conn, leak_id, "hidden", url)
+                added += 1
+            except Exception:  # noqa: BLE001
+                errors += 1
+        if not errors:
+            checkpoints.set(conn, _links_marker(leak_id, "hidden"), "1")
+    return added
 
 
 def store_thread(conn, site_id, thread, scrape_run_id=None, origin="live"):
@@ -80,5 +132,7 @@ def store_thread(conn, site_id, thread, scrape_run_id=None, origin="live"):
              thread.download_link, thread.url, digest, json.dumps(thread.images), thread.hidden_content_status,
              origin, now, now)).lastrowid
     errors = _enqueue_links(conn, leak_id, thread.links)
+    if not errors:
+        checkpoints.set(conn, _links_marker(leak_id, "visible"), "1")  # complete: reconcile_links skips this leak
     conn.commit()
     return StoreResult("new", thread.source_post_id, raw_id, leak_id, twin[0] if twin else None, errors)

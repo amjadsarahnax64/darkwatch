@@ -27,6 +27,11 @@ class ModelMismatchError(LLMUnavailableError):
     """Real leak text came back from a model that is not on the allow-list (D-017, detection after the fact)."""
 
 
+class LLMContentError(LLMUnavailableError):
+    """Every answer was a 200 OK with no usable content (a content-filter refusal, an empty completion): the PROXY works, this item
+    does not. Callers count it as a failure of the item (capped), never as an outage that stops a whole batch (L4-03)."""
+
+
 class EmptyReply(Exception):
     """200 OK with no usable content: a content problem, not an outage (never charged to health)."""
 
@@ -90,8 +95,10 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
     base_url = base_url or config.LLM_PROXY_URL
     timeout = timeout or config.LLM_TIMEOUT_S
     errors = []
+    only_empty = True  # every failure so far was an EmptyReply
     for name in order:
         if not health.is_available(name):
+            only_empty = False
             errors.append(f"{name}: skipped (unhealthy)")
             continue
         for attempt in range(attempts):
@@ -109,6 +116,7 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
                 errors.append(f"{name}: {exc}")
                 break
             except requests.RequestException as exc:
+                only_empty = False
                 kind = _classify(exc)
                 health.record_failure(name, kind, f"{type(exc).__name__}")
                 errors.append(f"{name}: {kind}")
@@ -116,4 +124,6 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
                     break
                 if attempt < attempts - 1:
                     sleep((2 ** attempt) + random.uniform(0, 1))
+    if errors and only_empty:
+        raise LLMContentError("all models returned no usable content: " + "; ".join(errors))
     raise LLMUnavailableError("all models failed: " + "; ".join(errors))

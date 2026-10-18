@@ -75,6 +75,10 @@ def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pa
               newest_first=False, use_frontier=True):
     """One live cycle. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
     request (it raises MonitorStop on a kill flag). FATAL errors propagate; a bad thread is recorded and skipped."""
+    try:
+        dedup.reconcile_links(conn)  # L4-02: links a killed process never enqueued (cheap: only unmarked leaks)
+    except Exception:  # noqa: BLE001 - never stops the cycle
+        pass
     max_new = config.LIVE_MAX_NEW_THREADS if max_new is None else max_new
     max_pages = config.LIVE_MAX_GAP_PAGES if max_pages is None else max_pages
     result = CycleResult()

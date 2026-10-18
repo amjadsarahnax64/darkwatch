@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from core import checkpoints, config, geo, llm_client, palestine_pipeline, reply_filter, watchlist
-from core.llm_client import LLMUnavailableError
+from core.llm_client import LLMContentError, LLMUnavailableError
 
 MAX_TEXT_CHARS = 6000
 MAX_MATCH_CHARS = 20000  # watchlist/context matching never runs on more than this (cost grows with length)
@@ -182,6 +182,8 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
     chosen = model or config.llm_text_chain()[0]
     try:
         reply = call(chosen, messages, 1500, sensitive=True)  # real leak text: allow-listed models only (D-017)
+    except LLMContentError as exc:  # the proxy works but gave nothing usable for THIS leak: an item failure, counted and capped (L4-03)
+        return Outcome("failed", leak["id"], reason=str(exc)[:200])
     except LLMUnavailableError as exc:
         return Outcome("unavailable", leak["id"], reason=str(exc)[:200])
     except Exception as exc:  # noqa: BLE001
@@ -247,8 +249,10 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None):
     entries = entries if entries is not None else watchlist.load_entries(conn)
     given_up = {int(k.split(":", 1)[1]) for (k,) in conn.execute("SELECT key FROM checkpoints WHERE key LIKE 'analysis_failed:%' AND CAST(value AS INTEGER) >= ?",
                                                               (MAX_ANALYSIS_ATTEMPTS,))}
-    rows = conn.execute("SELECT l.* FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM leak_analysis a WHERE a.leak_id = l.id "
-                        "AND a.pass_type = 'preliminary') ORDER BY l.id" + (f" LIMIT {int(limit)}" if limit else "")).fetchall()
+    # L4-01: a leak that is still `pending` is (re-)analysed even if it already has a preliminary row: a kill between the analysis row
+    # and the reply decision would otherwise leave it pending for ever (the newest analysis row wins everywhere).
+    rows = conn.execute("SELECT l.* FROM leaks l WHERE l.hidden_content_status = 'pending' OR NOT EXISTS (SELECT 1 FROM leak_analysis a "
+                        "WHERE a.leak_id = l.id AND a.pass_type = 'preliminary') ORDER BY l.id" + (f" LIMIT {int(limit)}" if limit else "")).fetchall()
     result, outages = BatchResult(), 0
     result.gave_up = sorted(given_up)
     for leak in rows:

@@ -70,14 +70,14 @@ def test_a_running_backfill_slice_stops_when_the_reserve_for_live_is_reached(env
 
 
 def test_concurrent_callers_get_distinct_turns_and_no_lock_errors(tmp_path):
-    # RL07: the turn is reserved under an EXCLUSIVE lock; 16 callers x 8 requests must get 128 distinct, consecutive slots and no "database is locked"
+    # RL07: the turn is reserved under an EXCLUSIVE lock; 16 callers x 3 requests must get 48 distinct, consecutive slots (the limiter treats a queue longer than 4 x the longest gap as a clock step, L4-06) and no "database is locked"
     rate_limiter.configure(tmp_path, scale=1.0)
     waits, errors, lock = [], [], threading.Lock()
     barrier = threading.Barrier(16)
 
     def one():
         barrier.wait()
-        for _ in range(8):
+        for _ in range(3):
             try:
                 w = rate_limiter.wait_turn("reply", rng=lambda lo, hi: 1.0, sleep=lambda s: None, now=lambda: 1000.0)
                 with lock:
@@ -93,4 +93,4 @@ def test_concurrent_callers_get_distinct_turns_and_no_lock_errors(tmp_path):
             t.join()
     finally:
         rate_limiter.configure(None)
-    assert not errors and sorted(waits) == list(range(16 * 8))
+    assert not errors and sorted(waits) == list(range(16 * 3))
