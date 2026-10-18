@@ -6,3 +6,7 @@ python-dotenv==1.2.4
 PyYAML==6.0.3
 RapidFuzz==3.14.6
 requests==2.34.2
+# agent workers (light set, D-054): paddleocr / paddlepaddle / surya are NOT installed; the agents degrade gracefully
+pillow==13.0.0
+pytesseract==0.3.13
+python-magic==0.4.27
