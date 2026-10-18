@@ -1,11 +1,11 @@
 # RESUME -- where I am
 
 - Current phase: 12
-- Status: IN PROGRESS - monitor built and tested on the mock; acceptance phase 12 next
-- Last completed step: live monitor + scheduler + request budget + run_monitor tool + dashboard page + RUNBOOK_AR.md + tests (D-044)
-- Next exact action: full tests, acceptance phase 12, auditor (kill -9, double start, clock jumps, stale lock files), fix, proposer, tag_phase.sh 12, STOP, show the manual check list
+- Status: DONE - waiting for owner confirmation (P7.M1 is for after the pilot; N12.MC)
+- Last completed step: acceptance phase 12 PASS (18/18), audit 1 CRITICAL + 8 concerns fixed (D-045), proposals written (P12-A..E)
+- Next exact action: STOP; wait for the owner; then phase 13 (agents integration, then the PILOT in two stages, D-037/D-040). Nothing auto-starts; real site still closed
 - Files in flight: none (tests/fixtures/real_html/ stays untracked until the owner says)
-- Failing criteria now: unknown
-- Known issues / blockers: nothing auto-starts and nothing is scheduled (owner rule); real replies impossible (D-027); real backfill only after the pilot with a 20-page trial
-- Last acceptance run: phase 11 PASS
+- Failing criteria now: none (2 MANUAL pending)
+- Known issues / blockers: real replies impossible (real selectors empty, gate closed, D-027); image caps for the pilot (3 per leak, 9 total, logged); real leak text first reaches an LLM at the pilot (D-017); real backfill/live only after the pilot (20-page trial first); owner to decide proposals P12-A..E (preflight tool, pilot cap in the monitor, header status, backup tool, Discord rules)
+- Last acceptance run: phase 12 PASS
 - Owner confirmations so far: phases 1-11

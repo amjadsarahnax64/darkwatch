@@ -5,7 +5,7 @@ Source of criteria: `bash ../scripts/phase_section.sh 12`
 
 - [x] Phase 11 confirmed and tagged (146b8db)
 - [x] numbers proposed to the owner (D-044), live monitor + scheduler + budget + tool + dashboard page + RUNBOOK_AR.md + tests (mock only)
-- [ ] acceptance phase 12, auditor (kill -9, double start, clock jumps, stale locks), fix, proposer, tag_phase.sh 12
+- [x] acceptance phase 12 PASS, auditor (D-045), proposer, tag
 - [ ] show the owner the manual check list; N12.MC owner confirms phase 12
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
