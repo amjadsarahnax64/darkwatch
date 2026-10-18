@@ -30,4 +30,5 @@ Checkpoints (update after each lens):
 - LEAN MODE (owner): step 0 done (3a9017b), step 1 done (tests/test_hardening_l5.py, 9 pass). NEXT: step 2 triage table 06_L5 + D-052, step 3 full suite once, step 4 acceptance phase 12, step 5 Arabic summary. No subagents. No phase 13, no push.
 - step 2 done (06_L5_triage.md, D-052). NEXT: step 3 full suite once, step 4 acceptance phase 12, step 5 Arabic summary.
 - step 3 done: full suite 577 passed. NEXT: step 4 acceptance phase 12, step 5 Arabic summary.
+- step 4 done: acceptance phase 12 = 18/18, 0 warn, tree clean. HARDENING REVIEW COMPLETE (L6, L2, L1, L3, L4, L5 + clone). NEXT: wait for owner (phase-12-done tag untouched; no phase 13; no push).
 
