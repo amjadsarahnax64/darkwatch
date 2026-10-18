@@ -136,7 +136,7 @@ def test_monitor_replies_use_the_mock_structure_for_loopback_only_and_at_most_5_
     from core import db, leak_analyzer, palestine_pipeline, watchlist
     seen = _record_queue(monkeypatch)
     monkeypatch.setattr(watchlist, "load_entries", lambda conn: [])
-    monkeypatch.setattr(leak_analyzer, "run_preliminary", lambda conn, entries: types.SimpleNamespace(analyzed=0))
+    monkeypatch.setattr(leak_analyzer, "run_preliminary", lambda conn, entries, **k: types.SimpleNamespace(analyzed=0))
     monkeypatch.setattr(leak_analyzer, "run_full", lambda *a, **k: None)
     monkeypatch.setattr(palestine_pipeline, "run_pending", lambda *a, **k: None)
     for base, mock in ((FORUM, False), (config.MOCK_BASE_URL, True)):

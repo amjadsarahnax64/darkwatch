@@ -469,3 +469,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 577 passed
 - Decisions: D-052
 - Next: acceptance phase 12, Arabic summary
+
+## [2026-10-18 15:53] Phase 12 -- Hardening round 2 (a-f): LLM text controls, protected ports, flags in 
+- What: Hardening round 2 (a-f): LLM text controls, protected ports, flags in batches, size cap, LLM deadline, monitor.log, cookie text
+- Files: core/llm_client.py core/site_guard.py core/fetch.py core/leak_analyzer.py core/palestine_pipeline.py core/scheduler.py core/config.py tools/ tests/test_hardening_r2*.py DECISIONS_LOCAL.md
+- Tests: pytest full: 613 passed after one fake fix
+- Decisions: D-053
+- Next: one auditor on changed files
