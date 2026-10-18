@@ -208,6 +208,48 @@ def _default_monitor(data_dir):
     return _DEFAULT_MONITORS[key]
 
 
+MAX_IMAGE_BYTES = 8_000_000
+IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+
+
+class NotAnImage(RuntimeError):
+    """The answer is not an allowed image type or is too large: nothing is saved."""
+
+
+def fetch_image_bytes(url, *, session=None, session_path=None, data_dir=None, monitor=None, headless=True, logged_in=True):
+    """GET one image through the same safety chain as a page (flags, site guard, limiter + budget, block detector, size cap).
+    Returns (bytes, extension). Only png/jpeg/gif/webp up to MAX_IMAGE_BYTES; anything else raises NotAnImage / HttpStatusError."""
+    block_detector.guard_all_flags(data_dir)
+    site_guard.check_url_allowed(url, "GET", data_dir=data_dir)
+    monitor = monitor or _default_monitor(data_dir)
+    rate_limiter.wait_turn("read")
+    block_detector.guard_all_flags(data_dir)
+    own = session is None
+    session = session or BrowserSession(session_path, headless=headless)
+    if own:
+        session.__enter__()
+    try:
+        site_guard.note_real_request(url, data_dir)
+        try:
+            response = session.context.request.get(url, max_redirects=0, headers={"accept-encoding": "identity"})
+        except PlaywrightError as exc:
+            raise SiteRequestError(_safe_error_text(exc)) from None
+        monitor.check({"status": response.status, "url": url, "final_url": url, "html": "", "logged_in": logged_in})
+        if response.status >= 400 or response.status in REDIRECT_STATUSES:
+            raise HttpStatusError(f"HTTP {response.status}")
+        kind = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if kind not in IMAGE_TYPES:
+            raise NotAnImage(f"content type {kind[:30]!r} is not an allowed image type")
+        _check_size(response)
+        body = response.body()
+        if len(body) > MAX_IMAGE_BYTES:
+            raise NotAnImage(f"image larger than {MAX_IMAGE_BYTES} bytes")
+        return body, IMAGE_TYPES[kind]
+    finally:
+        if own:
+            session.__exit__(None, None, None)
+
+
 def fetch_page(url, *, kind="read", method="GET", data=None, session=None, session_path=None, headless=True,
                logged_in=False, data_dir=None, monitor=None, sample_mode=False, allow_login_post=False, pace=True):
     """Fetch one page through the full safety chain and return a FetchResult.

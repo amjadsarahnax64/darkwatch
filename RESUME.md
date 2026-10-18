@@ -1,7 +1,7 @@
 # RESUME -- where I am
 
 - Current phase: 13 (owner GO 2026-10-18, lean mode; steps in TODO.md)
-- Status: IN PROGRESS. Steps 1 (backup tool) and 2 (D-054: agents use the project .venv 3.11.9; installed pillow 13.0.0, pytesseract 0.3.13, python-magic 0.4.27 into .venv only) DONE. Step 3 (P5-C: login cap now persisted in request_budget.db lifetime_counters 'login_fail', reset by success or login_manual) DONE. Next: step 4 (image caps + image_analysis_log.jsonl)
+- Status: IN PROGRESS. Steps 1 (backup tool) and 2 (D-054: agents use the project .venv 3.11.9; installed pillow 13.0.0, pytesseract 0.3.13, python-magic 0.4.27 into .venv only) DONE. Step 3 (P5-C: login cap now persisted in request_budget.db lifetime_counters 'login_fail', reset by success or login_manual) DONE. Step 4 (core/image_fetch.py: caps 3/leak 9 total for REAL leaks, image_analysis_log.jsonl, fetch.fetch_image_bytes, agent_db.enqueue_image) DONE; dashboard /images page NOT built (lean; log is the meter). Next: step 5 (agent workers as subprocesses)
 - Rules of this phase: no gate opening, no real site, no push; one ChangeLog commit per step; full suite once at the end; then acceptance --phase 13, ONE auditor, proposer, tag_phase.sh 13, STOP.
 - Known issues: deferred hardening items go into steps 6-8 (L6-05/L1-09, L6-06, L6-08, L6-09/L2-09, L6-10, L5-03); open question for owner: exact model name the real proxy returns vs the allow-list (else KILL_LLM_MISMATCH.flag at the first pilot call)
 - Last acceptance run: phase 12 PASS (18/18); hardening round 1+2 done (docs: ../supervisor/HARDENING/)

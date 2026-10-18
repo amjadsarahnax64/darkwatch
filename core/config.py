@@ -122,3 +122,8 @@ BACKFILL_SLICE_REQUESTS = 40  # at most this many requests per backfill slice be
 PILOT_MAX_LEAKS = 3  # at most this many leaks stored during the whole pilot
 PILOT_MAX_REQUESTS = 25  # lifetime cap of site reads for the whole pilot (session checks + list pages + threads)
 PILOT_MAX_PAGES = 1  # the pilot reads only the newest list page: it never walks back and never backfills
+
+# --- images of REAL leaks (owner decision 5, D-040): hard caps, every analysis logged ----------------------------------------------
+IMAGE_MAX_PER_LEAK = 3  # images downloaded / enqueued per real leak
+IMAGE_MAX_TOTAL = 9  # lifetime total of real-leak images for the pilot (persisted counter, reset only by the owner)
+IMAGE_LOG_NAME = "image_analysis_log.jsonl"  # append-only, in the data dir; never image bytes, never OCR text
