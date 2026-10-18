@@ -124,6 +124,11 @@ def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=
     thread_id, url, site_id = leak["external_id"], leak["raw_url"], leak["site_id"]
     if conn.execute("SELECT 1 FROM site_interactions WHERE site_id = ? AND thread_id = ? AND action_type = 'reply' AND status = 'success'",
                     (site_id, thread_id)).fetchone():
+        if leak["hidden_content_status"] == reply_filter.QUEUED:
+            # L1-03: the reply went out but the reveal was never stored (crash between the two steps): never POST again, but do not
+            # leave the leak queued and invisible - mark it failed and tell the owner to check the thread by hand.
+            _mark_failed(conn, leak, "reply was sent earlier but its reveal was never stored: check the thread by hand")
+            _flag_attention(conn, leak, "reply was sent earlier but its reveal was never stored: check the thread by hand")
         return ReplyResult(False, "refused", "a reply to this thread already exists (never twice)")
     if conn.execute("SELECT 1 FROM reply_claims WHERE site_id = ? AND thread_id = ?", (site_id, thread_id)).fetchone():
         return _refuse(conn, leak, "an earlier reply attempt on this thread may have been sent (claim without result): manual review")

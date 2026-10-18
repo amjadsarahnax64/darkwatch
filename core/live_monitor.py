@@ -63,6 +63,14 @@ def catch_up(fetch_items, key, is_known, max_pages, start_page=1, report=None):
     return fetched, new
 
 
+def adopt_row_identity(data, row):
+    """L1-01: the identity of a leak is the id of its LIST ROW (what `known()` and the catch-up compare). A thread page without a
+    reply form / ?tid= produced `t-` and silently collided with every other such thread; a page id that differed from the row id made
+    the row look unknown for ever (re-fetched every cycle). The row's id always wins."""
+    data.source_post_id, data.tid = row.source_post_id, row.tid
+    return data
+
+
 def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
               newest_first=False, use_frontier=True):
     """One live cycle. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
@@ -105,7 +113,7 @@ def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pa
     for row in (todo if newest_first else todo[:max_new]):
         guard()
         try:
-            data = thread_source(row)
+            data = adopt_row_identity(thread_source(row), row)
             data.views, data.replies = row.views, row.replies
             stored = dedup.store_thread(conn, site_id, data, origin="live")
         except FATAL:

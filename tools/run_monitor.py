@@ -109,6 +109,8 @@ def cmd_reset_pilot(args):
     conn = db.connect(args.db)
     with conn:
         conn.execute("DELETE FROM checkpoints WHERE key IN ('pilot_leaks_stored', 'pilot_done')")
+    from core import checkpoints
+    checkpoints.set(conn, "pilot_baseline", conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0])
     print("pilot counters cleared (the stored leaks stay)")
     return 0
 

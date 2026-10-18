@@ -441,3 +441,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 436 passed
 - Decisions: D-048
 - Next: lens L1 logic/flow
+
+## [2026-10-18 08:03] Phase 12 -- Hardening lens L1 logic/flow: 3 HIGH fixed (row identity, pilot cap fr
+- What: Hardening lens L1 logic/flow: 3 HIGH fixed (row identity, pilot cap from DB, reply-without-reveal)
+- Files: core/live_monitor.py core/backfill.py core/monitor_cycle.py tools/run_monitor.py adapters/darkforums/reply.py tests/test_hardening_l1.py ../supervisor/HARDENING/
+- Tests: pytest 441 passed
+- Decisions: D-049
+- Next: lens L3 mutation testing

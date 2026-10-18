@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from core import checkpoints, config, dedup
 from core.block_detector import BlockedError
-from core.live_monitor import MonitorStop
+from core.live_monitor import MonitorStop, adopt_row_identity
 from core.request_budget import BudgetExhausted
 from core.site_guard import RealSiteRefused
 
@@ -78,7 +78,7 @@ def _retry_failed_threads(conn, site_id, thread_source, result, run_id):
         row = ThreadRow(item["id"], item["tid"], item["url"], item["title"])
         result.attempted.add(item["id"])
         try:
-            data = thread_source(row)
+            data = adopt_row_identity(thread_source(row), row)
             if dedup.store_thread(conn, site_id, data, run_id, origin="backfill").status == "new":
                 result.threads_new += 1
             checkpoints.set(conn, FAILED_THREADS_KEY, json.dumps([i for i in _failed_threads(conn) if i["id"] != item["id"]]))
@@ -119,7 +119,7 @@ def _process_page(conn, site_id, page_no, list_source, thread_source, result, ru
                 result.threads_duplicate += 1
                 result.page_known += 1
                 continue
-            data = thread_source(row)
+            data = adopt_row_identity(thread_source(row), row)
             data.views, data.replies = row.views, row.replies
             stored = dedup.store_thread(conn, site_id, data, run_id, origin="backfill")
             if stored.status == "new":

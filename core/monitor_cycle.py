@@ -21,14 +21,17 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
             ensure_session()
         if pilot:
             # PILOT: newest page only, never a walk back, at most the pilot's remaining leak allowance, the newest ones; no backfill
-            stored_so_far = int(checkpoints.get(conn, "pilot_leaks_stored", 0) or 0)
+            # L1-02: counted from the DATABASE (not from a counter written at the end of the cycle), so a stop / kill -9 / budget stop in the
+            # middle of a cycle can never give the pilot more than PILOT_MAX_LEAKS leaks. --reset-pilot moves the baseline.
+            baseline = int(checkpoints.get(conn, "pilot_baseline", 0) or 0)
+            stored_so_far = max(0, conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0] - baseline)
             left = max(0, config.PILOT_MAX_LEAKS - stored_so_far)
             if left == 0:
                 raise live_monitor.MonitorDone(f"pilot complete: {config.PILOT_MAX_LEAKS} leaks stored")
             live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard,
                                           max_new=left, max_pages=config.PILOT_MAX_PAGES, newest_first=True, use_frontier=False)
             stored_total = stored_so_far + live.stored
-            checkpoints.set(conn, "pilot_leaks_stored", stored_total)
+            checkpoints.set(conn, "pilot_leaks_stored", stored_total)  # informational (--status); the cap uses the database
             summary = {"pilot": True, "live_pages": live.fetched_pages, "live_new": live.stored, "pilot_leaks_stored": stored_total,
                        "live_errors": len(live.errors), "analysed": live.analysed, "requests": counter["n"]}
             if stored_total >= config.PILOT_MAX_LEAKS:
