@@ -2,6 +2,7 @@
 {% block body %}
 <h2>Cases for review when you have time</h2>
 <p class="muted">Ambiguous classifications and generic watchlist names without a strong Palestinian signal. A plain list: nothing here is urgent and nothing waits for it.</p>
+{{ m.pager(pg, 'geo_review') }}
 {% if rows %}<ul>
 {% for r in rows %}<li>#{{ r.id }} {{ r.created_at }} - {{ r.source }} - Palestine confidence {{ r.palestine_confidence }}, Israel signal {{ r.israel_signal_confidence }} -
 {% if r.leak_id %}{{ m.leak_link(r.leak_id, r.title) }}{% endif %} - <span dir="auto">{{ r.evidence }}</span></li>{% endfor %}</ul>

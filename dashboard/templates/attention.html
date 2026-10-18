@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% import "_macros.html" as m %}{% block title %}needs attention{% endblock %}
 {% block body %}
 <h2>Needs manual attention</h2>
+{{ m.pager(pg, 'attention') }}
 {% if rows %}<table><tr><th>#</th><th>title</th><th>reply status</th><th>origin</th><th>reason</th></tr>
 {% for r in rows %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td>{{ r.hidden_content_status }}</td><td>{{ r.origin }}</td><td dir="auto">{{ r.reply_note }}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">Nothing needs attention.</p>{% endif %}

@@ -85,7 +85,10 @@ def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pa
 
     def fetch_rows(page_no):
         guard()
-        return list_source(page_no).threads
+        threads = list_source(page_no).threads
+        if page_no == 1 and not threads:
+            raise ValueError("list page 1 without any thread rows (markup changed / error page / empty answer)")  # L5-02: never 'no news'
+        return threads
 
     def known(source_post_id):
         return conn.execute("SELECT 1 FROM raw_leaks WHERE source_post_id = ?", (source_post_id,)).fetchone() is not None
@@ -132,6 +135,8 @@ def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pa
             new_ids.append(stored.leak_id)
         else:
             result.duplicates += 1
+    if todo and result.errors and result.stored == 0 and result.duplicates == 0:
+        raise RuntimeError(f"every thread fetch failed ({len(result.errors)} of {len(todo)}): site error / markup change")  # L5-02
     unanalysed = conn.execute("SELECT 1 FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM leak_analysis a WHERE a.leak_id = l.id AND a.pass_type = 'preliminary') LIMIT 1").fetchone()
     if process_new is not None and (new_ids or unanalysed):  # leftovers of an interrupted cycle are picked up too
         try:

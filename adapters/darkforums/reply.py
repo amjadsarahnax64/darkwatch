@@ -242,7 +242,7 @@ class HttpReplySender:
         self.sel = {**selectors.load(), **(sel or {})}  # a partial selector set (e.g. the mock pair) keeps the form defaults
 
     def fetch(self, url):
-        return fetch.fetch_page(url, session=self.session, data_dir=self.data_dir, monitor=self.monitor, logged_in=True).html
+        return fetch.require_ok(fetch.fetch_page(url, session=self.session, data_dir=self.data_dir, monitor=self.monitor, logged_in=True)).html
 
     def post_reply(self, url, page_html, text):
         form = BeautifulSoup(page_html, "html.parser").select_one(self.sel["reply_form_css"])

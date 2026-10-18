@@ -22,6 +22,7 @@ from core import alert_states, backfill_eta, block_detector, checkpoints, config
 from adapters.darkforums import reply, selectors
 
 PAGE_SIZE = 50
+LIST_SIZE = 200  # rows per page of the review lists (alerts, urgent, attention, geo-review, replies); L5-04: never truncate silently
 MAX_PAGE = 100000
 ALLOWED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 
@@ -91,6 +92,14 @@ def create_app(db_path=None, data_dir=None, port=None):
             page = 1
         return page, (page - 1) * PAGE_SIZE
 
+    def list_page():
+        page, _ = page_args()
+        return page, (page - 1) * LIST_SIZE
+
+    def pager(total, page):
+        return {"total": total, "page": page, "pages": max(1, -(-total // LIST_SIZE)), "size": LIST_SIZE,
+                "first": min(total, (page - 1) * LIST_SIZE + 1) if total else 0, "last": min(total, page * LIST_SIZE)}
+
     # ------------------------------------------------------------------ overview
     @app.get("/")
     def overview():
@@ -117,12 +126,17 @@ def create_app(db_path=None, data_dir=None, port=None):
     @app.get("/alerts")
     def alerts():
         state = request.args.get("state", "")
+        page, offset = list_page()
         with read() as c:
             where, args = ("AND a.state = ?", [state]) if state in alert_states.STATES else ("", [])
             palestine = c.execute(f"SELECT a.*, l.title AS leak_title FROM alerts a LEFT JOIN leaks l ON l.id = a.leak_id "
-                                  f"WHERE a.alert_type = 'palestine_leak' {where} ORDER BY a.id DESC LIMIT 200", args).fetchall()
-            system = c.execute(f"SELECT a.* FROM alerts a WHERE a.alert_type != 'palestine_leak' {where} ORDER BY a.id DESC LIMIT 200", args).fetchall()
-        return render_template("alerts.html", palestine=palestine, system=system, states=alert_states.STATES, selected=state)
+                                  f"WHERE a.alert_type = 'palestine_leak' {where} ORDER BY a.id DESC LIMIT {LIST_SIZE} OFFSET ?", [*args, offset]).fetchall()
+            system = c.execute(f"SELECT a.* FROM alerts a WHERE a.alert_type != 'palestine_leak' {where} ORDER BY a.id DESC LIMIT {LIST_SIZE} OFFSET ?",
+                               [*args, offset]).fetchall()
+            n_pal = c.execute(f"SELECT COUNT(*) FROM alerts a WHERE a.alert_type = 'palestine_leak' {where}", args).fetchone()[0]
+            n_sys = c.execute(f"SELECT COUNT(*) FROM alerts a WHERE a.alert_type != 'palestine_leak' {where}", args).fetchone()[0]
+        return render_template("alerts.html", palestine=palestine, system=system, states=alert_states.STATES, selected=state,
+                               pg_pal=pager(n_pal, page), pg_sys=pager(n_sys, page))
 
     @app.post("/alerts/<int:alert_id>/state")
     def alert_state(alert_id):
@@ -144,12 +158,15 @@ def create_app(db_path=None, data_dir=None, port=None):
     # ------------------------------------------------------------------ urgent view (+ israel_only section)
     @app.get("/urgent")
     def urgent():
+        page, offset = list_page()
         with read() as c:
             palestine = c.execute("SELECT id, title, actor, published_at, origin, hidden_content_status FROM urgent_leaks "
-                                  "WHERE geo_classification = 'palestine' ORDER BY id DESC LIMIT 200").fetchall()
+                                  f"WHERE geo_classification = 'palestine' ORDER BY id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
             israel = c.execute("SELECT id, title, actor, published_at, origin, hidden_content_status FROM urgent_leaks "
-                               "WHERE geo_classification = 'israel_only' ORDER BY id DESC LIMIT 200").fetchall()
-        return render_template("urgent.html", palestine=palestine, israel=israel)
+                               f"WHERE geo_classification = 'israel_only' ORDER BY id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
+            n_pal = c.execute("SELECT COUNT(*) FROM urgent_leaks WHERE geo_classification = 'palestine'").fetchone()[0]
+            n_isr = c.execute("SELECT COUNT(*) FROM urgent_leaks WHERE geo_classification = 'israel_only'").fetchone()[0]
+        return render_template("urgent.html", palestine=palestine, israel=israel, pg_pal=pager(n_pal, page), pg_isr=pager(n_isr, page))
 
     # ------------------------------------------------------------------ leaks
     @app.get("/leaks")
@@ -208,23 +225,32 @@ def create_app(db_path=None, data_dir=None, port=None):
     # ------------------------------------------------------------------ attention / geo review / replies
     @app.get("/attention")
     def attention():
+        page, offset = list_page()
         with read() as c:
-            rows = c.execute("SELECT id, title, hidden_content_status, reply_note, origin FROM leaks WHERE needs_manual_attention = 1 ORDER BY id DESC LIMIT 200").fetchall()
-        return render_template("attention.html", rows=rows)
+            rows = c.execute("SELECT id, title, hidden_content_status, reply_note, origin FROM leaks WHERE needs_manual_attention = 1 "
+                             f"ORDER BY id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
+            total = c.execute("SELECT COUNT(*) FROM leaks WHERE needs_manual_attention = 1").fetchone()[0]
+        return render_template("attention.html", rows=rows, pg=pager(total, page))
 
     @app.get("/geo-review")
     def geo_review():
+        page, offset = list_page()
         with read() as c:
-            rows = c.execute("SELECT g.*, l.title FROM geo_ambiguous_log g LEFT JOIN leaks l ON l.id = g.leak_id ORDER BY g.id DESC LIMIT 200").fetchall()
-        return render_template("geo_review.html", rows=rows)
+            rows = c.execute("SELECT g.*, l.title FROM geo_ambiguous_log g LEFT JOIN leaks l ON l.id = g.leak_id ORDER BY g.id DESC "
+                             f"LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
+            total = c.execute("SELECT COUNT(*) FROM geo_ambiguous_log").fetchone()[0]
+        return render_template("geo_review.html", rows=rows, pg=pager(total, page))
 
     @app.get("/replies")
     def replies():
+        page, offset = list_page()
         with read() as c:
-            rows = c.execute("SELECT s.*, l.title FROM site_interactions s LEFT JOIN leaks l ON l.id = s.leak_id ORDER BY s.id DESC LIMIT 200").fetchall()
+            rows = c.execute("SELECT s.*, l.title FROM site_interactions s LEFT JOIN leaks l ON l.id = s.leak_id ORDER BY s.id DESC "
+                             f"LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
+            total = c.execute("SELECT COUNT(*) FROM site_interactions").fetchone()[0]
             caps = {"reason": reply.check_caps(c, real_host=True)}
             queue = [dict(r) for r in c.execute("SELECT id, title, origin, reply_layer FROM leaks WHERE hidden_content_status = 'queued' ORDER BY id LIMIT 100")]
-        return render_template("replies.html", rows=rows, caps=caps, queue=queue,
+        return render_template("replies.html", rows=rows, caps=caps, queue=queue, pg=pager(total, page),
                                limits={"hour": config.REPLY_MAX_PER_HOUR, "day": config.REPLY_MAX_PER_DAY, "first_hour": config.REPLY_FIRST_HOUR_MAX})
 
     @app.get("/monitor")

@@ -26,12 +26,12 @@ LIST_PATH = "/Forum-Databases"
 def make_sources(session, base_url, list_path, data_dir=None, monitor=None):
     """Production sources: GET only, through fetch_page (guard, limiter, block detector)."""
     def list_source(page_no):
-        page = fetch.fetch_page(f"{base_url.rstrip('/')}{list_path}?page={page_no}", session=session, data_dir=data_dir,
-                                monitor=monitor, logged_in=True)
+        page = fetch.require_ok(fetch.fetch_page(f"{base_url.rstrip('/')}{list_path}?page={page_no}", session=session, data_dir=data_dir,
+                                                 monitor=monitor, logged_in=True))
         return parse_list_page(page.html, page.final_url)
 
     def thread_source(row):
-        page = fetch.fetch_page(row.url, session=session, data_dir=data_dir, monitor=monitor, logged_in=True)
+        page = fetch.require_ok(fetch.fetch_page(row.url, session=session, data_dir=data_dir, monitor=monitor, logged_in=True))
         return parse_thread_page(page.html, page.final_url)
     return list_source, thread_source
 

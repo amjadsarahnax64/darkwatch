@@ -6,3 +6,4 @@
 {% for s in ['new', 'seen', 'confirmed', 'false_positive'] %}<button name="state" value="{{ s }}"{% if alert['state'] == s %} disabled{% endif %}>{{ s }}</button>{% endfor %}
 </form>
 {% endmacro %}
+{% macro pager(pg, endpoint, selected='') %}<p class="muted pager">Showing {{ pg.first }}-{{ pg.last }} of {{ pg.total }}{% if pg.pages > 1 %} (page {{ pg.page }} / {{ pg.pages }}){% if pg.page > 1 %} <a href="{{ url_for(endpoint, page=pg.page-1, state=selected or None) }}">previous</a>{% endif %}{% if pg.page < pg.pages %} <a href="{{ url_for(endpoint, page=pg.page+1, state=selected or None) }}">next</a>{% endif %}{% endif %}</p>{% endmacro %}

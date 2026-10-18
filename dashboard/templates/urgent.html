@@ -2,10 +2,12 @@
 {% block body %}
 <h2>Urgent leaks (view over the latest analysis)</h2>
 <section id="palestine-section"><h3>Palestine</h3>
+{{ m.pager(pg_pal, 'urgent') }}
 {% if palestine %}<table><tr><th>#</th><th>title</th><th>author</th><th>published</th><th>origin</th><th>reply status</th></tr>
 {% for r in palestine %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td dir="auto">{{ r.actor }}</td><td>{{ r.published_at }}</td><td>{{ r.origin }}</td><td>{{ r.hidden_content_status }}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">None.</p>{% endif %}</section>
 <section id="israel-only-section" class="quiet"><h3>israel_only (stored for reference; no banner, no alert)</h3>
+{{ m.pager(pg_isr, 'urgent') }}
 {% if israel %}<table><tr><th>#</th><th>title</th><th>author</th><th>published</th><th>origin</th><th>reply status</th></tr>
 {% for r in israel %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td dir="auto">{{ r.actor }}</td><td>{{ r.published_at }}</td><td>{{ r.origin }}</td><td>{{ r.hidden_content_status }}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">None.</p>{% endif %}</section>

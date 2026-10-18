@@ -138,6 +138,29 @@ def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
     raise RealSiteRefused("too many redirects")
 
 
+class HttpStatusError(RuntimeError):
+    """A read answered with an HTTP error status (404/5xx ...): an item / cycle failure, never an empty page (L5-02)."""
+
+
+def require_ok(result):
+    """Reads must not treat an error page as content: raise on status >= 400 (a 403/429 was already stopped as a block)."""
+    if result.status >= 400 or result.status == 0:
+        raise HttpStatusError(f"HTTP {result.status}")
+    return result
+
+
+_DEFAULT_MONITORS = {}
+
+
+def _default_monitor(data_dir):
+    """ONE strict monitor per data dir and process (the first 403/429 blocks, like the live monitor). Building a new monitor for every
+    request forgot the 403/429 streak, so backfill / replies never stopped on 403 or 429 (L5-01, CRITICAL)."""
+    key = str(data_dir)
+    if key not in _DEFAULT_MONITORS:
+        _DEFAULT_MONITORS[key] = block_detector.BlockMonitor(data_dir=data_dir, detector=block_detector.BlockDetector(status_streak_limit=0))
+    return _DEFAULT_MONITORS[key]
+
+
 def fetch_page(url, *, kind="read", method="GET", data=None, session=None, session_path=None, headless=True,
                logged_in=False, data_dir=None, monitor=None, sample_mode=False, allow_login_post=False, pace=True):
     """Fetch one page through the full safety chain and return a FetchResult.
@@ -153,7 +176,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
         raise SwitchOff("KILL_REPLY.flag exists")
     if kind == "reply" and not site_guard.is_loopback_host(urlparse(url).hostname) and not config.reply_allowed():
         raise SwitchOff("auto-reply switch is off for a real host")  # mock replies are always allowed (tests)
-    monitor = monitor or block_detector.BlockMonitor(data_dir=data_dir)
+    monitor = monitor or _default_monitor(data_dir)
     if pace:  # a caller that already took its turn (the reply layer takes wait_turn('reply') itself) passes pace=False
         rate_limiter.wait_turn(kind)
     block_detector.guard_all_flags(data_dir)  # a flag that appeared while we waited for our turn stops this request too
