@@ -31,7 +31,7 @@ def reached(monkeypatch):
 def gate(tmp_path, monkeypatch):
     """An open pilot gate for the host forum.example (the flag is a plain file in a temp dir)."""
     monkeypatch.setattr(site_guard, "real_host", lambda: "forum.example")
-    (tmp_path / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(tmp_path, "PILOT_GATE_OPEN.flag")
     return tmp_path
 
 

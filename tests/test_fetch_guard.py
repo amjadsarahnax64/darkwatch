@@ -41,7 +41,7 @@ def test_non_loopback_refused(url, tmp_path):
 
 def test_gate_flag_opens_and_pilot_done_closes(tmp_path, monkeypatch):
     monkeypatch.setenv("SITE_REAL_BASE_URL", REAL)
-    (tmp_path / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(tmp_path, "PILOT_GATE_OPEN.flag")
     site_guard.check_url_allowed(REAL + "/x", data_dir=tmp_path)
     (tmp_path / "PILOT_DONE.flag").write_text("x")
     with pytest.raises(RealSiteRefused):
@@ -104,7 +104,7 @@ def test_reply_switch_gates_real_hosts_only_and_the_kill_flag_gates_all(site, mo
     monkeypatch.setitem(config.KILL_SWITCH_FILES, "reply", kill)
     monkeypatch.setattr(site_guard, "real_host", lambda: urlparse(REAL).hostname)  # the forum host the gate may open
     # a real-looking host with the gate open but the auto-reply switch OFF: refused before any network use
-    (site / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(site, "PILOT_GATE_OPEN.flag")
     monkeypatch.setattr(fetch, "sync_playwright", lambda: (_ for _ in ()).throw(AssertionError("browser started")))
     with pytest.raises(fetch.SwitchOff):
         fetch.fetch_page(REAL + "/newreply.php", kind="reply", method="POST", data={}, data_dir=site)

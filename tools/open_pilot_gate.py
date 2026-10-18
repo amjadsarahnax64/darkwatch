@@ -1,0 +1,113 @@
+"""Open (or close) the PILOT gate (PILOT_GATE.md, owner decision 17: automatic, no signature). NEVER run by the build on its own.
+
+  .venv/bin/python tools/open_pilot_gate.py            # DRY RUN: runs every check, prints the result, writes NOTHING
+  .venv/bin/python tools/open_pilot_gate.py --open     # all checks green -> signed data/PILOT_GATE_OPEN.flag + signed data/REPLY_ON.flag
+  .venv/bin/python tools/open_pilot_gate.py --close    # PILOT_DONE.flag, gate flag and reply switch removed (the pilot is over)
+
+Checks: tags phase-1..12-done; `run_acceptance.py --upto 13` without FAIL; no BLOCKED.flag / KILL_*.flag; no PILOT_DONE.flag; site_lock held by
+claude (acquired here if free); SITE_REAL_BASE_URL set; the reply preflight (tools/preflight_reply.py) is green. The flags carry an HMAC
+(core/site_guard.py): creating the file by hand opens nothing."""
+import argparse
+import hashlib
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core import config, scheduler, site_guard  # noqa: E402
+
+WORKSPACE = config.ROOT.parent
+PHASE_TAGS = [f"phase-{n}-done" for n in range(1, 13)]
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, cwd=config.ROOT, capture_output=True, text=True, **kw)
+
+
+def check_tags(runner=run):
+    out = runner(["git", "tag"]).stdout.split()
+    missing = [t for t in PHASE_TAGS if t not in out]
+    return (not missing, "phase tags 1-12 present" if not missing else f"missing tags: {', '.join(missing)}")
+
+
+def check_acceptance(runner=run):
+    r = runner([sys.executable, str(WORKSPACE / "acceptance" / "run_acceptance.py"), "--build", str(config.ROOT), "--upto", "13"], timeout=3600)
+    fails = [line for line in r.stdout.splitlines() if line.startswith("FAIL")]
+    digest = hashlib.sha256(r.stdout.encode()).hexdigest()[:16]
+    return (r.returncode == 0 and not fails, f"acceptance --upto 13: {'no FAIL' if not fails and r.returncode == 0 else 'FAIL items: ' + '; '.join(fails[:3])} (sha {digest})")
+
+
+def check_flags(data_dir):
+    flag = scheduler.scan_flags(data_dir)
+    if flag:
+        return False, f"stop flag present: {flag}"
+    if (Path(data_dir) / site_guard.DONE_FLAG).exists():
+        return False, "PILOT_DONE.flag exists: the pilot already ran; only the owner deletes it"
+    return True, "no BLOCKED/KILL flag, no PILOT_DONE.flag"
+
+
+def check_site_lock(runner=run):
+    lock = str(WORKSPACE / "scripts" / "site_lock.sh")
+    status = runner(["bash", lock, "status"]).stdout
+    if "holder=claude" in status:
+        return True, "site lock held by claude"
+    got = runner(["bash", lock, "acquire", "claude"])
+    return (got.returncode == 0, "site lock acquired by claude" if got.returncode == 0 else f"site lock refused: {got.stdout.strip()[:80]}")
+
+
+def check_real_url():
+    ok = bool(site_guard.real_host())
+    return ok, "SITE_REAL_BASE_URL is set" if ok else "SITE_REAL_BASE_URL is not set"
+
+
+def check_reply_preflight(data_dir):
+    try:
+        from tools import preflight_reply
+    except ImportError:
+        return False, "tools/preflight_reply.py is missing"
+    results = preflight_reply.run_checks(data_dir)
+    bad = [text for level, text in results if level == "FAIL"]
+    return (not bad, "reply preflight green" if not bad else "reply preflight: " + "; ".join(bad[:3]))
+
+
+def run_checks(data_dir, runner=run):
+    return [("tags", *check_tags(runner)), ("flags", *check_flags(data_dir)), ("real_url", *check_real_url()),
+            ("reply_preflight", *check_reply_preflight(data_dir)), ("acceptance", *check_acceptance(runner)), ("site_lock", *check_site_lock(runner))]
+
+
+def open_gate(data_dir, results, runner=run):
+    head = runner(["git", "rev-parse", "HEAD"]).stdout.strip()
+    info = {"git_head": head, "checks": {name: text for name, ok, text in results}}
+    gate = site_guard.write_signed_flag(data_dir, site_guard.GATE_FLAG, info)
+    reply = site_guard.write_signed_flag(data_dir, site_guard.REPLY_ON_FLAG, {"opened_with": head})
+    return gate, reply
+
+
+def main(argv=None, runner=run):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data-dir")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--open", action="store_true")
+    group.add_argument("--close", action="store_true")
+    args = ap.parse_args(argv)
+    data_dir = Path(args.data_dir) if args.data_dir else config.DATA_DIR
+    if args.close:
+        print("closed:", site_guard.close_gate(data_dir, "closed by the owner"))
+        return 0
+    results = run_checks(data_dir, runner)
+    for name, ok, text in results:
+        print(f"[{'OK' if ok else 'FAIL'}] {name}: {text}")
+    if not all(ok for _, ok, _ in results):
+        print("GATE STAYS CLOSED")
+        return 1
+    if not args.open:
+        print("all checks green (dry run: nothing written; use --open)")
+        return 0
+    gate, reply = open_gate(data_dir, results, runner)
+    print("GATE OPEN:", gate, "| reply switch ON:", reply)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

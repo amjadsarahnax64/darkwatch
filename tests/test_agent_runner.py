@@ -9,7 +9,7 @@ import time
 import pytest
 from PIL import Image
 
-from core import agent_db, agent_results, agent_runner, block_detector, config, db
+from core import agent_db, agent_results, agent_runner, block_detector, config, db, site_guard
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def test_worker_environment_is_a_whitelist_without_keys_and_vision_is_off_by_def
     assert not any("secret" in v for v in env.values()) and "SITE_PASSWORD" not in env and "DARKWATCH_URLSCAN_API_KEY" not in env
     assert "DARKWATCH_URLSCAN_API_KEY" in agent_runner.worker_env(tmp_path, allow_tier2=True)
     assert agent_runner.worker_env(tmp_path, external_vision=True)["DARKWATCH_EXTERNAL_VISION"] == "0"  # gate closed -> still off
-    (tmp_path / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(tmp_path, "PILOT_GATE_OPEN.flag")
     assert agent_runner.worker_env(tmp_path, external_vision=True)["DARKWATCH_EXTERNAL_VISION"] == "1"
 
 

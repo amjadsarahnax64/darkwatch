@@ -123,7 +123,7 @@ def _handler(data_dir):
 def test_route_guard_counts_requests_to_a_real_host_but_not_loopback(tmp_path, monkeypatch):
     # FE08 / SG16: the real-host counter must be 0 for loopback traffic and 1 per request that really goes to the forum host
     monkeypatch.setattr(site_guard, "real_host", lambda: "forum.example")
-    (tmp_path / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(tmp_path, "PILOT_GATE_OPEN.flag")
     handler = _handler(tmp_path)
     route = _Route("http://127.0.0.1:%d/x" % config.MOCK_PORT)
     handler(route)

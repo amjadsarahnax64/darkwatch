@@ -44,7 +44,7 @@ def run_checks(db_path, data_dir):
     n, _ = request_budget.count_real(data_dir)
     add("OK" if n == 0 else "WARN", f"requests to a real host so far: {n}")
     done = (Path(data_dir) / site_guard.DONE_FLAG).exists()
-    gate = (Path(data_dir) / site_guard.GATE_FLAG).exists()
+    gate = site_guard.gate_open(data_dir)
     add("FAIL" if done else "OK", "PILOT_DONE.flag exists: the gate is closed for good" if done else
         ("pilot gate flag present (written by open_pilot_gate.py only)" if gate else "pilot gate closed (open it only with tools/open_pilot_gate.py)"))
     if Path(db_path).is_file():

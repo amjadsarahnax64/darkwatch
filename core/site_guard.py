@@ -10,6 +10,7 @@ The decision uses urlparse().hostname + ipaddress.is_loopback, never string pref
 import ipaddress
 import os
 import re
+import stat
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -47,9 +48,105 @@ def real_host():
     return urlparse(os.environ.get(REAL_URL_ENV, "")).hostname
 
 
+# --- signed flags (L6-06): the gate and the reply switch are NOT "a file exists". A flag is a regular file, owned by us, whose JSON content
+# carries an HMAC (key: data/.gate_key, created 0600 by the first write) over {name, data_dir, nonce, opened_at, info}. Only
+# tools/open_pilot_gate.py (and tests) write them; a hand-made `touch` of the file opens nothing.
+import hashlib
+import hmac
+import json
+import secrets
+import time
+
+REPLY_ON_FLAG = "REPLY_ON.flag"
+KEY_NAME = ".gate_key"
+
+
+def _base(data_dir):
+    return Path(data_dir) if data_dir is not None else config.DATA_DIR
+
+
+def _key(base, create=False):
+    path = base / KEY_NAME
+    if not path.is_file() and create:
+        base.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(secrets.token_bytes(32))
+        except FileExistsError:
+            pass
+    try:
+        return path.read_bytes() if path.is_file() and not path.is_symlink() else None
+    except OSError:
+        return None
+
+
+def _mac(key, name, base, nonce, opened_at, info):
+    body = json.dumps({"name": name, "data_dir": str(base.resolve()), "nonce": nonce, "opened_at": opened_at, "info": info}, sort_keys=True)
+    return hmac.new(key, body.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def write_signed_flag(data_dir, name, info=None):
+    """Write data/<name> atomically (mode 600) with an HMAC. Returns the path."""
+    base = _base(data_dir)
+    key = _key(base, create=True)
+    nonce, opened_at, info = secrets.token_hex(8), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), info or {}
+    payload = {"name": name, "nonce": nonce, "opened_at": opened_at, "info": info, "mac": _mac(key, name, base, nonce, opened_at, info)}
+    tmp = base / f".{name}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload))
+    os.replace(tmp, base / name)
+    return base / name
+
+
+def signed_flag_valid(data_dir, name):
+    """True only for a regular (non-symlink) file owned by this user with a correct HMAC for THIS data dir."""
+    base = _base(data_dir)
+    path = base / name
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+            return False
+        key = _key(base)
+        if key is None:
+            return False
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        expected = _mac(key, payload["name"], base, payload["nonce"], payload["opened_at"], payload["info"])
+        return payload["name"] == name and hmac.compare_digest(expected, str(payload["mac"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def gate_open(data_dir=None):
-    base = Path(data_dir) if data_dir is not None else config.DATA_DIR
-    return (base / GATE_FLAG).exists() and not (base / DONE_FLAG).exists()
+    base = _base(data_dir)
+    return signed_flag_valid(base, GATE_FLAG) and not (base / DONE_FLAG).exists()
+
+
+def reply_switch_on(data_dir=None):
+    """The runtime reply switch: a signed REPLY_ON.flag (written by open_pilot_gate.py only). OFF otherwise."""
+    return signed_flag_valid(_base(data_dir), REPLY_ON_FLAG)
+
+
+def close_gate(data_dir=None, reason="pilot complete"):
+    """The pilot is over (N13.1): write PILOT_DONE.flag, delete the gate flag and the reply switch. Idempotent. Only the OWNER deletes
+    PILOT_DONE.flag (until then fetch_page refuses every non-loopback host)."""
+    base = _base(data_dir)
+    base.mkdir(parents=True, exist_ok=True)
+    done = base / DONE_FLAG
+    if not done.exists():
+        done.write_text(json.dumps({"closed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reason": reason[:200]}), encoding="utf-8")
+        os.chmod(done, 0o600)
+    for name in (GATE_FLAG, REPLY_ON_FLAG):
+        (base / name).unlink(missing_ok=True)
+    return done
+
+
+def close_gate_if_open(data_dir=None, reason="pilot complete"):
+    """Close only a gate that is really open: a pilot rehearsal against the mock must never write PILOT_DONE.flag into the real data dir."""
+    if gate_open(data_dir):
+        return close_gate(data_dir, reason)
+    return None
 
 
 def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, allow_login_post=False):

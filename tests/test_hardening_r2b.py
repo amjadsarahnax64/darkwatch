@@ -19,6 +19,6 @@ def test_L6_03_other_loopback_targets_still_work(url):
 
 def test_L6_03_a_redirect_or_scraped_link_to_a_proxy_port_is_refused_with_the_gate_open(tmp_path, monkeypatch):
     monkeypatch.setattr(site_guard, "real_host", lambda: "forum.example")
-    (tmp_path / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(tmp_path, "PILOT_GATE_OPEN.flag")
     with pytest.raises(site_guard.RealSiteRefused):
         site_guard.check_url_allowed("http://127.0.0.1:8080/v1", "GET", data_dir=tmp_path)

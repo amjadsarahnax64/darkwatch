@@ -220,6 +220,8 @@ def cmd_start(args):
         return 2
     finally:
         llm_client.INTERRUPT = None  # never leave a stale guard behind (auditor LOW-1)
+    if args.pilot and reason.startswith("finished:"):
+        site_guard.close_gate_if_open(data_dir, reason)  # the pilot ended (leak cap or read cap): PILOT_DONE.flag, gate and reply switch gone
     print("monitor ended:", reason)
     return 0 if not reason.startswith("stopped: ") or "stop requested" in reason else 3
 

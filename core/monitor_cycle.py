@@ -1,6 +1,6 @@
 """What one monitor cycle does: session check -> live cycle (newest page, new threads, analysis ...) -> optionally ONE backfill slice
 that only uses what is left of the read budget (live always goes first and keeps BACKFILL_HOURLY_RESERVE requests of the hour)."""
-from core import backfill, checkpoints, config, live_monitor, request_budget
+from core import backfill, checkpoints, config, live_monitor, request_budget, site_guard
 
 
 def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_new=None, ensure_session=None,
@@ -27,6 +27,7 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
             stored_so_far = max(0, conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0] - baseline)
             left = max(0, config.PILOT_MAX_LEAKS - stored_so_far)
             if left == 0:
+                site_guard.close_gate_if_open(data_dir, f"pilot complete: {config.PILOT_MAX_LEAKS} leaks stored")
                 raise live_monitor.MonitorDone(f"pilot complete: {config.PILOT_MAX_LEAKS} leaks stored")
             live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard,
                                           max_new=left, max_pages=config.PILOT_MAX_PAGES, newest_first=True, use_frontier=False)
@@ -36,6 +37,7 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                        "live_errors": len(live.errors), "analysed": live.analysed, "requests": counter["n"]}
             if stored_total >= config.PILOT_MAX_LEAKS:
                 checkpoints.set(conn, "pilot_done", f"{config.PILOT_MAX_LEAKS} leaks")
+                site_guard.close_gate_if_open(data_dir, f"pilot complete: {config.PILOT_MAX_LEAKS} leaks stored")  # PILOT_DONE.flag from code
                 raise live_monitor.MonitorDone(f"pilot complete: {config.PILOT_MAX_LEAKS} leaks stored")
             return summary
         live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard)

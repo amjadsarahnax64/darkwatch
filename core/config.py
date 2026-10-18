@@ -87,9 +87,12 @@ def is_killed(name):
     return KILL_SWITCH_FILES[name].exists()
 
 
-def reply_allowed():
-    """Auto-reply runs only if the switch is on (OFF until the pilot gate opens) and not killed."""
-    return bool(ENABLE_AUTO_REPLY) and not is_killed("reply")
+def reply_allowed(data_dir=None):
+    """Auto-reply runs only if the switch is on and not killed. The switch is the signed data/REPLY_ON.flag that only
+    tools/open_pilot_gate.py writes (L6-06); the module constant ENABLE_AUTO_REPLY stays False in the repository (a test pins it) and
+    exists only so tests can force the switch."""
+    from core import site_guard
+    return (bool(ENABLE_AUTO_REPLY) or site_guard.reply_switch_on(data_dir)) and not is_killed("reply")
 
 
 # --- reply pacing (Owner decision 18; defaults, tune via DECISIONS_LOCAL) -------------------------------------

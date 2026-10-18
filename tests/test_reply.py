@@ -8,6 +8,7 @@ import requests
 from adapters.darkforums import auth, reply, selectors
 from adapters.darkforums.thread_scraper import scrape_thread
 from core import block_detector, config, db, dedup, fetch, rate_limiter, reply_variants
+from core import site_guard
 from core.site_guard import RealSiteRefused
 
 OWNER_WORDINGS = ("Thanks for sharing.", "Appreciate the share, thanks.", "Nice post, thank you.", "Thanks for the info.")
@@ -136,7 +137,7 @@ def test_real_host_needs_gate_switch_and_owner_approved_wordings(conn, tmp_path,
     def attempt(**kw):
         return reply.send_reply(conn, lid, sender=sender, real_sel=real_sel, data_dir=data_dir, variants_path=kw.get("variants", unapproved))
     assert "gate closed" in attempt().reason                    # 1. no PILOT_GATE_OPEN.flag
-    (data_dir / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(data_dir, "PILOT_GATE_OPEN.flag")
     assert "switch off" in attempt().reason                     # 2. gate open but the auto-reply switch is off
     monkeypatch.setattr(config, "ENABLE_AUTO_REPLY", True)
     assert "not approved" in attempt().reason                   # 3. wordings not approved by the owner
@@ -347,7 +348,7 @@ def test_the_mock_structure_can_never_unlock_a_real_host(conn, tmp_path, monkeyp
     lid = queued_leak(conn, url=REAL_URL)
     data_dir = tmp_path / "d"
     data_dir.mkdir()
-    (data_dir / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(data_dir, "PILOT_GATE_OPEN.flag")
     monkeypatch.setattr(config, "ENABLE_AUTO_REPLY", True)
     approved = tmp_path / "approved.yaml"
     approved.write_text(config.REPLY_VARIANTS_FILE.read_text(encoding="utf-8").replace("approved_by_owner: false", "approved_by_owner: true").replace(

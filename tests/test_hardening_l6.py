@@ -17,7 +17,7 @@ REAL_SEL = {"hidden_content_css": ["div.hidden-lock"], "revealed_content_css": [
 @pytest.fixture
 def gate(tmp_path, monkeypatch):
     monkeypatch.setattr(site_guard, "real_host", lambda: FORUM_HOST)
-    (tmp_path / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(tmp_path, "PILOT_GATE_OPEN.flag")
     return tmp_path
 
 
@@ -32,7 +32,7 @@ def test_L6_02_an_open_gate_allows_the_forum_host_only(gate):
 
 def test_L6_02_without_a_configured_forum_host_an_open_gate_allows_nothing_external(tmp_path, monkeypatch):
     monkeypatch.setattr(site_guard, "real_host", lambda: None)
-    (tmp_path / "PILOT_GATE_OPEN.flag").write_text("x")
+    site_guard.write_signed_flag(tmp_path, "PILOT_GATE_OPEN.flag")
     with pytest.raises(site_guard.RealSiteRefused):
         site_guard.check_url_allowed(f"https://{FORUM_HOST}/", "GET", data_dir=tmp_path)
 
