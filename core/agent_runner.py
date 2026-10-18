@@ -132,21 +132,37 @@ def start_loop(agent, db_path, *, data_dir=None, sleep=30, external_vision=False
     """Start a --loop worker as a child process (own session). Stop it with stop_loop()."""
     block_detector.guard_all_flags(data_dir)
     root = agent_root(agent)
-    return subprocess.Popen([worker_python(), "tools/worker.py", "--db", str(db_path), "--loop", "--sleep", str(sleep)], cwd=str(root),
-                            env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2), stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+    log_dir = Path(data_dir) if data_dir else config.DATA_DIR
+    log_dir.mkdir(parents=True, exist_ok=True)
+    out = open(log_dir / f"agent_{agent}_worker.log", "ab")  # a file, not a pipe: nobody has to drain it, the worker never blocks on a full pipe
+    try:
+        return subprocess.Popen([worker_python(), "tools/worker.py", "--db", str(db_path), "--loop", "--sleep", str(sleep)], cwd=str(root),
+                                env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2), stdout=out,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+    finally:
+        out.close()
 
 
 def stop_loop(proc, grace=STOP_GRACE_SECONDS):
     """SIGTERM first (the item in flight finishes, unfinished rows go back to the queue); SIGKILL only after the grace period."""
     if proc.poll() is not None:
         return proc.returncode
-    proc.send_signal(signal.SIGTERM)
+    _signal_group(proc, signal.SIGTERM)  # the worker and the processes it forked (ImageAgent sanitizer / OCR children)
     deadline = time.time() + grace
     while time.time() < deadline:
         if proc.poll() is not None:
             return proc.returncode
         time.sleep(0.2)
-    proc.kill()
+    _signal_group(proc, signal.SIGKILL)
     proc.wait()
     return proc.returncode
+
+
+def _signal_group(proc, sig):
+    try:
+        os.killpg(os.getpgid(proc.pid), sig)  # start_new_session=True made the worker its own group leader
+    except (ProcessLookupError, PermissionError):
+        try:
+            proc.send_signal(sig)
+        except ProcessLookupError:
+            pass

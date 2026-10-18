@@ -121,7 +121,7 @@ class Fake:
 @pytest.fixture
 def ready(monkeypatch):
     monkeypatch.setattr(site_guard, "real_host", lambda: "forum.example")
-    monkeypatch.setattr(open_pilot_gate, "check_reply_preflight", lambda d: (True, "reply preflight green"))
+    monkeypatch.setattr(open_pilot_gate, "check_reply_preflight", lambda *a: (True, "reply preflight green"))
 
 
 def test_dry_run_writes_nothing_and_open_writes_both_signed_flags(tmp_path, ready, capsys):
@@ -144,10 +144,10 @@ def test_any_failed_check_keeps_the_gate_closed(tmp_path, ready, fake_kw, flagfi
 
 def test_a_missing_real_url_or_a_red_reply_preflight_keeps_it_closed(tmp_path, monkeypatch):
     monkeypatch.setattr(site_guard, "real_host", lambda: None)
-    monkeypatch.setattr(open_pilot_gate, "check_reply_preflight", lambda d: (True, "ok"))
+    monkeypatch.setattr(open_pilot_gate, "check_reply_preflight", lambda *a: (True, "ok"))
     assert open_pilot_gate.main(["--data-dir", str(tmp_path), "--open"], runner=Fake()) == 1
     monkeypatch.setattr(site_guard, "real_host", lambda: "forum.example")
-    monkeypatch.setattr(open_pilot_gate, "check_reply_preflight", lambda d: (False, "red"))
+    monkeypatch.setattr(open_pilot_gate, "check_reply_preflight", lambda *a: (False, "red"))
     assert open_pilot_gate.main(["--data-dir", str(tmp_path), "--open"], runner=Fake()) == 1
 
 

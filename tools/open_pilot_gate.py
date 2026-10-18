@@ -47,11 +47,13 @@ def check_flags(data_dir):
     return True, "no BLOCKED/KILL flag, no PILOT_DONE.flag"
 
 
-def check_site_lock(runner=run):
+def check_site_lock(runner=run, acquire=False):
     lock = str(WORKSPACE / "scripts" / "site_lock.sh")
     status = runner(["bash", lock, "status"]).stdout
     if "holder=claude" in status:
         return True, "site lock held by claude"
+    if not acquire:  # a dry run writes nothing, so it does not take the lock
+        return ("LOCKED" not in status and "BLOCKED FLAG" not in status), "site lock is free (it is acquired by --open)" if "LOCKED" not in status else "site lock is held by someone else"
     got = runner(["bash", lock, "acquire", "claude"])
     return (got.returncode == 0, "site lock acquired by claude" if got.returncode == 0 else f"site lock refused: {got.stdout.strip()[:80]}")
 
@@ -61,19 +63,20 @@ def check_real_url():
     return ok, "SITE_REAL_BASE_URL is set" if ok else "SITE_REAL_BASE_URL is not set"
 
 
-def check_reply_preflight(data_dir):
+def check_reply_preflight(data_dir, db_path=None):
     try:
         from tools import preflight_reply
     except ImportError:
         return False, "tools/preflight_reply.py is missing"
-    results = preflight_reply.run_checks(data_dir)
+    results = preflight_reply.run_checks(data_dir, db_path)
     bad = [text for level, text in results if level == "FAIL"]
     return (not bad, "reply preflight green" if not bad else "reply preflight: " + "; ".join(bad[:3]))
 
 
-def run_checks(data_dir, runner=run):
+def run_checks(data_dir, runner=run, db_path=None, acquire_lock=False):
     return [("tags", *check_tags(runner)), ("flags", *check_flags(data_dir)), ("real_url", *check_real_url()),
-            ("reply_preflight", *check_reply_preflight(data_dir)), ("acceptance", *check_acceptance(runner)), ("site_lock", *check_site_lock(runner))]
+            ("reply_preflight", *check_reply_preflight(data_dir, db_path)), ("acceptance", *check_acceptance(runner)),
+            ("site_lock", *check_site_lock(runner, acquire_lock))]
 
 
 def open_gate(data_dir, results, runner=run):
@@ -87,6 +90,7 @@ def open_gate(data_dir, results, runner=run):
 def main(argv=None, runner=run):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir")
+    ap.add_argument("--db", help="darkwatch.db (default: <data dir>/darkwatch.db): checked for reply claims without a result")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--open", action="store_true")
     group.add_argument("--close", action="store_true")
@@ -95,7 +99,8 @@ def main(argv=None, runner=run):
     if args.close:
         print("closed:", site_guard.close_gate(data_dir, "closed by the owner"))
         return 0
-    results = run_checks(data_dir, runner)
+    db_path = Path(args.db) if args.db else data_dir / "darkwatch.db"
+    results = run_checks(data_dir, runner, db_path, acquire_lock=args.open)
     for name, ok, text in results:
         print(f"[{'OK' if ok else 'FAIL'}] {name}: {text}")
     if not all(ok for _, ok, _ in results):

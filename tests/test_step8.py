@@ -248,3 +248,73 @@ def test_P9_A_the_gate_tool_uses_the_preflight(monkeypatch, tmp_path):
     monkeypatch.setattr(preflight_reply.reply_variants, "is_approved", lambda *a, **k: False)
     ok, text = open_pilot_gate.check_reply_preflight(tmp_path)
     assert not ok and "wordings" in text
+
+
+# ---- phase 13 audit follow-ups -------------------------------------------------------------------------------------------------------
+def test_audit_H1_login_manual_runs_with_default_arguments(monkeypatch, tmp_path):
+    from scripts import login_manual
+    monkeypatch.setenv("SESSION_STORAGE_PATH", str(tmp_path / "s.json"))
+    with pytest.raises(Exception) as exc:
+        login_manual.run(base_url="https://forum.example", headless=True, on_ready=lambda page: None, data_dir=tmp_path)
+    assert not isinstance(exc.value, UnboundLocalError)  # refused by the guard (no gate), but the default session path worked
+
+
+def test_audit_M1_an_empty_or_loose_key_signs_nothing(tmp_path):
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    assert site_guard.gate_open(tmp_path)
+    key = tmp_path / site_guard.KEY_NAME
+    import os
+    os.chmod(key, 0o644)
+    assert not site_guard.gate_open(tmp_path)
+    os.chmod(key, 0o600)
+    key.write_bytes(b"")
+    assert not site_guard.gate_open(tmp_path)
+    key.write_bytes(b"short")
+    assert not site_guard.gate_open(tmp_path)
+
+
+def test_audit_M8_a_failing_discord_does_not_burn_the_hourly_tokens(tmp_path, monkeypatch):
+    from adapters.darkforums.thread_scraper import ThreadData
+    from core import dedup, palestine_notify, palestine_pipeline
+    path = tmp_path / "n.db"
+    db.init_db(path)
+    conn = db.connect(path)
+    conn.row_factory = sqlite3.Row
+    site = dedup.ensure_site(conn)
+    for i in range(1, 10):
+        dedup.store_thread(conn, site, ThreadData(source_post_id=f"t-{i}", tid=str(i), url=f"http://127.0.0.1:8765/Thread-{i}", title="t", body_text="b"))
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda m: False)  # Discord down
+    for i in range(1, 10):
+        palestine_pipeline.raise_alert(conn, conn.execute("SELECT * FROM leaks WHERE id = ?", (i,)).fetchone(), 9, data_dir=tmp_path)
+    sent = []
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda m: sent.append(m) or True)
+    palestine_pipeline.raise_alert(conn, conn.execute("SELECT * FROM leaks WHERE id = 1").fetchone(), 9, data_dir=tmp_path)
+    assert len(sent) == 1  # nine failed sends burned nothing: the retry still goes out
+    conn.close()
+
+
+def test_audit_L4_an_unreadable_login_counter_fails_closed(tmp_path, monkeypatch):
+    from adapters.darkforums import auth
+    monkeypatch.setattr(auth.request_budget, "total_used", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
+    assert auth.login_failures(tmp_path) >= auth.MAX_LOGIN_ATTEMPTS
+
+
+def test_audit_M5_a_loop_worker_is_not_blocked_by_output_and_its_group_is_stopped(tmp_path):
+    from core import agent_runner
+    db.init_db(tmp_path / "darkwatch.db")
+    proc = agent_runner.start_loop("link", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, sleep=1)
+    assert proc.stdout is None and (tmp_path / "agent_link_worker.log").exists()  # a file, not a pipe
+    import time
+    time.sleep(2)  # let the worker install its SIGTERM handler
+    assert agent_runner.stop_loop(proc, grace=30) == 0
+
+
+def test_audit_M4_the_dry_run_does_not_take_the_site_lock(monkeypatch, tmp_path):
+    from tools import open_pilot_gate
+    calls = []
+
+    def runner(cmd, **k):
+        calls.append(" ".join(str(c) for c in cmd))
+        return type("R", (), {"stdout": "free", "returncode": 0})()
+    ok, text = open_pilot_gate.check_site_lock(runner, acquire=False)
+    assert ok and not any("acquire" in c for c in calls)

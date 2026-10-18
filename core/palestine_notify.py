@@ -17,9 +17,8 @@ def notify_critical(conn, leak, severity_score, *, data_dir=None):
         marker = f"discord_palestine:{leak['id']}"
         if checkpoints.get(conn, marker) is not None:
             return "already"
-        try:
-            request_budget.charge(data_dir, "discord_palestine", config.DISCORD_PALESTINE_MAX_PER_HOUR, config.DISCORD_PALESTINE_MAX_PER_DAY)
-        except request_budget.BudgetExhausted:
+        used_hour, used_day = request_budget.usage(data_dir, "discord_palestine"), None
+        if used_hour[0] >= config.DISCORD_PALESTINE_MAX_PER_HOUR or used_hour[1] >= config.DISCORD_PALESTINE_MAX_PER_DAY:
             checkpoints.set(conn, marker, "suppressed")
             checkpoints.set(conn, "discord_palestine_suppressed", int(checkpoints.get(conn, "discord_palestine_suppressed", 0) or 0) + 1)
             return "suppressed"
@@ -29,6 +28,10 @@ def notify_critical(conn, leak, severity_score, *, data_dir=None):
             fields["suppressed_before"] = pending
         ok = (NOTIFY or discord_notify.send_alert)(discord_notify.format_alert("CRITICAL", "palestine leak", **fields))
         if ok:
+            try:
+                request_budget.charge(data_dir, "discord_palestine", 10**6, 10**6)  # charged only for a message that really went out
+            except request_budget.BudgetExhausted:
+                pass
             checkpoints.set(conn, marker, "sent")
             checkpoints.set(conn, "discord_palestine_suppressed", 0)
             return "sent"

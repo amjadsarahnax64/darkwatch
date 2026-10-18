@@ -23,7 +23,10 @@ LOGIN_FAIL_KEY = "login_fail"  # persisted in request_budget.db: failed automati
 
 
 def login_failures(data_dir=None):
-    return request_budget.total_used(data_dir, LOGIN_FAIL_KEY)
+    try:
+        return request_budget.total_used(data_dir, LOGIN_FAIL_KEY)
+    except Exception:  # noqa: BLE001 - an unreadable counter file means "cap reached": fail toward caution (never more login attempts)
+        return MAX_LOGIN_ATTEMPTS
 
 
 def reset_login_cap(data_dir=None):

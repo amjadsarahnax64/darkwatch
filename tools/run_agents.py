@@ -7,6 +7,7 @@ Synthetic data only until the pilot; real images go to a vision model only throu
 (--external-vision AND PILOT_GATE_OPEN.flag). LinkAgent Tier2 provider keys are passed only with --allow-tier2."""
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,12 +36,18 @@ def main(argv=None):
     try:
         for agent in (["image", "link"] if args.agent == "both" else [args.agent]):
             kw = dict(data_dir=data_dir, timeout=args.timeout, external_vision=args.external_vision, allow_tier2=args.allow_tier2)
-            if args.stats:
-                result = agent_runner.stats(agent, args.db, **kw)
-            elif args.requeue:
-                result = agent_runner.requeue_retryable(agent, args.db, **kw)
-            else:
-                result = agent_runner.run_worker(agent, args.db, args=("--once",), **kw)
+            try:
+                if args.stats:
+                    result = agent_runner.stats(agent, args.db, **kw)
+                elif args.requeue:
+                    result = agent_runner.requeue_retryable(agent, args.db, **kw)
+                else:
+                    result = agent_runner.run_worker(agent, args.db, args=("--once",), **kw)
+            except subprocess.TimeoutExpired:  # one stuck worker must not stop the other agent
+                print(json.dumps({"agent": agent, "exit": "timeout", "summary": {}, "alerts": ["agent_worker_exit"]}))
+                agent_runner._alert(conn, "critical", f"agent_worker_exit: {agent} worker timed out after {args.timeout:.0f} s")
+                code = 1
+                continue
             kinds = agent_runner.handle_result(conn, result)
             print(json.dumps({"agent": agent, "exit": result.exit_code, "summary": result.summary, "alerts": kinds}, ensure_ascii=False))
             code = max(code, 1 if kinds and result.exit_code else 0)

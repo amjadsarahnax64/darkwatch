@@ -76,7 +76,11 @@ def _key(base, create=False):
         except FileExistsError:
             pass
     try:
-        return path.read_bytes() if path.is_file() and not path.is_symlink() else None
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+            return None  # the key must be a regular file of ours, mode 600
+        key = path.read_bytes()
+        return key if len(key) == 32 else None  # an empty / short key signs nothing
     except OSError:
         return None
 
