@@ -49,6 +49,7 @@ class BrowserSession:
         self.headless = headless
         self._pw = self._browser = self.context = None
         self.violations = []
+        self.size_errors = []
 
     def __enter__(self):
         self._pw = sync_playwright().start()
@@ -96,7 +97,15 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
             site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
                                          allow_login_post=allow_login_post)
             site_guard.note_real_request(url, data_dir)
-            response = route.fetch(max_redirects=0)
+            headers = {**request.headers, "accept-encoding": "identity"}  # no compression: the size on the wire is the real size
+            response = route.fetch(max_redirects=0, headers=headers, timeout=NAV_TIMEOUT_MS)
+            try:
+                _check_size(response)
+            except ResponseTooLarge as exc:
+                if is_nav:
+                    session.size_errors.append(str(exc))
+                route.abort()
+                return
             location = response.headers.get("location")
             if response.status in REDIRECT_STATUSES and location:
                 site_guard.check_url_allowed(urljoin(url, location), "GET", data_dir=data_dir,
@@ -124,9 +133,9 @@ def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
                                      allow_login_post=allow_login_post)
         site_guard.note_real_request(current, data_dir)
         if method == "POST":
-            response = session.context.request.post(current, form=form, max_redirects=0)
+            response = session.context.request.post(current, form=form, max_redirects=0, headers={"accept-encoding": "identity"})
         else:
-            response = session.context.request.get(current, max_redirects=0)
+            response = session.context.request.get(current, max_redirects=0, headers={"accept-encoding": "identity"})
         location = response.headers.get("location")
         if response.status in REDIRECT_STATUSES and location:
             hops.append(current)
@@ -134,8 +143,34 @@ def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
             if response.status in (301, 302, 303):
                 method, form = "GET", None
             continue
-        return response.status, current, response.text(), hops
+        _check_size(response)
+        body = response.body()
+        _check_size(response, body)
+        return response.status, current, body.decode("utf-8", "replace"), hops
     raise RealSiteRefused("too many redirects")
+
+
+MAX_RESPONSE_BYTES = 8_000_000  # a page larger than this is never parsed (L2-06 / L5-08): forum pages are a few hundred KB
+
+
+class ResponseTooLarge(RuntimeError):
+    """A response was refused for its size / compression (gzip bomb, huge page): an item failure, never content."""
+
+
+def _check_size(response, body=None):
+    """Refuse compressed answers (we ask for identity: a server that compresses anyway may be sending a bomb) and anything over the cap.
+    The size is judged from the headers first, and from the bytes already in hand second."""
+    encoding = (response.headers.get("content-encoding") or "").strip().lower()
+    if encoding and encoding != "identity":
+        raise ResponseTooLarge(f"compressed answer refused (content-encoding {encoding[:20]})")
+    try:
+        declared = int(response.headers.get("content-length") or 0)
+    except ValueError:
+        declared = 0
+    if declared > MAX_RESPONSE_BYTES:
+        raise ResponseTooLarge(f"response declares {declared} bytes (cap {MAX_RESPONSE_BYTES})")
+    if body is not None and len(body) > MAX_RESPONSE_BYTES:
+        raise ResponseTooLarge(f"response has {len(body)} bytes (cap {MAX_RESPONSE_BYTES})")
 
 
 class HttpStatusError(RuntimeError):
@@ -187,6 +222,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
         session.__enter__()
     try:
         session.violations.clear()
+        session.size_errors.clear()
         if method == "GET":
             _install_route_guard(session, data_dir, sample_mode, allow_login_post)
             page = session.context.new_page()
@@ -196,7 +232,11 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
                 except PlaywrightError:
                     if session.violations:
                         raise RealSiteRefused(session.violations[0]) from None
+                    if session.size_errors:
+                        raise ResponseTooLarge(session.size_errors[0]) from None
                     raise
+                if session.size_errors:
+                    raise ResponseTooLarge(session.size_errors[0])
                 if session.violations:
                     raise RealSiteRefused(session.violations[0])
                 result_html, final_url = page.content(), page.url

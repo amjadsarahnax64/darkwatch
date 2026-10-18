@@ -71,7 +71,7 @@ class _Page:
 
 class _FakeSession:
     def __init__(self, violate=False):
-        self.violations, self.violate = [], violate
+        self.violations, self.size_errors, self.violate = [], [], violate
         outer = self
         self.context = type("C", (), {"route": lambda s, *a, **k: None, "unroute": lambda s, *a, **k: None,
                                       "new_page": lambda s: _Page(outer, outer.violate)})()
@@ -90,9 +90,9 @@ def test_post_redirect_chain_is_bounded(site):
     calls = []
 
     class Req:
-        def post(self, url, form=None, max_redirects=0):
+        def post(self, url, form=None, max_redirects=0, headers=None):
             calls.append(url)
-            return type("R", (), {"status": 307, "headers": {"location": "/again"}, "text": lambda s: ""})()
+            return type("R", (), {"status": 307, "headers": {"location": "/again"}, "text": lambda s: "", "body": lambda s: b""})()
         get = post
     session = type("S", (), {"context": type("C", (), {"request": Req()})()})()
     with pytest.raises(site_guard.RealSiteRefused, match="too many redirects"):
@@ -101,20 +101,20 @@ def test_post_redirect_chain_is_bounded(site):
 
 
 class _Req:
-    def __init__(self, url, method="GET"): self.url, self.method, self.resource_type = url, method, "document"
+    def __init__(self, url, method="GET"): self.url, self.method, self.resource_type, self.headers = url, method, "document", {}
     def is_navigation_request(self): return True
 
 
 class _Route:
     def __init__(self, url): self.request, self.log = _Req(url), []
-    def fetch(self, max_redirects=0): return _Resp(200, {})
+    def fetch(self, max_redirects=0, headers=None, timeout=None): return _Resp(200, {})
     def fulfill(self, response=None): self.log.append("fulfill")
     def abort(self): self.log.append("abort")
 
 
 def _handler(data_dir):
     holder = {}
-    session = type("S", (), {"violations": [], "context": type("C", (), {"route": lambda s, pattern, h: holder.update(h=h)})()})()
+    session = type("S", (), {"violations": [], "size_errors": [], "context": type("C", (), {"route": lambda s, pattern, h: holder.update(h=h)})()})()
     fetch._install_route_guard(session, data_dir, False, False)
     return holder["h"]
 

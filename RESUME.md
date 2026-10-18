@@ -34,4 +34,5 @@ Checkpoints (update after each lens):
 - ROUND 2 (owner, lean, no subagents except one final auditor on changed files): (a) L6-12/13/14 DONE+committed (llm_client: model must be named, KILL_LLM_MISMATCH.flag after a wrong-model answer, loopback proxy only, no redirects, trust_env off; tests/test_hardening_r2a.py). NEXT: (b) L6-03 loopback ports, (c) L6-15/L5-14 batches stop on flags, (d) size cap, (e) LLM total deadline + stop, (f) monitor.log + cookie text; then D-053, full suite once, ONE auditor. Deferred to phase 13: L6-05/L1-09, L6-06, L6-08, L6-09/L2-09, L6-10, L5-03. No tag/push.
 - ROUND 2 (b) L6-03 DONE+committed (site_guard.protected_ports deny-list 8080/8081/dashboard, deny-list not allow-list because tests use ephemeral ports; D-053 will say so). NEXT: (c).
 - ROUND 2 (c) L6-15/L5-14 DONE+committed (batches call guard_all_flags per leak, data_dir param; run_analysis exits 2). NEXT: (d) response size cap in fetch route handler.
+- ROUND 2 (d) L2-06/L5-08 DONE (fetch: accept-encoding identity, ResponseTooLarge, MAX_RESPONSE_BYTES 8 MB, route.fetch timeout; tests/test_hardening_r2d.py). NEXT: (e) LLM total deadline + stop.
 
