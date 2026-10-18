@@ -14,10 +14,28 @@ from dotenv import load_dotenv
 
 from adapters.darkforums import selectors
 from core import block_detector, config, discord_notify, fetch
+from core import request_budget
 from core.request_budget import BudgetExhausted
 from core.site_guard import RealSiteRefused
 
 MAX_LOGIN_ATTEMPTS = 3
+LOGIN_FAIL_KEY = "login_fail"  # persisted in request_budget.db: failed automatic logins since the last success (cap holds across runs, P5-C)
+
+
+def login_failures(data_dir=None):
+    return request_budget.total_used(data_dir, LOGIN_FAIL_KEY)
+
+
+def reset_login_cap(data_dir=None):
+    """After a successful login (automatic or by hand with scripts/login_manual.py) the counter starts again."""
+    request_budget.reset_total(data_dir, LOGIN_FAIL_KEY)
+
+
+def _note_login_failure(data_dir):
+    try:
+        request_budget.bump_total(data_dir, LOGIN_FAIL_KEY)
+    except Exception:  # noqa: BLE001 - a broken counter file must not hide the real problem
+        pass
 USER_ENV = "SITE_USERNAME"
 CRED_ENV = "SITE_PASSWORD"
 SESSION_PATH_ENV = "SESSION_STORAGE_PATH"
@@ -105,6 +123,9 @@ def login(path=None, *, base_url=None, data_dir=None, monitor=None, sel=None, he
     user, cred = _credentials()
     last_problem = "no attempt made"
     for attempt in range(1, MAX_LOGIN_ATTEMPTS + 1):
+        if login_failures(data_dir) >= MAX_LOGIN_ATTEMPTS:  # P5-C: the cap is global (across processes and restarts), not per call
+            _alert(db_path, "script_stopped", f"automatic login refused: {MAX_LOGIN_ATTEMPTS} failed attempts since the last success; use login_manual.py", notify, discord=False)
+            raise LoginNeedsManual(f"login cap reached ({MAX_LOGIN_ATTEMPTS} failed attempts since the last success): no request made")
         try:
             with fetch.BrowserSession(path if os.path.isfile(path) else None, headless=headless) as session:
                 fetch.fetch_page(_url(base_url, sel["login_path"]), session=session, data_dir=data_dir, monitor=monitor)
@@ -124,10 +145,15 @@ def login(path=None, *, base_url=None, data_dir=None, monitor=None, sel=None, he
                     _alert(db_path, "script_stopped", "login returned an unexpected page, auto login stopped; use login_manual.py", notify)
                     raise LoginNeedsManual(last_problem)
                 session.save_state(path)
+                reset_login_cap(data_dir)
                 return True
-        except (LoginNeedsManual, block_detector.BlockedError, RealSiteRefused, BudgetExhausted):
+        except (block_detector.BlockedError, RealSiteRefused, BudgetExhausted):
+            raise
+        except LoginNeedsManual:
+            _note_login_failure(data_dir)  # credentials rejected / 2FA / unexpected page: one failed attempt
             raise
         except Exception as exc:  # noqa: BLE001 - transient (network, timeout, 5xx): retry within the cap
+            _note_login_failure(data_dir)
             last_problem = type(exc).__name__
             if attempt < MAX_LOGIN_ATTEMPTS:
                 sleep(RETRY_BACKOFF_S[0] * attempt)

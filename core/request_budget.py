@@ -99,6 +99,16 @@ def charge_total(data_dir, kind, cap):
         conn.close()
 
 
+def bump_total(data_dir, kind):
+    """Add one to a persisted lifetime counter (no cap): used for failure counters that are reset on success."""
+    conn = _connect(data_dir)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS lifetime_counters (kind TEXT PRIMARY KEY, n INTEGER NOT NULL)")
+        conn.execute("INSERT INTO lifetime_counters (kind, n) VALUES (?, 1) ON CONFLICT(kind) DO UPDATE SET n = n + 1", (kind,))
+    finally:
+        conn.close()
+
+
 def total_used(data_dir, kind):
     path = path_for(data_dir)
     if not path.is_file():

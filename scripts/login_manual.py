@@ -43,6 +43,8 @@ def run(base_url=None, session_path=None, headless=False, on_ready=_wait_for_own
         if sel["logged_in_marker"] not in html:
             raise SystemExit("not logged in: session NOT saved")
         session.save_state(session_path)
+        from adapters.darkforums import auth
+        auth.reset_login_cap(data_dir)  # a manual login clears the global cap of 3
     if os.path.getsize(session_path) == 0:
         raise SystemExit("session file is empty")
     return session_path
