@@ -19,3 +19,7 @@ data/raw_html/
 data/*.log
 logs/
 .mypy_cache/
+
+# database backups (pre-migration copies) and the synthetic demo database
+data/backups/
+data/demo/

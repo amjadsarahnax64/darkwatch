@@ -141,3 +141,42 @@ def test_demo_database_builds_and_every_page_renders(tmp_path):
         urgent = requests.get(dash.url + "/urgent").text
         assert "israel-only-section" in urgent and "Escaping demo" not in urgent
         assert "<script>alert('demo')" not in requests.get(dash.url + "/leaks/9").text
+
+
+def test_demo_reply_status_comes_from_the_pipeline_function_and_live_equals_backfill(tmp_path):
+    from core import reply_filter, watchlist
+    out = tmp_path / "d" / "demo.db"
+    make_demo_db.build(out)
+    conn = db.connect(out)
+    rows = {r["external_id"]: r for r in conn.execute("SELECT * FROM leaks")}
+    for index, item in enumerate(make_demo_db.LEAKS, 1):
+        if item.get("override"):
+            continue
+        match = watchlist.MatchResult(confirmed=item.get("confirmed", []), hints=item.get("weak_hint_only", []), weak_hint_only=item.get("weak_hint_only", []))
+        decision = reply_filter.decide(match, item["geo"], item["interest"])
+        row = rows[f"demo-{index}"]
+        assert (row["hidden_content_status"], row["reply_layer"]) == (decision.status, decision.layer), item["title"]
+    # the two israel_only demo leaks (one live, one backfill) get the SAME outcome (D-032)
+    live, old = rows["demo-4"], rows["demo-5"]
+    assert (live["origin"], old["origin"]) == ("live", "backfill")
+    assert (live["hidden_content_status"], live["reply_layer"]) == (old["hidden_content_status"], old["reply_layer"]) == ("queued", "c_israel_only")
+
+
+def test_run_dashboard_accepts_a_folder_with_one_db_and_defaults_the_data_dir_to_it(tmp_path, monkeypatch, capsys):
+    folder = tmp_path / "demo"
+    make_demo_db.build(folder / "demo.db")
+    assert run_dashboard.resolve_db(str(folder)) == folder / "demo.db" and run_dashboard.resolve_db(str(folder / "demo.db")) == folder / "demo.db"
+    (folder / "second.db").write_bytes(b"")
+    with pytest.raises(SystemExit):
+        run_dashboard.resolve_db(str(folder))  # two .db files: the tool will not guess
+    (folder / "second.db").unlink()
+    seen = {}
+    monkeypatch.setattr(server, "build_server", lambda path, data_dir, port=None: seen.update(path=path, data_dir=data_dir) or (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        run_dashboard.main(["--db", str(folder)])
+    assert seen == {"path": str(folder / "demo.db"), "data_dir": str(folder)}  # the demo never reads the real data/BLOCKED.flag
+
+
+def test_backups_and_demo_are_gitignored():
+    for path in ("data/backups/x-premigration-1.db", "data/demo/demo.db"):
+        assert subprocess.run(["git", "check-ignore", "-q", path], cwd=config.ROOT).returncode == 0, path

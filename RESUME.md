@@ -1,7 +1,7 @@
 # RESUME -- where I am
 
 - Current phase: 11
-- Status: DONE - waiting for owner confirmation (phase 11 manual checks); the old-database bug found by the owner is fixed (D-042)
+- Status: DONE and CONFIRMED by the owner (phase 11); waiting only for the phase-11-done tag to be recreated (owner deletes the old tag, then tag_phase.sh 11) and for the go to phase 12
 - Last completed step: fix for the 500 on older databases + migration tool + demo db + 15 tests; acceptance phase 11 PASS again (18/18), 316 tests pass
 - Next exact action: STOP; wait for owner; then phase 12 (Live Monitor + schedule; manual start, no auto-start). Dashboard needs for phase 12 are in PROPOSALS.md P11-D/E
 - Files in flight: none (tests/fixtures/real_html/ stays untracked until the owner says)

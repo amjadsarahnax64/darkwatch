@@ -378,3 +378,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 11: 18 pass 0 fail; pytest 316 passed
 - Decisions: none
 - Next: stop for owner
+
+## [2026-10-18 03:34] Phase 11 -- Phase 11 confirmed; gitignore for backups/demo; run_dashboard accepts 
+- What: Phase 11 confirmed; gitignore for backups/demo; run_dashboard accepts a folder; demo statuses now produced by decide()
+- Files: .gitignore tools/run_dashboard.py tools/make_demo_db.py tests/test_migration.py DECISIONS_LOCAL.md RESUME.md
+- Tests: pytest tests/test_migration.py 18 passed
+- Decisions: D-043
+- Next: owner deletes the old tag; then tag_phase.sh 11; wait for go to phase 12
