@@ -101,7 +101,8 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
             headers = {**request.headers, "accept-encoding": "identity"}  # no compression: the size on the wire is the real size
             response = route.fetch(max_redirects=0, headers=headers, timeout=NAV_TIMEOUT_MS)
             try:
-                _check_size(response)
+                _check_size(response)  # headers first (a compressed bomb is refused before its body is touched)
+                _check_size(response, response.body())  # chunked answers declare no length: judge the bytes in hand too
             except ResponseTooLarge as exc:
                 if is_nav:
                     session.size_errors.append(str(exc))

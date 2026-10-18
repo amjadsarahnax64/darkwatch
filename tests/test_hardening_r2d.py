@@ -25,6 +25,20 @@ class H(BaseHTTPRequestHandler):
         elif mode == "huge":
             data = b"<html><body>" + b"A" * (fetch.MAX_RESPONSE_BYTES + 1_000_000)
             self.send_response(200)
+        elif mode == "chunked":  # no Content-Length at all: the cap must still hold
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            try:
+                block = b"A" * 1_000_000
+                self.wfile.write(b"c\r\n<html><body>\r\n")
+                for _ in range(10):
+                    self.wfile.write(f"{len(block):x}\r\n".encode() + block + b"\r\n")
+                self.wfile.write(b"0\r\n\r\n")
+            except OSError:
+                pass
+            return
         elif mode == "gz-small":
             data = gzip.compress(PAGE)
             self.send_response(200)
@@ -52,7 +66,7 @@ def server(site):
     H.mode = "ok"
 
 
-@pytest.mark.parametrize("mode", ["bomb", "huge", "gz-small"])
+@pytest.mark.parametrize("mode", ["bomb", "huge", "gz-small", "chunked"])
 def test_L2_06_bombs_huge_pages_and_compressed_answers_are_refused_fast(server, site, mode):
     H.mode = mode
     start = time.time()

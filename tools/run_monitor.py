@@ -218,6 +218,8 @@ def cmd_start(args):
     except scheduler.AlreadyRunning as exc:
         print("REFUSED:", exc)
         return 2
+    finally:
+        llm_client.INTERRUPT = None  # never leave a stale guard behind (auditor LOW-1)
     print("monitor ended:", reason)
     return 0 if not reason.startswith("stopped: ") or "stop requested" in reason else 3
 

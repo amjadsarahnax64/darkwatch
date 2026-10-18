@@ -57,6 +57,7 @@ def test_browser_session_options_block_service_workers_downloads_and_webrtc(monk
 class _Resp:
     def __init__(self, status=200, headers=None): self.status, self.headers = status, headers or {}
     def text(self): return "<html><body>ok</body></html>"
+    def body(self): return b"<html><body>ok</body></html>"
 
 
 class _Page:

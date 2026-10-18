@@ -476,3 +476,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest full: 613 passed after one fake fix
 - Decisions: D-053
 - Next: one auditor on changed files
+
+## [2026-10-18 16:20] Phase 12 -- Hardening round 2 audit follow-ups: chunked size cap, INTERRUPT reset
+- What: Hardening round 2 audit follow-ups: chunked size cap, INTERRUPT reset
+- Files: core/fetch.py tools/run_monitor.py tests/test_hardening_r2d.py tests/test_hardening_l3_fetch_sched.py
+- Tests: pytest 614 passed
+- Decisions: D-053
+- Next: owner decision
