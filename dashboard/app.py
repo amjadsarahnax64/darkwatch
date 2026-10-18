@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from core import alert_states, block_detector, checkpoints, config, db, request_budget, reply_variants, scheduler, site_guard
+from core import alert_states, backfill_eta, block_detector, checkpoints, config, db, request_budget, reply_variants, scheduler, site_guard
 from adapters.darkforums import reply, selectors
 
 PAGE_SIZE = 50
@@ -233,6 +233,7 @@ def create_app(db_path=None, data_dir=None, port=None):
         with read() as c:
             state = scheduler.read_state(c, app.config["DATA_DIR"])
             backfill_page = checkpoints.get(c, "backfill_list_last_page", "-")
+            eta = backfill_eta.describe(backfill_eta.estimate(c))
             last = {}
             try:
                 last = json.loads(state["last_result"] or "{}")
@@ -241,7 +242,8 @@ def create_app(db_path=None, data_dir=None, port=None):
             if not isinstance(last, dict):  # a list / string / number in the checkpoint must not break the page
                 last = {"result": str(last)[:300]}
         used_hour, used_day = request_budget.usage(app.config["DATA_DIR"])
-        return render_template("monitor.html", s=state, last=last, backfill_page=backfill_page, used_hour=used_hour, used_day=used_day,
+        real_n, real_last = request_budget.count_real(app.config["DATA_DIR"])
+        return render_template("monitor.html", s=state, last=last, backfill_page=backfill_page, eta=eta, real_n=real_n, used_hour=used_hour, used_day=used_day,
                                caps={"hour": config.READ_MAX_PER_HOUR, "day": config.READ_MAX_PER_DAY},
                                interval=config.LIVE_INTERVAL_SECONDS, jitter=int(config.LIVE_JITTER * 100))
 

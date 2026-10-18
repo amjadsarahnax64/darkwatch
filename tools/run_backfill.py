@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from adapters.darkforums import auth  # noqa: E402
 from adapters.darkforums.list_scraper import parse_list_page  # noqa: E402
 from adapters.darkforums.thread_scraper import parse_thread_page  # noqa: E402
-from core import backfill, block_detector, config, db, dedup, fetch, rate_limiter, site_guard  # noqa: E402
+from core import backfill, backfill_eta, block_detector, config, db, dedup, fetch, rate_limiter, site_guard  # noqa: E402
 
 LIST_PATH = "/Forum-Databases"
 
@@ -82,6 +82,7 @@ def main(argv=None):
     print(f"backfill: pages={len(result.pages_visited)} last_page={result.last_page} total_pages={result.total_pages} "
           f"new={result.threads_new} duplicate={result.threads_duplicate} thread_errors={len(result.thread_errors)} "
           f"page_errors={len(result.page_errors)} stopped={result.stopped_reason}")
+    print("eta:", backfill_eta.describe(backfill_eta.estimate(conn)))
     return 0
 
 

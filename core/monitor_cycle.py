@@ -1,10 +1,10 @@
 """What one monitor cycle does: session check -> live cycle (newest page, new threads, analysis ...) -> optionally ONE backfill slice
 that only uses what is left of the read budget (live always goes first and keeps BACKFILL_HOURLY_RESERVE requests of the hour)."""
-from core import backfill, config, live_monitor, request_budget
+from core import backfill, checkpoints, config, live_monitor, request_budget
 
 
 def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_new=None, ensure_session=None,
-               with_backfill=False, backfill_max_pages=None, hour_cap=None):
+               with_backfill=False, backfill_max_pages=None, hour_cap=None, pilot=False):
     """Returns cycle_fn(guard) -> dict summary. Sources must be read-only (GET) scrapers going through fetch_page."""
 
     def cycle(guard):
@@ -19,6 +19,22 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
         if ensure_session is not None:
             guard()
             ensure_session()
+        if pilot:
+            # PILOT: newest page only, never a walk back, at most the pilot's remaining leak allowance, the newest ones; no backfill
+            stored_so_far = int(checkpoints.get(conn, "pilot_leaks_stored", 0) or 0)
+            left = max(0, config.PILOT_MAX_LEAKS - stored_so_far)
+            if left == 0:
+                raise live_monitor.MonitorDone(f"pilot complete: {config.PILOT_MAX_LEAKS} leaks stored")
+            live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard,
+                                          max_new=left, max_pages=config.PILOT_MAX_PAGES, newest_first=True, use_frontier=False)
+            stored_total = stored_so_far + live.stored
+            checkpoints.set(conn, "pilot_leaks_stored", stored_total)
+            summary = {"pilot": True, "live_pages": live.fetched_pages, "live_new": live.stored, "pilot_leaks_stored": stored_total,
+                       "live_errors": len(live.errors), "analysed": live.analysed, "requests": counter["n"]}
+            if stored_total >= config.PILOT_MAX_LEAKS:
+                checkpoints.set(conn, "pilot_done", f"{config.PILOT_MAX_LEAKS} leaks")
+                raise live_monitor.MonitorDone(f"pilot complete: {config.PILOT_MAX_LEAKS} leaks stored")
+            return summary
         live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard)
         summary = {"live_pages": live.fetched_pages, "live_new": live.stored, "live_deferred": live.deferred,
                    "live_errors": len(live.errors), "analysed": live.analysed, "backfill_pages": 0, "requests": counter["n"]}

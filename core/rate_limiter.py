@@ -21,13 +21,15 @@ CREATE TABLE IF NOT EXISTS site_rate_limiter (
 INSERT OR IGNORE INTO site_rate_limiter (id, last_request_at) VALUES (1, 0.0);
 """
 
-_state = {"data_dir": None, "scale": 1.0}
+_state = {"data_dir": None, "scale": 1.0, "pilot_cap": None}
 
 
-def configure(data_dir=None, scale=1.0):
-    """Choose the data dir holding rate_limiter.db. `scale` shrinks delays (tests only)."""
+def configure(data_dir=None, scale=1.0, pilot_cap=None):
+    """Choose the data dir holding rate_limiter.db. `scale` shrinks delays (tests only). `pilot_cap`: lifetime cap of reads for
+    the pilot (every read then also counts against it and raises PilotCapReached when it is used up)."""
     _state["data_dir"] = Path(data_dir) if data_dir else config.DATA_DIR
     _state["scale"] = float(scale)
+    _state["pilot_cap"] = pilot_cap
     return db_path()
 
 
@@ -48,6 +50,8 @@ def wait_turn(kind, rng=random.uniform, sleep=time.sleep, now=time.time):
     if kind not in KIND_RANGES:
         raise ValueError(f"unknown request kind {kind!r}")
     if kind == "read":  # hard hourly / daily budget on every site read (raises BudgetExhausted; nothing is reserved then)
+        if _state["pilot_cap"]:
+            request_budget.charge_total(_state["data_dir"], "pilot", _state["pilot_cap"])
         request_budget.charge(_state["data_dir"], "read")
     lo, hi = KIND_RANGES[kind]
     delay = rng(lo, hi) * _state["scale"]

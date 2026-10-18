@@ -73,3 +73,10 @@ def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, al
             return
         raise RealSiteRefused(f"sample-capture mode allows GET (and the login POST) only, got {method}")
     raise RealSiteRefused(f"non-loopback host {host!r} refused (no {GATE_FLAG}, no sample-capture mode)")
+
+
+def note_real_request(url, data_dir=None):
+    """Count a request that is about to go to a NON-loopback host (the owner can see the counter: it must be 0 before the pilot)."""
+    from core import request_budget
+    if not is_loopback_host(urlparse(url or "").hostname):
+        request_budget.record_real(data_dir)

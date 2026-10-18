@@ -23,8 +23,8 @@ from pathlib import Path
 
 from core import checkpoints, config, discord_notify
 from core.block_detector import BlockedError, KillFlagError
-from core.live_monitor import FATAL, MonitorStop
-from core.request_budget import BudgetExhausted
+from core.live_monitor import FATAL, MonitorDone, MonitorStop
+from core.request_budget import BudgetExhausted, PilotCapReached
 from core.site_guard import RealSiteRefused
 
 LOCK_NAME, PID_NAME = "monitor.lock", "monitor.pid"
@@ -230,6 +230,8 @@ class Monitor:
                 self._set("monitor_failures", failures)
                 due = self.clock() + wait
                 self._set("monitor_next_cycle_at", f"{due:.0f}")
+        except MonitorDone as exc:
+            reason = f"finished: {exc}"  # a clean end on purpose (pilot complete): no alert
         except MonitorStop as exc:
             reason = f"stopped: {exc}"
             if "stop requested" not in str(exc):
@@ -258,8 +260,11 @@ class Monitor:
         started = self.clock()
         try:
             result = self.cycle_fn(self.guard)
-        except (BlockedError, RealSiteRefused, MonitorStop):
+        except (BlockedError, RealSiteRefused, MonitorStop, MonitorDone):
             raise
+        except PilotCapReached as exc:
+            self._set("monitor_last_cycle_at", _iso(started))
+            raise MonitorDone(str(exc)) from None
         except BudgetExhausted as exc:
             self._budget_wait = exc.retry_after
             self._set("monitor_last_error", f"budget: {exc.which}")

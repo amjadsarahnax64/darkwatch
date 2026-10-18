@@ -1,8 +1,8 @@
 # RESUME -- where I am
 
 - Current phase: 12
-- Status: DONE - waiting for owner confirmation (P7.M1 is for after the pilot; N12.MC)
-- Last completed step: acceptance phase 12 PASS (18/18), audit 1 CRITICAL + 8 concerns fixed (D-045), proposals written (P12-A..E)
+- Status: follow-ups of the owner's phase-12 manual check DONE (D-046); waiting for owner confirmation; phase-12-done tag NOT re-created yet
+- Last completed step: netguard + temp DATA_DIR, real-host counter, dynamic page count + ETA, --pilot cap (P12-B), preflight_window (P12-A), tools/demo_monitor.sh; 397 tests pass
 - Next exact action: STOP; wait for the owner; then phase 13 (agents integration, then the PILOT in two stages, D-037/D-040). Nothing auto-starts; real site still closed
 - Files in flight: none (tests/fixtures/real_html/ stays untracked until the owner says)
 - Failing criteria now: none (2 MANUAL pending)

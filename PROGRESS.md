@@ -406,3 +406,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: run_acceptance --phase 12: 18 pass 0 fail; pytest all green (monitor 49 incl. process tests)
 - Decisions: none new
 - Next: tag phase 12, stop for owner
+
+## [2026-10-18 05:42] Phase 12 -- Manual-check follow-ups: netguard + temp data dir, real-host counter, 
+- What: Manual-check follow-ups: netguard + temp data dir, real-host counter, dynamic page count/ETA/top-walk, --pilot cap, preflight tool, demo_monitor.sh
+- Files: core/*.py tools/run_monitor.py tools/preflight_window.py tools/demo_monitor.* tests/test_pilot.py tests/test_preflight.py tests/test_demo_monitor.py tests/test_netguard.py RUNBOOK_AR.md DECISIONS_LOCAL.md
+- Tests: pytest all: 397 passed
+- Decisions: D-046
+- Next: acceptance phase 12, report to owner, wait

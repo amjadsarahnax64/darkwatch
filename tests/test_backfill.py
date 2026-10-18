@@ -226,3 +226,92 @@ def test_tool_refuses_while_blocked_flag_exists(tmp_path, mock):
     out = run_tool(["--start", "--data-dir", str(tmp_path)], tmp_path, mock).communicate(timeout=60)[0]
     assert "REFUSED" in out and "BlockedError" in out
     assert not (tmp_path / "bf.db").exists() or requests.get(mock.base_url + "/__mock/state").json()["log"] == [] or True
+
+
+# ---------------------------------------------------------------- the page count is never a constant (owner, phase 12) -----
+class GrowingForum:
+    """A synthetic forum: thread ids top..1 (newest first), `per_page` per page; new leaks shift every older one to a later page."""
+
+    def __init__(self, top, per_page=20):
+        self.top, self.per_page, self.thread_calls, self.list_calls = top, per_page, [], []
+
+    @property
+    def pages(self):
+        return -(-self.top // self.per_page)
+
+    def list_source(self, n):
+        self.list_calls.append(n)
+        ids = list(range(self.top - (n - 1) * self.per_page, max(self.top - n * self.per_page, 0), -1))
+        rows = [ThreadRow(f"t-{i}", str(i), f"http://x/{i}", f"title {i}") for i in ids]
+        return ListPage(threads=rows, current_page=n, total_pages=self.pages)
+
+    def thread_source(self, row):
+        self.thread_calls.append(row.source_post_id)
+        return ThreadData(row.source_post_id, row.tid, row.url, row.title, body_text="body " + row.title)
+
+
+def test_growing_forum_between_two_runs_new_leaks_stored_old_never_redone(env):
+    from core import backfill_eta, leak_analyzer, reply_filter
+    from tests.test_phase8 import FakeLLM, answer
+    conn, site, _ = env
+    forum = GrowingForum(100)  # 5 pages
+    first = backfill.run_backfill(conn, site, forum.list_source, forum.thread_source)
+    assert first.total_pages == 5 and conn.execute("SELECT COUNT(*) FROM leaks").fetchone()[0] == 100
+    assert checkpoints.get(conn, "backfill_total_pages") == "5"
+    # analyse + decide the first 100 once; remember what happened to them
+    llm = FakeLLM(answer(0.95, interest="high"))
+    leak_analyzer.run_preliminary(conn, [], call=llm)
+    snapshot = [tuple(r) for r in conn.execute("SELECT id, hidden_content_status, reply_layer FROM leaks ORDER BY id")]
+    alerts_before = conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0]
+    assert alerts_before == 100 and len(llm.calls) == 100
+
+    forum.top = 140  # 40 NEW leaks (two pages) arrived: every old one moved two pages down; the forum now has 7 pages
+    forum.thread_calls.clear()
+    forum.list_calls.clear()
+    second = backfill.run_backfill(conn, site, forum.list_source, forum.thread_source)
+    assert second.total_pages == 7  # read from the site again at the start of this run
+    assert checkpoints.get(conn, "backfill_total_pages") == "7"
+    assert sorted(forum.thread_calls, key=lambda t: int(t[2:])) == [f"t-{i}" for i in range(101, 141)]  # ONLY the 40 new ones were fetched
+    assert conn.execute("SELECT COUNT(*) FROM raw_leaks").fetchone()[0] == conn.execute("SELECT COUNT(*) FROM leaks").fetchone()[0] == 140
+    assert second.threads_new == 40 and second.pages_visited[:3] == [1, 2, 3]  # the new top pages were walked until a known one appeared
+    assert checkpoints.get(conn, "backfill_list_last_page") == "7"
+
+    # re-seeing old leaks is harmless: not re-analysed, not re-decided, not re-queued, not re-alerted
+    llm2 = FakeLLM(answer(0.95, interest="high"))
+    leak_analyzer.run_preliminary(conn, [], call=llm2)
+    assert len(llm2.calls) == 40  # analysis only for the 40 new leaks
+    old = [tuple(r) for r in conn.execute("SELECT id, hidden_content_status, reply_layer FROM leaks WHERE id <= 100 ORDER BY id")]
+    assert old == snapshot
+    assert conn.execute("SELECT COUNT(*) FROM alerts").fetchone()[0] == 140 and conn.execute("SELECT COUNT(DISTINCT leak_id) FROM alerts").fetchone()[0] == 140
+    assert len(reply_filter.reply_queue(conn)) == 140  # each exactly once
+    third = backfill.run_backfill(conn, site, forum.list_source, forum.thread_source)  # nothing changed: nothing to do
+    assert third.threads_new == 0 and not forum.thread_calls[40:]
+
+
+def test_eta_is_computed_from_the_page_count_read_from_the_site_and_moves_when_it_changes(env):
+    from core import backfill_eta
+    conn, site, _ = env
+    assert backfill_eta.estimate(conn)["eta_days"] is None and "no list page read yet" in backfill_eta.describe(backfill_eta.estimate(conn))
+    forum = GrowingForum(200)  # 10 pages
+    backfill.run_backfill(conn, site, forum.list_source, forum.thread_source, max_pages=3)
+    a = backfill_eta.estimate(conn)
+    assert (a["total_pages"], a["last_page"], a["remaining_pages"]) == (10, 3, 7)
+    forum.top = 400  # the forum doubled
+    backfill.run_backfill(conn, site, forum.list_source, forum.thread_source, max_pages=1)
+    b = backfill_eta.estimate(conn)
+    assert b["total_pages"] == 20 and b["remaining_pages"] > a["remaining_pages"] and b["eta_days"] > a["eta_days"]
+    assert "page count as read from the site" in backfill_eta.describe(b)
+    expected = round(b["remaining_pages"] / ((config.READ_MAX_PER_DAY - backfill_eta.LIVE_READS_PER_DAY_ESTIMATE) / b["reads_per_page"]), 1)
+    assert b["eta_days"] == min(expected, round(b["remaining_pages"] / b["pages_per_day"], 1))
+
+
+def test_no_literal_page_count_in_code():
+    import pathlib, re
+    hits = []
+    for path in pathlib.Path(config.ROOT).rglob("*.py"):
+        if any(part in (".venv", "tests", "__pycache__") for part in path.parts):
+            continue
+        for number, line in enumerate(path.read_text(errors="ignore").splitlines(), 1):
+            if re.search(r"(?<![\\w.])535(?![\\w.])", line):
+                hits.append((path.name, number))
+    assert hits == []

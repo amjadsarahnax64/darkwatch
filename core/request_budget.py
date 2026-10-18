@@ -72,3 +72,80 @@ def usage(data_dir=None, kind="read", now=time.time):
 def remaining_hour(data_dir=None, hour_cap=None, now=time.time):
     cap = config.READ_MAX_PER_HOUR if hour_cap is None else hour_cap
     return max(0, cap - usage(data_dir, now=now)[0])
+
+
+class PilotCapReached(BudgetExhausted):
+    """The lifetime request cap of the pilot is used up: not a wait, the pilot is over (the monitor ends cleanly)."""
+
+    def __init__(self, cap):
+        RuntimeError.__init__(self, f"pilot request cap reached ({cap} reads)")
+        self.which, self.retry_after = "pilot", 0
+
+
+def charge_total(data_dir, kind, cap):
+    """Lifetime counter (no time window): count one request or raise PilotCapReached. Atomic across processes, persisted."""
+    conn = _connect(data_dir)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS lifetime_counters (kind TEXT PRIMARY KEY, n INTEGER NOT NULL)")
+        conn.execute("BEGIN EXCLUSIVE")
+        row = conn.execute("SELECT n FROM lifetime_counters WHERE kind = ?", (kind,)).fetchone()
+        used = row[0] if row else 0
+        if used >= cap:
+            conn.execute("ROLLBACK")
+            raise PilotCapReached(cap)
+        conn.execute("INSERT INTO lifetime_counters (kind, n) VALUES (?, 1) ON CONFLICT(kind) DO UPDATE SET n = n + 1", (kind,))
+        conn.execute("COMMIT")
+    finally:
+        conn.close()
+
+
+def total_used(data_dir, kind):
+    path = path_for(data_dir)
+    if not path.is_file():
+        return 0
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    try:
+        row = conn.execute("SELECT n FROM lifetime_counters WHERE kind = ?", (kind,)).fetchone()
+        return row[0] if row else 0
+    except sqlite3.OperationalError:
+        return 0
+    finally:
+        conn.close()
+
+
+def reset_total(data_dir, kind):
+    conn = _connect(data_dir)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS lifetime_counters (kind TEXT PRIMARY KEY, n INTEGER NOT NULL)")
+        conn.execute("DELETE FROM lifetime_counters WHERE kind = ?", (kind,))
+    finally:
+        conn.close()
+
+
+# ---- counter of requests that went to a NON-loopback host (must stay 0 until the pilot gate is opened) --------------------
+def _real_conn(data_dir):
+    conn = _connect(data_dir)
+    conn.execute("CREATE TABLE IF NOT EXISTS real_host_requests (ts REAL NOT NULL)")
+    return conn
+
+
+def record_real(data_dir=None, now=time.time):
+    conn = _real_conn(data_dir)
+    try:
+        conn.execute("INSERT INTO real_host_requests (ts) VALUES (?)", (now(),))
+    finally:
+        conn.close()
+
+
+def count_real(data_dir=None):
+    """(requests to non-loopback hosts ever recorded, timestamp of the last one or None). Read only."""
+    path = path_for(data_dir)
+    if not path.is_file():
+        return 0, None
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    try:
+        return conn.execute("SELECT COUNT(*), MAX(ts) FROM real_host_requests").fetchone()
+    except sqlite3.OperationalError:
+        return 0, None
+    finally:
+        conn.close()

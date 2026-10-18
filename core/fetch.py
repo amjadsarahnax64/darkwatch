@@ -93,6 +93,7 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
         try:
             site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
                                          allow_login_post=allow_login_post)
+            site_guard.note_real_request(url, data_dir)
             response = route.fetch(max_redirects=0)
             location = response.headers.get("location")
             if response.status in REDIRECT_STATUSES and location:
@@ -119,6 +120,7 @@ def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
     for _ in range(MAX_REDIRECT_HOPS + 1):
         site_guard.check_url_allowed(current, method, data_dir=data_dir, sample_mode=sample_mode,
                                      allow_login_post=allow_login_post)
+        site_guard.note_real_request(current, data_dir)
         if method == "POST":
             response = session.context.request.post(current, form=form, max_redirects=0)
         else:

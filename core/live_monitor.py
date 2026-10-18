@@ -17,6 +17,10 @@ FRONTIER_KEY = "live_gap_next_page"  # where an unfinished gap walk continues (0
 FATAL = (BlockedError, RealSiteRefused, BudgetExhausted)  # stop the whole monitor; never counted as an item failure
 
 
+class MonitorDone(Exception):
+    """The monitor finished its job on purpose (e.g. the pilot cap was reached): a clean end, no alert."""
+
+
 class MonitorStop(RuntimeError):
     """A kill flag / stop request appeared: stop everything at once."""
 
@@ -59,7 +63,8 @@ def catch_up(fetch_items, key, is_known, max_pages, start_page=1, report=None):
     return fetched, new
 
 
-def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None):
+def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
+              newest_first=False, use_frontier=True):
     """One live cycle. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
     request (it raises MonitorStop on a kill flag). FATAL errors propagate; a bad thread is recorded and skipped."""
     max_new = config.LIVE_MAX_NEW_THREADS if max_new is None else max_new
@@ -77,7 +82,7 @@ def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pa
     result.fetched_pages, rows = catch_up(fetch_rows, lambda r: r.source_post_id, known, max_pages, report=report)
     # A gap longer than the window (long downtime): remember where it continues, so the following cycles walk on from there
     # instead of leaving a permanent hole between the old archive and the threads fetched so far.
-    frontier = int(checkpoints.get(conn, FRONTIER_KEY, 0) or 0)
+    frontier = int(checkpoints.get(conn, FRONTIER_KEY, 0) or 0) if use_frontier else 0
     open_at = report.get("open_at")
     if frontier > 1:
         frontier_report = {}
@@ -86,15 +91,18 @@ def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pa
         seen = {r.source_post_id for r in rows}
         rows = rows + [r for r in older if r.source_post_id not in seen]  # newest-first order is kept: the older ones come last
         open_at = frontier_report.get("open_at")
-    if open_at:
+    if not use_frontier:
+        pass  # the pilot never walks back: no gap bookkeeping
+    elif open_at:
         checkpoints.set(conn, FRONTIER_KEY, open_at)
     elif frontier:
         checkpoints.set(conn, FRONTIER_KEY, 0)  # the gap is closed
     result.new_found = len(rows)
-    todo = list(reversed(rows))  # oldest first, so ids are stored in publication order
-    result.deferred = max(0, len(todo) - max_new)
+    # normal: oldest first, so ids are stored in publication order; pilot: the NEWEST ones (rows are newest first), then oldest of those first
+    todo = list(reversed(rows[:max_new])) if newest_first else list(reversed(rows))
+    result.deferred = max(0, len(rows) - max_new)
     new_ids = []
-    for row in todo[:max_new]:
+    for row in (todo if newest_first else todo[:max_new]):
         guard()
         try:
             data = thread_source(row)

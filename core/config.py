@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT / "data"
+DATA_DIR = Path(os.environ.get("DARKWATCH_DATA_DIR") or ROOT / "data")  # tests point this at a temp dir: they never touch the real data/
 
 # The site base URL is ALWAYS the local mock; the real URL lives only in SITE_REAL_BASE_URL.
 MOCK_BASE_URL = "http://127.0.0.1:8765"
@@ -114,3 +114,9 @@ READ_MAX_PER_HOUR = 120
 READ_MAX_PER_DAY = 1500
 BACKFILL_HOURLY_RESERVE = 30  # backfill runs only while at least this many requests of the hour remain (kept for live)
 BACKFILL_SLICE_REQUESTS = 40  # at most this many requests per backfill slice between live cycles (about 2 pages)
+
+
+# --- the PILOT inside the monitor (owner, phase 12 review): hard caps, active only with `run_monitor.py --pilot` ----------------
+PILOT_MAX_LEAKS = 3  # at most this many leaks stored during the whole pilot
+PILOT_MAX_REQUESTS = 25  # lifetime cap of site reads for the whole pilot (session checks + list pages + threads)
+PILOT_MAX_PAGES = 1  # the pilot reads only the newest list page: it never walks back and never backfills

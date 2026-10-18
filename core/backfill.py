@@ -18,6 +18,9 @@ from core.site_guard import RealSiteRefused
 
 CHECKPOINT_KEY = "backfill_list_last_page"
 FAILED_KEY = "backfill_failed_pages"
+TOTAL_KEY = "backfill_total_pages"  # the page count seen on the last list page read (changes as the forum grows)
+PER_PAGE_KEY = "backfill_threads_per_page"
+MAX_TOP_PAGES = 10  # on a resume, the newest pages are re-walked while they hold only unknown threads
 FAILED_THREADS_KEY = "backfill_failed_threads"
 MAX_CONSECUTIVE_PAGE_FAILURES = 3
 MAX_THREAD_ATTEMPTS = 3
@@ -35,6 +38,8 @@ class BackfillResult:
     last_page: int = 0
     total_pages: int | None = None
     attempted: set = field(default_factory=set)  # thread ids already tried in this run (never counted twice)
+    page_known: int = 0  # rows of the page just processed that were already stored
+    page_rows: int = 0  # rows on the page just processed
     stopped_reason: str = "completed"  # completed | max_pages | kill_switch | stop_requested | page_count_unknown | too_many_page_failures
 
 
@@ -88,7 +93,11 @@ def _process_page(conn, site_id, page_no, list_source, thread_source, result, ru
     """Fetch one list page and store its threads. Returns True if the page was processed completely."""
     listing = list_source(page_no)
     if listing.total_pages is not None:
-        result.total_pages = listing.total_pages
+        result.total_pages = listing.total_pages  # read from the site on EVERY page: the forum grows, never a constant
+        checkpoints.set(conn, TOTAL_KEY, listing.total_pages)
+    result.page_known, result.page_rows = 0, len(listing.threads)
+    if listing.threads:
+        checkpoints.set(conn, PER_PAGE_KEY, len(listing.threads))
     if not listing.threads:
         raise ValueError("list page without any thread rows")  # selector drift or an empty page: not silently 'done'
     for row in listing.threads:
@@ -108,6 +117,7 @@ def _process_page(conn, site_id, page_no, list_source, thread_source, result, ru
                              (datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), site_id, row.source_post_id))
                 conn.commit()
                 result.threads_duplicate += 1
+                result.page_known += 1
                 continue
             data = thread_source(row)
             data.views, data.replies = row.views, row.replies
@@ -141,6 +151,7 @@ def run_backfill(conn, site_id, list_source, thread_source, *, max_pages=None, s
             queue = [1] + [p for p in queue if p != 1]  # resume: page 1 first = newest threads + current page count
         page_no = last + 1
         consecutive_failures = 0
+        top_pages = {1} if last > 0 else set()  # pages of the "new leaks on top" walk of a resumed run
         while True:
             if _killed():
                 result.stopped_reason = "kill_switch"
@@ -179,6 +190,11 @@ def run_backfill(conn, site_id, list_source, thread_source, *, max_pages=None, s
             consecutive_failures = 0
             if not done:
                 break
+            if target in top_pages and result.page_rows and result.page_known == 0 and target + 1 <= last and len(top_pages) < MAX_TOP_PAGES:
+                # leaks that appeared since the last run shifted everything down: while the newest pages hold only threads we
+                # have never seen, keep walking down until a page contains a known one (nothing new is skipped)
+                top_pages.add(target + 1)
+                queue.insert(0, target + 1)
             if retry:
                 checkpoints.set(conn, FAILED_KEY, json.dumps([p for p in _failed_pages(conn) if p != target]))
             else:
