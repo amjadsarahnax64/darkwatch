@@ -35,6 +35,11 @@ def is_loopback_host(host):
         return False
 
 
+def protected_ports():
+    """Local ports that are never a request target: the owner's proxies (8080, 8081) and this project's dashboard."""
+    return {8080, 8081, config.DASHBOARD_PORT}
+
+
 def real_host():
     """Hostname of SITE_REAL_BASE_URL (the only host the sample-capture mode may touch), or None."""
     from dotenv import load_dotenv
@@ -64,6 +69,12 @@ def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, al
         raise RealSiteRefused(f"scheme {parsed.scheme!r} is not allowed")
     host = parsed.hostname
     if is_loopback_host(host):
+        try:
+            port = parsed.port
+        except ValueError:
+            raise RealSiteRefused("URL has an invalid port") from None
+        if port in protected_ports():  # L6-03: a hostile link / redirect must never reach the owner's proxies or the dashboard
+            raise RealSiteRefused(f"loopback port {port} is protected (proxy / dashboard): never a request target")
         return
     if gate_open(data_dir):
         # L6-02: an open gate allows the FORUM host only (exactly SITE_REAL_BASE_URL's hostname), never "every host":
