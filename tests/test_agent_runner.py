@@ -1,0 +1,134 @@
+"""Step 5 (P11.1-P11.6): the agents run only as tools/worker.py subprocesses; offline smoke on synthetic rows; alerts; consumer rules."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+import pytest
+from PIL import Image
+
+from core import agent_db, agent_results, agent_runner, block_detector, config, db
+
+
+@pytest.fixture
+def conn(tmp_path):
+    path = tmp_path / "darkwatch.db"
+    db.init_db(path)
+    c = db.connect(path)
+    c.row_factory = __import__("sqlite3").Row
+    yield c
+    c.close()
+
+
+def test_the_runner_never_imports_or_copies_agent_code():
+    import pathlib
+    text = (pathlib.Path(config.ROOT) / "core" / "agent_runner.py").read_text()
+    assert "import image_agent" not in text and "import link_agent" not in text and "shutil" not in text
+    assert not (pathlib.Path(config.ROOT) / "image_agent").exists() and not (pathlib.Path(config.ROOT) / "link_agent").exists()
+
+
+def test_worker_environment_is_a_whitelist_without_keys_and_vision_is_off_by_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("DARKWATCH_URLSCAN_API_KEY", "secret-should-not-pass")
+    monkeypatch.setenv("NVIDIA_API_KEY", "secret2")
+    monkeypatch.setenv("SITE_PASSWORD", "secret3")
+    env = agent_runner.worker_env(tmp_path)
+    assert env["DARKWATCH_EXTERNAL_VISION"] == "0" and env["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert env["DARKWATCH_MODEL_HEALTH_DB"] == str(tmp_path / "agents_model_health.db")
+    assert not any("secret" in v for v in env.values()) and "SITE_PASSWORD" not in env and "DARKWATCH_URLSCAN_API_KEY" not in env
+    assert "DARKWATCH_URLSCAN_API_KEY" in agent_runner.worker_env(tmp_path, allow_tier2=True)
+    assert agent_runner.worker_env(tmp_path, external_vision=True)["DARKWATCH_EXTERNAL_VISION"] == "0"  # gate closed -> still off
+    (tmp_path / "PILOT_GATE_OPEN.flag").write_text("x")
+    assert agent_runner.worker_env(tmp_path, external_vision=True)["DARKWATCH_EXTERNAL_VISION"] == "1"
+
+
+def test_offline_smoke_tiny_image_onion_link_and_metadata_ip(conn, tmp_path):
+    """P11.6: tiny image -> generic / skipped_tiny; onion link -> unknown + manual review; 169.254.169.254 -> quarantine_rejected."""
+    tiny = tmp_path / "tiny.png"
+    Image.new("RGB", (4, 4), "white").save(tiny)
+    agent_db.enqueue_image(conn, "1", "visible", str(tiny))
+    agent_db.enqueue_link(conn, "1", "visible", "http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion/x")
+    agent_db.enqueue_link(conn, "1", "visible", "http://169.254.169.254/latest/meta-data/")
+    db_path = str(tmp_path / "darkwatch.db")
+    img = agent_runner.run_worker("image", db_path, data_dir=tmp_path, timeout=300)
+    lnk = agent_runner.run_worker("link", db_path, data_dir=tmp_path, timeout=300)
+    assert img.exit_code == 0 and lnk.exit_code == 0 and img.summary["type"] == "summary" and lnk.summary["type"] == "summary"
+    image = conn.execute("SELECT * FROM leak_images").fetchone()
+    assert image["classification"] == "generic" and image["analysis_path"] == "skipped_tiny"
+    links = {r["url"][:20]: r for r in conn.execute("SELECT * FROM leak_links")}
+    onion = next(r for k, r in links.items() if "onion" in r["url"])
+    meta = next(r for r in links.values() if "169.254" in r["url"])
+    assert onion["final_verdict"] == "unknown" and onion["needs_manual_review"] == 1
+    assert "quarantine" in (meta["reason"] or "") or meta["quarantine_ok"] == 0
+    assert [r["url"] for r in agent_results.manual_review_links(conn)] == [onion["url"]]
+    assert agent_runner.handle_result(conn, img) == [] and agent_runner.handle_result(conn, lnk) == []
+    assert not (tmp_path / "__pycache__").exists()
+
+
+def test_nothing_is_written_inside_the_agents_folder(conn, tmp_path):
+    from core import db as dbm
+    root = dbm._agents_dir()
+    before = sorted(str(p) for p in root.rglob("*") if p.is_file())
+    agent_runner.run_worker("link", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, timeout=300)
+    agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, timeout=300)
+    assert sorted(str(p) for p in root.rglob("*") if p.is_file()) == before
+
+
+class R:
+    def __init__(self, code, summary=None, err=""):
+        self.agent, self.exit_code, self.summary, self.stderr_tail, self.items = "image", code, summary or {}, err, []
+
+
+def test_worker_trouble_becomes_alerts(conn):
+    assert agent_runner.handle_result(conn, R(1, {"type": "summary"}, "boom")) == ["agent_worker_exit"]
+    assert agent_runner.handle_result(conn, R(3)) == ["agent_worker_exit"]
+    assert agent_runner.handle_result(conn, R(0, {"write_errors": 2, "parked": 1})) == ["agent_write_errors", "agent_parked_rows"]
+    sev = lambda prefix: {r[0] for r in conn.execute("SELECT severity FROM alerts WHERE message LIKE ?", (prefix + "%",))}  # noqa: E731
+    assert sev("agent_worker_exit") == {"critical"} and sev("agent_write_errors") == {"critical"} and sev("agent_parked_rows") == {"normal"}
+    with pytest.raises(agent_runner.AgentRunnerError):
+        agent_runner.handle_result(conn, R(2, err="bad args"))  # exit 2 = our bug, never hidden
+
+
+def test_a_stop_flag_prevents_starting_a_worker(conn, tmp_path):
+    (tmp_path / "BLOCKED.flag").write_text("x")
+    with pytest.raises(block_detector.BlockedError):
+        agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path)
+
+
+def test_a_loop_worker_is_stopped_with_sigterm_not_sigkill(conn, tmp_path):
+    proc = agent_runner.start_loop("link", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, sleep=1)
+    time.sleep(2)
+    assert proc.poll() is None
+    code = agent_runner.stop_loop(proc, grace=30)
+    assert code == 0  # exit 0 after SIGTERM (a SIGKILL would give -9)
+
+
+def test_consumer_rules(conn):
+    def row(**kw):
+        base = {"status": "success", "classification": "generic", "degraded": 0, "retryable": 0, "reason": None, "flagged_numbers": None}
+        base.update(kw)
+        return base
+    assert agent_results.image_is_final(row())
+    assert not agent_results.image_is_final(row(degraded=1)) and not agent_results.image_is_final(row(retryable=1))
+    assert not agent_results.image_is_final(row(reason="ocr_truncated")) and not agent_results.image_is_final(row(status=None))
+    assert agent_results.image_is_final(row(classification="data_sample", degraded=1))
+    assert not agent_results.image_numbers_verified(row(flagged_numbers='["123"]')) and agent_results.image_numbers_verified(row())
+
+    def link(**kw):
+        base = {"final_verdict": "benign", "tier2_status": "complete", "needs_manual_review": 0, "urlscan_verdict": "benign",
+                "hybrid_analysis_verdict": "benign", "submitted_redactions": "[]"}
+        base.update(kw)
+        return base
+    assert agent_results.link_is_safe(link())
+    for bad in ({"final_verdict": "unknown"}, {"tier2_status": "partial"}, {"needs_manual_review": 1}, {"urlscan_verdict": None},
+                {"hybrid_analysis_verdict": None}, {"submitted_redactions": '["token"]'}, {"final_verdict": None}):
+        assert not agent_results.link_is_safe(link(**bad)), bad
+
+
+def test_cli_runs_both_workers_and_prints_summaries(conn, tmp_path):
+    r = subprocess.run([sys.executable, "tools/run_agents.py", "--db", str(tmp_path / "darkwatch.db"), "--agent", "both", "--once"], cwd=config.ROOT,
+                       capture_output=True, text=True, timeout=300, env=dict(os.environ))
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = [json.loads(line) for line in r.stdout.splitlines() if line.startswith("{")]
+    assert [x["agent"] for x in lines] == ["image", "link"] and all(x["exit"] == 0 for x in lines)

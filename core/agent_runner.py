@@ -1,1 +1,152 @@
-"""Placeholder: implemented in a later phase."""
+"""Run ImageAgent / LinkAgent ONLY as separate OS processes (`tools/worker.py` of each agent, CONTRACTS C2). Never imported, never threads.
+
+* The agent code is read-only and is NOT copied: the root comes from DARKWATCH_AGENTS_DIR / ../agents (core.db._agents_dir).
+* The worker gets a CLEAN environment (whitelist): no keys of ours, no .env values. LinkAgent Tier2 provider keys are passed only when
+  the caller explicitly asks (allow_tier2=True); ImageAgent's external vision is OFF (DARKWATCH_EXTERNAL_VISION=0) unless the pilot gate
+  is open AND the caller asks for it. PYTHONDONTWRITEBYTECODE=1 and a model-health DB in our data dir: nothing is written inside agents/.
+* Exit codes (C2): 0 ok, 1 internal error / a worker process died, 2 bad arguments (our bug), 3 DB unreachable. The last stdout line is the
+  JSON summary. Operational alerts are written to the alerts table (alert_type script_stopped, message prefixed with the kind).
+* Stopping a loop worker: SIGTERM, a grace period longer than one item, SIGKILL only if it is still alive after the grace period.
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+from core import block_detector, config, db, site_guard
+
+AGENT_DIRS = {"image": "image_agent", "link": "link_agent"}
+STOP_GRACE_SECONDS = 150  # longer than one item (~25 s per image, up to ~2 min with OCR fallback)
+TIER2_KEYS = ("DARKWATCH_URLSCAN_API_KEY", "DARKWATCH_HYBRID_ANALYSIS_API_KEY", "DARKWATCH_URLSCAN_BASE_URL", "DARKWATCH_HYBRID_ANALYSIS_BASE_URL")
+
+
+class AgentRunnerError(RuntimeError):
+    """Our side of the integration is wrong (bad arguments, missing agent dir)."""
+
+
+@dataclass
+class WorkerResult:
+    agent: str
+    exit_code: int
+    items: list = field(default_factory=list)
+    summary: dict = field(default_factory=dict)
+    stderr_tail: str = ""
+
+
+def worker_python():
+    return os.environ.get("DARKWATCH_AGENT_PYTHON") or sys.executable
+
+
+def agent_root(agent):
+    if agent not in AGENT_DIRS:
+        raise AgentRunnerError(f"unknown agent {agent!r}")
+    root = db._agents_dir() / AGENT_DIRS[agent]
+    if not (root / "tools" / "worker.py").is_file():
+        raise AgentRunnerError(f"{root}/tools/worker.py not found")
+    return root
+
+
+def worker_env(data_dir=None, *, external_vision=False, allow_tier2=False):
+    data_dir = Path(data_dir) if data_dir else config.DATA_DIR
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TESSDATA_PREFIX") if k in os.environ}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["DARKWATCH_MODEL_HEALTH_DB"] = str(data_dir / "agents_model_health.db")
+    env["DARKWATCH_LLM_BASE_URL"] = config.LLM_PROXY_URL
+    vision_allowed = bool(external_vision and site_guard.gate_open(data_dir))
+    env["DARKWATCH_EXTERNAL_VISION"] = "1" if vision_allowed else "0"
+    if allow_tier2:
+        env.update({k: os.environ[k] for k in TIER2_KEYS if k in os.environ})
+    return env
+
+
+def _parse(stdout):
+    items, summary = [], {}
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and obj.get("type") == "item":
+            items.append(obj)
+        elif isinstance(obj, dict) and obj.get("type") in ("summary", "stats", "requeue"):
+            summary = obj
+    return items, summary
+
+
+def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None, external_vision=False, allow_tier2=False, runner=subprocess.run):
+    """One worker invocation (blocking). Raises Blocked/Kill errors BEFORE starting if a stop flag exists."""
+    block_detector.guard_all_flags(data_dir)
+    root = agent_root(agent)
+    cmd = [worker_python(), "tools/worker.py", "--db", str(db_path), *args]
+    proc = runner(cmd, cwd=str(root), env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2), capture_output=True, text=True,
+                  timeout=timeout)
+    items, summary = _parse(proc.stdout)
+    return WorkerResult(agent, proc.returncode, items, summary, (proc.stderr or "")[-400:])
+
+
+def stats(agent, db_path, **kw):
+    return run_worker(agent, db_path, args=("--stats",), **kw)
+
+
+def requeue_retryable(agent, db_path, max_attempts=3, **kw):
+    """Maintenance step (never in a tight loop): retryable rows with attempts < max_attempts go back to the queue."""
+    return run_worker(agent, db_path, args=("--requeue-retryable", "--max-attempts", str(max_attempts)), **kw)
+
+
+def _alert(conn, severity, message):
+    with conn:
+        conn.execute("INSERT INTO alerts (alert_type, severity, message, created_at) VALUES ('script_stopped', ?, ?, ?)",
+                     (severity, message[:300], datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")))
+
+
+def handle_result(conn, result):
+    """Turn a worker result into operational alerts (P11.M1): exit 1/3 and write_errors are critical, parked rows are normal.
+    Returns the list of alert kinds raised. Exit 2 is OUR bug: raised, never hidden."""
+    kinds = []
+    if result.exit_code == 2:
+        raise AgentRunnerError(f"{result.agent} worker rejected our arguments: {result.stderr_tail}")
+    if result.exit_code in (1, 3):
+        _alert(conn, "critical", f"agent_worker_exit: {result.agent} worker exited with {result.exit_code} ({result.stderr_tail[-120:]})")
+        kinds.append("agent_worker_exit")
+    elif result.exit_code != 0:
+        _alert(conn, "critical", f"agent_worker_exit: {result.agent} worker exited with unexpected code {result.exit_code}")
+        kinds.append("agent_worker_exit")
+    if int(result.summary.get("write_errors") or 0) > 0:
+        _alert(conn, "critical", f"agent_write_errors: {result.agent} worker had {result.summary['write_errors']} write errors")
+        kinds.append("agent_write_errors")
+    if int(result.summary.get("parked") or 0) > 0:
+        _alert(conn, "normal", f"agent_parked_rows: {result.agent} has {result.summary['parked']} parked rows (max attempts reached): manual attention")
+        kinds.append("agent_parked_rows")
+    return kinds
+
+
+def start_loop(agent, db_path, *, data_dir=None, sleep=30, external_vision=False, allow_tier2=False):
+    """Start a --loop worker as a child process (own session). Stop it with stop_loop()."""
+    block_detector.guard_all_flags(data_dir)
+    root = agent_root(agent)
+    return subprocess.Popen([worker_python(), "tools/worker.py", "--db", str(db_path), "--loop", "--sleep", str(sleep)], cwd=str(root),
+                            env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+
+
+def stop_loop(proc, grace=STOP_GRACE_SECONDS):
+    """SIGTERM first (the item in flight finishes, unfinished rows go back to the queue); SIGKILL only after the grace period."""
+    if proc.poll() is not None:
+        return proc.returncode
+    proc.send_signal(signal.SIGTERM)
+    deadline = time.time() + grace
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            return proc.returncode
+        time.sleep(0.2)
+    proc.kill()
+    proc.wait()
+    return proc.returncode
