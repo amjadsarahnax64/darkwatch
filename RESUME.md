@@ -13,4 +13,8 @@
 ## HARDENING REVIEW (owner order after phase 12; no tag; do NOT start phase 13)
 Lenses: L1 logic/flow | L2 pentest | L3 engineer+mutation | L4 SRE fault injection | L5 scale/chaos | L6 safety invariants | CLONE reproducibility.
 Rules: mock/synthetic only, temp data dirs, no .env, no Discord, no 8080/8081, mock tests serialized with `flock /tmp/dw_mock.lock`.
-Checkpoints (update after each lens): none done yet.
+ORDER (owner: strictly ONE lens/subagent at a time; finish + report file + triage/fix + checkpoint before the next):
+ 0 clone/reproducibility (mine) -> 1 L6 safety invariants -> 2 L2 pentest -> 3 L1 logic/flow -> 4 L3 engineer+mutation -> 5 L4 SRE -> 6 L5 scale/chaos -> final acceptance + Arabic summary.
+(An earlier parallel launch of 4 subagents was stopped at once before it produced anything; their /tmp dirs removed.)
+Checkpoints (update after each lens):
+- step 0 clone: GitHub HTTPS clone needs credentials (private) -> local clone used; fresh venv + pip install OK in /tmp/dw_clone/local; tests+acceptance there: PENDING
