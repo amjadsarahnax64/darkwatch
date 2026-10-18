@@ -107,8 +107,8 @@ def test_reply_switch_gates_real_hosts_only_and_the_kill_flag_gates_all(site, mo
         fetch.fetch_page(REAL + "/newreply.php", kind="reply", method="POST", data={}, data_dir=site)
     monkeypatch.undo()
     monkeypatch.setitem(config.KILL_SWITCH_FILES, "reply", kill)
-    kill.write_text("x")  # the kill flag stops replies everywhere, the mock included
-    with pytest.raises(fetch.SwitchOff):
+    kill.write_text("x")  # the kill flag stops everything, replies on the mock included (KillFlagError = a block for every caller)
+    with pytest.raises(block_detector.KillFlagError):
         fetch.fetch_page(mock.base_url + "/member.php", kind="reply", method="POST", data={}, data_dir=site)
     kill.unlink()
     assert fetch.fetch_page(mock.base_url + "/member.php", kind="reply", method="POST", data={}, data_dir=site).status == 200  # mock reply allowed
