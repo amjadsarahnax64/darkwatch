@@ -602,6 +602,8 @@ def test_K2_budget_exhaustion_is_not_a_login_failure_nor_a_failed_cycle(env, mon
     from adapters.darkforums import auth
     from core import fetch
     conn, site, tmp = env
+    monkeypatch.setenv("SITE_USERNAME", MOCK_CRED["SITE_USERNAME"])  # hermetic: must not depend on the owner's .env
+    monkeypatch.setenv("SITE_PASSWORD", MOCK_CRED["SITE_PASSWORD"])
 
     def spent(*a, **k):
         raise request_budget.BudgetExhausted("hour", 120)

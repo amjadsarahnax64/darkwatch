@@ -420,3 +420,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: acceptance phase 12: 17 pass 0 fail (G15 warn = this commit); pytest 397
 - Decisions: none
 - Next: report to owner and wait
+
+## [2026-10-18 07:15] Phase 12 -- Hardening step 0: clone reproducibility; K2 test made hermetic
+- What: Hardening step 0: clone reproducibility; K2 test made hermetic
+- Files: tests/test_monitor.py ../supervisor/HARDENING/00_clone_reproducibility.md
+- Tests: clean workspace pytest 396 pass; acceptance 17/0
+- Decisions: none
+- Next: L6 safety invariants

@@ -17,4 +17,4 @@ ORDER (owner: strictly ONE lens/subagent at a time; finish + report file + triag
  0 clone/reproducibility (mine) -> 1 L6 safety invariants -> 2 L2 pentest -> 3 L1 logic/flow -> 4 L3 engineer+mutation -> 5 L4 SRE -> 6 L5 scale/chaos -> final acceptance + Arabic summary.
 (An earlier parallel launch of 4 subagents was stopped at once before it produced anything; their /tmp dirs removed.)
 Checkpoints (update after each lens):
-- step 0 clone: GitHub HTTPS clone needs credentials (private) -> local clone used; fresh venv + pip install OK in /tmp/dw_clone/local; tests+acceptance there: PENDING
+- step 0 clone: GitHub HTTPS clone needs credentials (private) -> local clone used; fresh venv + pip install OK in /tmp/dw_clone/local; DONE -> ../supervisor/HARDENING/00_clone_reproducibility.md (needs sibling ../agents etc; K2 test made hermetic). NEXT: lens 1 = L6 safety invariants (one subagent, alone)
