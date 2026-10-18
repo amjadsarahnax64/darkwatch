@@ -9,8 +9,9 @@ import random
 import time
 
 import requests
+from urllib.parse import urlparse
 
-from core import config
+from core import config, site_guard
 from core.model_health import ModelHealth
 
 log = logging.getLogger(__name__)
@@ -21,6 +22,20 @@ class LLMUnavailableError(Exception):
 
 
 NO_RETRY_KINDS = ('not_found', 'payment')
+
+
+def _mismatch_flag():
+    return config.DATA_DIR / "KILL_LLM_MISMATCH.flag"
+
+
+def _raise_mismatch_flag(asked, returned):
+    """L6-13: persist the fact (names only, never text): any KILL_*.flag stops the monitor and the site traffic, and call_llm refuses
+    sensitive calls until the owner deletes it, so a misrouting proxy is not re-sent leak text every cycle."""
+    try:
+        _mismatch_flag().parent.mkdir(parents=True, exist_ok=True)
+        _mismatch_flag().write_text(f"asked={asked!r} returned={returned!r}\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 class ModelMismatchError(LLMUnavailableError):
@@ -50,8 +65,10 @@ def _kind_for_status(status):
 
 def _http_transport(base_url, model, messages, max_tokens, timeout):
     """Real transport: returns the reply text. Raises requests.RequestException / EmptyReply."""
-    resp = requests.post(base_url.rstrip("/") + "/chat/completions",
-                         json={"model": model, "messages": messages, "max_tokens": max_tokens}, timeout=timeout)
+    session = requests.Session()
+    session.trust_env = False  # L6-14: never route leak text through HTTP(S)_PROXY from the environment
+    resp = session.post(base_url.rstrip("/") + "/chat/completions", json={"model": model, "messages": messages, "max_tokens": max_tokens},
+                        timeout=timeout, allow_redirects=False)  # a 30x must never forward the body (the leak text) to another server
     if resp.status_code != 200:
         raise requests.HTTPError(f"HTTP {resp.status_code}", response=resp)
     try:
@@ -90,6 +107,12 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
         if not order:
             raise LLMUnavailableError("no allow-listed model for real leak text in the active chain")
     transport = transport or _http_transport
+    base_url = base_url or config.LLM_PROXY_URL
+    if sensitive is not False:
+        if not site_guard.is_loopback_host(urlparse(base_url).hostname):  # L6-14: real leak text only to a LOCAL proxy
+            raise LLMUnavailableError("the LLM proxy URL is not a loopback address: real leak text is never sent there")
+        if _mismatch_flag().exists():  # L6-13: after a wrong-model answer nothing is sent until the owner clears the flag
+            raise ModelMismatchError(f"{_mismatch_flag().name} exists: the proxy answered with a non-allow-listed model; owner must check and delete it")
     health = health if health is not None else ModelHealth()
     attempts = attempts or config.LLM_ATTEMPTS_PER_MODEL
     base_url = base_url or config.LLM_PROXY_URL
@@ -105,7 +128,9 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
             try:
                 result = transport(base_url, name, messages, max_tokens, timeout)
                 text, returned = result if isinstance(result, tuple) else (result, None)
-                if sensitive is not False and returned and returned.strip().lower() not in {m.lower() for m in config.llm_sensitive_allowlist()}:
+                # L6-12: for real leak text the answer must NAME an allow-listed model; a missing / empty / non-string `model` proves nothing
+                if sensitive is not False and (not isinstance(returned, str) or returned.strip().lower() not in {m.lower() for m in config.llm_sensitive_allowlist()}):
+                    _raise_mismatch_flag(name, returned)
                     # the proxy answered with another model than the one asked: discard the answer, never retry
                     # or fall back (the caller re-queues the item). Names only in the log, never any text.
                     log.warning("model mismatch for real leak text: asked %s, proxy returned %s; result discarded", name, returned)

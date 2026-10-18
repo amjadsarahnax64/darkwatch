@@ -57,3 +57,13 @@ def _no_external_network():
     yield
     attempts = netguard.VIOLATIONS[before:]
     assert not attempts, f"test tried to use the external network: {attempts}"
+
+
+@pytest.fixture(autouse=True)
+def _clear_llm_mismatch_flag():
+    """A wrong-model answer writes KILL_LLM_MISMATCH.flag into the (session-wide temp) data dir: never let it leak into other tests."""
+    from core import config as _config
+    flag = _config.DATA_DIR / "KILL_LLM_MISMATCH.flag"
+    flag.unlink(missing_ok=True)
+    yield
+    flag.unlink(missing_ok=True)

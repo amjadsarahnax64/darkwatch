@@ -377,10 +377,15 @@ def test_model_returned_by_the_proxy_is_checked_after_the_fact(tmp_path, caplog)
     assert isinstance(err.value, LLMUnavailableError) and len(calls) == 1  # discarded, no retry, no fallback
     assert "SECRET REPLY TEXT" not in caplog.text and "SECRET REPLY TEXT" not in str(err.value)
     assert "gpt-oss-20b" in caplog.text
+    assert llm_client._mismatch_flag().exists()  # L6-13: the wrong-model answer is persisted; nothing sensitive is sent until the owner clears it
+    with pytest.raises(llm_client.ModelMismatchError):
+        llm_client.call_llm(allowed, [], chain=[allowed], transport=lambda *a: ("fine", allowed), health=ModelHealth(tmp_path / "h2.db"))
+    llm_client._mismatch_flag().unlink()
     ok = llm_client.call_llm(allowed, [], chain=[allowed], transport=lambda *a: ("fine", allowed), health=ModelHealth(tmp_path / "h2.db"))
     assert ok == "fine"
-    no_field = llm_client.call_llm(allowed, [], chain=[allowed], transport=lambda *a: ("fine", None), health=ModelHealth(tmp_path / "h3.db"))
-    assert no_field == "fine"  # a proxy that reports no model cannot be checked (documented limit)
+    with pytest.raises(llm_client.ModelMismatchError):  # L6-12: an answer that names no model cannot be proven to come from an allow-listed one
+        llm_client.call_llm(allowed, [], chain=[allowed], transport=lambda *a: ("fine", None), health=ModelHealth(tmp_path / "h3.db"))
+    llm_client._mismatch_flag().unlink()
     synthetic = llm_client.call_llm(allowed, [], sensitive=False, chain=[allowed], transport=lambda *a: ("fine", "openai/gpt-oss-20b"),
                                     health=ModelHealth(tmp_path / "h4.db"))
     assert synthetic == "fine"  # synthetic text may come from any model

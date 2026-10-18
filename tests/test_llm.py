@@ -200,4 +200,4 @@ def test_sensitive_without_any_allow_listed_model_in_chain_fails_without_calls(t
 
 def test_allow_list_is_configurable_by_env(tmp_path, monkeypatch):
     monkeypatch.setenv("DARKWATCH_LLM_SENSITIVE_ALLOW", "m9")
-    assert llm_client.call_llm("m9", [], chain=["m9"], transport=lambda *a: "fine", health=make_health(tmp_path)) == "fine"
+    assert llm_client.call_llm("m9", [], chain=["m9"], transport=lambda *a: ("fine", "m9"), health=make_health(tmp_path)) == "fine"
