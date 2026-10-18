@@ -17,14 +17,16 @@ from core import config, discord_notify
 FLAG_NAME = "BLOCKED.flag"
 STATUS_STREAK_LIMIT = 2  # blocked on the 3rd consecutive 403/429 ("more than twice")
 
-# Markup-level CAPTCHA/challenge markers: scripts, iframes, widget classes, image-captcha fields.
-# They are matched against tags, never against post text (a post may talk about recaptcha).
-_CAPTCHA_MARKUP = re.compile(
-    r"<(?:script|iframe)\b[^>]*\bsrc\s*=\s*[\"']?[^\"'>]*(?:recaptcha|hcaptcha|challenges\.cloudflare\.com|/captcha)"
-    r"|class\s*=\s*[\"'][^\"']*\b(?:g-recaptcha|h-captcha|cf-turnstile)\b"
-    r"|<img\b[^>]*\bsrc\s*=\s*[\"']?[^\"'>]*captcha"
-    r"|<input\b[^>]*\bname\s*=\s*[\"']?(?:captcha|imagestring|g-recaptcha-response|cf-turnstile-response)",
-    re.I)
+# --- detection is LINEAR on purpose (hardening L2-01): a hostile page must not be able to freeze the monitor. Tags are found with a
+# bounded pattern (no backtracking across '<'), the analysed page is capped, every check works per tag. --------------------------------
+MAX_ANALYSED_CHARS = 400_000
+_TAG = re.compile(r"<([a-zA-Z!/][^<>]{0,1500})>")
+_ATTR_SRC = re.compile(r"\bsrc\s*=\s*[\"']?([^\"'\s>]*)", re.I)
+_ATTR_CLASS = re.compile(r"\bclass\s*=\s*[\"']([^\"']*)", re.I)
+_ATTR_NAME = re.compile(r"\bname\s*=\s*[\"']?([^\"'\s>]*)", re.I)
+_WIDGET_CLASS = re.compile(r"\b(?:g-recaptcha|h-captcha|cf-turnstile)\b", re.I)
+_WIDGET_SRC = re.compile(r"recaptcha|hcaptcha|challenges\.cloudflare\.com|/captcha", re.I)
+_CAPTCHA_INPUTS = ("captcha", "imagestring", "g-recaptcha-response", "cf-turnstile-response")
 # Challenge / block wording. Only looked for in page chrome (title, h1/h2) or in a very short page,
 # so a forum post that merely quotes these words cannot stop the system.
 _CHROME_TEXT = re.compile(
@@ -35,22 +37,70 @@ _CHROME_TEXT = re.compile(
     r"(suspended|banned|blocked|disabled)|access\s+has\s+been\s+(blocked|restricted)"
     r"|تم\s+حظر(ك|\s+حسابك)|تم\s+تعليق\s+حسابك",
     re.I)
-_CHALLENGE_MARKUP = re.compile(r"cf-browser-verification|cf-chl-|/cdn-cgi/challenge-platform|ddos-guard\.net", re.I)
+_CHALLENGE_MARKUP = ("cf-browser-verification", "cf-chl-", "/cdn-cgi/challenge-platform", "ddos-guard.net")
+# A page that carries forum content (thread list rows or posts) is a normal forum page: a challenge / block page of a CDN or WAF never
+# does. Everything a poster can write sits after the first of these markers (L2-02), so only the header part before it is examined.
+_FORUM_MARKERS = ("post_body", "post_content", "inline_row", "thread-info", 'id="tid_', "class=\"post ", "post classic")
 _LOGIN_PATH = re.compile(r"/login(?:\.php)?(?:[/?#]|$)|action=login|/signin(?:[/?#]|$)", re.I)
-_CHROME_TAGS = re.compile(r"<(title|h1|h2)\b[^>]*>(.*?)</\1>", re.I | re.S)
-_STRIP = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.I | re.S)
 SHORT_PAGE_CHARS = 1500
 STATUS_WINDOW = 10
 STATUS_WINDOW_LIMIT = 5  # 5 of the last 10 responses were 403/429 (catches alternating 403/200)
 
 
-def _chrome_text(html):
-    """Title/h1/h2 text, plus the whole visible text when the page is short."""
-    parts = [m.group(2) for m in _CHROME_TAGS.finditer(html)]
-    visible = " ".join(_STRIP.sub(" ", html).split())
-    if len(visible) <= SHORT_PAGE_CHARS:
-        parts.append(visible)
-    return " ".join(_STRIP.sub(" ", p) for p in parts)
+def _scan(html):
+    """One linear pass. Returns (captcha_widget, chrome_parts, visible_text_or_None, challenge_marker) for the part of the page that
+    may be judged: the whole page, or - when it holds forum content - only what comes before the first forum marker."""
+    html = html[:MAX_ANALYSED_CHARS]
+    low = html.lower()
+    cut = min((i for i in (low.find(m) for m in _FORUM_MARKERS) if i >= 0), default=-1)
+    forum_page = cut >= 0
+    head = html[:cut] if forum_page else html
+    captcha = False
+    chrome, text_bits, in_skip = [], [], None
+    last = 0
+    for m in _TAG.finditer(head):
+        if in_skip is None:
+            text_bits.append(head[last:m.start()])
+        last = m.end()
+        body = m.group(1)
+        name = body.split(None, 1)[0].lower().rstrip("/") if body.split() else ""
+        if in_skip:
+            if name == "/" + in_skip:
+                in_skip = None
+            continue
+        if name in ("script", "style"):
+            if name == "script" and not captcha:
+                src = _ATTR_SRC.search(body)
+                captcha = bool(src and _WIDGET_SRC.search(src.group(1)))
+            in_skip = name
+            continue
+        if name == "iframe":
+            src = _ATTR_SRC.search(body)
+            captcha = captcha or bool(src and _WIDGET_SRC.search(src.group(1)))
+        cls = _ATTR_CLASS.search(body)
+        if cls and _WIDGET_CLASS.search(cls.group(1)):
+            captcha = True
+        if name == "img" and not forum_page:
+            src = _ATTR_SRC.search(body)
+            captcha = captcha or bool(src and "captcha" in src.group(1).lower())
+        if name == "input":
+            nm = _ATTR_NAME.search(body)
+            captcha = captcha or bool(nm and nm.group(1).lower() in _CAPTCHA_INPUTS)
+        if name in ("title", "h1", "h2"):
+            chrome.append(head[m.end():m.end() + 300].split("<", 1)[0])
+    if in_skip is None:
+        text_bits.append(head[last:])
+    visible = None
+    if not forum_page:
+        visible = " ".join(" ".join(text_bits).split())
+        if len(visible) > SHORT_PAGE_CHARS:
+            visible = None
+    marker = (not forum_page) and any(k in low for k in _CHALLENGE_MARKUP)
+    return captcha, chrome + ([visible] if visible else []) if not forum_page else [], marker, forum_page
+
+
+def _chrome_text(html):  # kept for callers/tests: the judged text of a page
+    return " ".join(_scan(html)[1])
 
 
 class BlockedError(RuntimeError):
@@ -91,9 +141,10 @@ class BlockDetector:
                 return {"blocked": True, "reason": f"frequent_http_{status}"}
         else:
             self._streak = 0
-        if _CAPTCHA_MARKUP.search(html):
+        captcha, parts, marker, _forum_page = _scan(html)
+        if captcha:
             return {"blocked": True, "reason": "captcha_or_human_check"}
-        if _CHALLENGE_MARKUP.search(html) or _CHROME_TEXT.search(_chrome_text(html)):
+        if marker or _CHROME_TEXT.search(" ".join(parts)):
             return {"blocked": True, "reason": "challenge_or_block_page"}
         if obs.get("logged_in") and _is_login(final_url) and not _is_login(url):
             return {"blocked": True, "reason": "unexpected_login_redirect_with_valid_session"}

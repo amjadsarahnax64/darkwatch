@@ -434,3 +434,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 401 passed
 - Decisions: D-047
 - Next: lens L2 pentest
+
+## [2026-10-18 07:51] Phase 12 -- Hardening lens L2 pentest: 4 HIGH fixed (linear block detector, poster
+- What: Hardening lens L2 pentest: 4 HIGH fixed (linear block detector, poster cannot trigger block, hostile list rows skipped, injection floor)
+- Files: core/block_detector.py adapters/darkforums/list_scraper.py core/leak_analyzer.py tests/test_hardening_l2.py tests/test_phase8.py ../supervisor/HARDENING/
+- Tests: pytest 436 passed
+- Decisions: D-048
+- Next: lens L1 logic/flow

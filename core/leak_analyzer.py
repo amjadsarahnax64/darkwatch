@@ -197,6 +197,17 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         data["israel_signal_confidence"] = 1.0
     _insert_analysis(conn, leak["id"], data, pass_type)
     pipeline = None
+    if label != geo.PALESTINE and (match.confirmed or match.context.strong_signals):
+        # L2-05 deterministic floor: the model's number comes from text an attacker writes. When the CODE sees a confirmed watchlist
+        # name or a strong Palestinian signal (.ps domain, +970) but the model says "not Palestinian", that is a disagreement: the label
+        # is kept (no automatic alert on a number the code does not trust either way) but the leak is NEVER silent - flagged for the owner.
+        with conn:
+            conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = ? WHERE id = ?",
+                         ("code sees Palestinian evidence (watchlist/.ps/+970) but the model label is " + label + ": review", leak["id"]))
+            conn.execute("INSERT INTO geo_ambiguous_log (leak_id, created_at, source, palestine_confidence, israel_signal_confidence, evidence) "
+                         "VALUES (?, datetime('now'), 'reply_decision', ?, ?, ?)",
+                         (leak["id"], data["palestine_confidence"], data.get("israel_signal_confidence"),
+                          ("code/model disagreement - " + "watchlist: " + ", ".join(match.confirmed[:5]) if match.confirmed else "") + (" signals: " + ", ".join(match.context.strong_signals[:5]) if match.context.strong_signals else "")))
     if label == geo.PALESTINE:  # automatic, no manual condition (preliminary or full); other labels end silently
         try:
             pipeline = palestine_pipeline.run_pipeline(conn, leak, f"{leak['title'] or ''}\n\n{leak['description'] or ''}",

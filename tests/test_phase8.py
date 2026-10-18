@@ -173,7 +173,8 @@ def test_live_leak_cases(conn):
     assert status_of(conn, ids["confirmed"]) == ("queued", "a_confirmed")  # alias match, whatever the LLM said
     labels = {r["leak_id"]: r["geo_classification"] for r in conn.execute("SELECT leak_id, geo_classification FROM leak_analysis")}
     assert labels[ids["israel_only"]] == "israel_only" and labels[ids["ambiguous"]] == "ambiguous"
-    assert conn.execute("SELECT COUNT(*) FROM geo_ambiguous_log").fetchone()[0] == 1
+    # the ambiguous one + (hardening L2-05) the confirmed alias whose model label disagreed with the code: flagged for review, never silent
+    assert conn.execute("SELECT COUNT(*) FROM geo_ambiguous_log").fetchone()[0] == 2
     assert [r[0] for r in conn.execute("SELECT alert_type FROM alerts")] == ["palestine_leak"]  # only the palestine leak raises one (D-038)
     assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE pass_type='preliminary'").fetchone()[0] == 5
     assert all(c[2].get("sensitive") is True for c in llm.calls)  # real leak text is always marked sensitive (D-017)
@@ -347,8 +348,9 @@ def test_generic_name_without_strong_signal_is_logged_for_review_and_never_auto_
     log = conn.execute("SELECT source, evidence FROM geo_ambiguous_log WHERE leak_id = ?", (lid,)).fetchall()
     assert [r["source"] for r in log] == ["reply_decision"] and "وزارة الصحة" in log[0]["evidence"]
     assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE leak_id = ?", (lid,)).fetchone()[0] == 1  # stored and analysed
-    assert status_of(conn, strong) == ("queued", "a_confirmed") and not conn.execute(
-        "SELECT 1 FROM geo_ambiguous_log WHERE leak_id = ?", (strong,)).fetchone()
+    assert status_of(conn, strong) == ("queued", "a_confirmed")
+    # hardening L2-05: the strong signal vs the model's 0.4 is a code/model disagreement, logged for review (not the generic-name entry)
+    assert [r["evidence"][:25] for r in conn.execute("SELECT evidence FROM geo_ambiguous_log WHERE leak_id = ?", (strong,))] == ["code/model disagreement -"]
 
 
 def test_independent_palestine_evidence_still_queues_a_generic_name_leak(conn):

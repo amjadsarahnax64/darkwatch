@@ -40,12 +40,34 @@ def _int(text):
     return int(digits) if digits else None
 
 
+MAX_TITLE, MAX_URL = 300, 2000
+_TID = re.compile(r"\d{1,12}")
+_THREAD_PATH = re.compile(r"/(?:Thread-[^/?#]+|showthread\.php)$")
+
+
+def _thread_url(href, page_url):
+    """The thread link of a row, or ValueError. Hostile rows must never make the program fetch something it did not choose (L2-03/L2-04):
+    same host and scheme as the list page, a thread-shaped path, no action= query, no whitespace/control characters."""
+    url = urljoin(page_url, href)
+    parsed, base = urlparse(url), urlparse(page_url)
+    if len(url) > MAX_URL or re.search(r"[\s\x00-\x1f\x7f\\]", url):
+        raise ValueError("thread link malformed")
+    if parsed.scheme != base.scheme or parsed.hostname != base.hostname or parsed.port != base.port or parsed.username or parsed.password:
+        raise ValueError("thread link points to another host")
+    if not _THREAD_PATH.search(parsed.path) or "action" in parse_qs(parsed.query):
+        raise ValueError("thread link is not a thread URL")
+    return url
+
+
 def _parse_row(row, page_url, now):
     marker = row.select_one("span[id^=tid_]")
     link = marker.select_one("a[href]") if marker else None
     if not marker or not link:
         raise ValueError("row without thread marker/link")
     tid = marker["id"].split("_", 1)[1]
+    if not _TID.fullmatch(tid):
+        raise ValueError("thread id is not a plain number")
+    thread_url = _thread_url(link["href"], page_url)
     prefix = row.select_one(".rf_tprefix")
     author = row.select_one("span.author a")
     cells = row.find_all("td", recursive=False)
@@ -53,8 +75,8 @@ def _parse_row(row, page_url, now):
     started_text = " ".join(started.get_text(" ", strip=True).split()) if started else ""
     started_dt = parse_forum_datetime(started_text.replace(" ,", ","), now)
     return ThreadRow(
-        source_post_id=f"t-{tid}", tid=tid, url=urljoin(page_url, link["href"]),
-        title=link.get_text(" ", strip=True), prefix=prefix.get_text(strip=True) if prefix else "",
+        source_post_id=f"t-{tid}", tid=tid, url=thread_url,
+        title=link.get_text(" ", strip=True)[:MAX_TITLE], prefix=prefix.get_text(strip=True) if prefix else "",
         author=author.get_text(" ", strip=True) if author else "",
         author_url=urljoin(page_url, author["href"]) if author else "",
         replies=_int(cells[2].get_text()) if len(cells) > 2 else None,
