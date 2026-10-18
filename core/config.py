@@ -12,7 +12,8 @@ SITE_BASE_URL = MOCK_BASE_URL
 SITE_REAL_BASE_URL_ENV = "SITE_REAL_BASE_URL"
 
 DASHBOARD_PORT = int(os.environ.get("DASHBOARD_PORT", "8090"))
-assert DASHBOARD_PORT not in (8080, 8081), "dashboard must never use the proxy ports"
+if DASHBOARD_PORT in (8080, 8081):  # an explicit raise: `python -O` strips asserts (L3-10)
+    raise RuntimeError("dashboard must never use the proxy ports")
 
 # Kill switches. Auto-reply is OFF until the pilot gate opens (data/PILOT_GATE_OPEN.flag).
 ENABLE_AUTO_REPLY = False

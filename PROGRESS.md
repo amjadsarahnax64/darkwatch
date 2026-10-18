@@ -448,3 +448,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 441 passed
 - Decisions: D-049
 - Next: lens L3 mutation testing
+
+## [2026-10-18 13:16] Phase 12 -- Hardening lens L3 mutation testing: 296 mutants, 115 new tests, 3 smal
+- What: Hardening lens L3 mutation testing: 296 mutants, 115 new tests, 3 small fixes
+- Files: tests/test_hardening_l3_*.py dashboard/server.py tools/run_backfill.py tools/run_replies.py core/config.py ../supervisor/HARDENING/
+- Tests: pytest 560 passed
+- Decisions: D-050
+- Next: lens L4 SRE fault injection

@@ -28,7 +28,9 @@ def build_server(db_path=None, data_dir=None, host="127.0.0.1", port=None):
         raise BadBind(f"host {host!r} is not loopback: the dashboard is local only (no remote access)")
     port = resolve_port(port)
     app = create_app(db_path, data_dir, port)
-    return make_server(host, port, app, threaded=True)
+    server = make_server(host, port, app, threaded=True)
+    app.config["EXPECTED_PORT"] = server.server_port  # L3-02: with port 0 the cross-origin port check must use the REAL bound port
+    return server
 
 
 class RunningDashboard:

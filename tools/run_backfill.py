@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from adapters.darkforums import auth  # noqa: E402
 from adapters.darkforums.list_scraper import parse_list_page  # noqa: E402
 from adapters.darkforums.thread_scraper import parse_thread_page  # noqa: E402
-from core import backfill, backfill_eta, block_detector, config, db, dedup, fetch, rate_limiter, site_guard  # noqa: E402
+from core import request_budget, backfill, backfill_eta, block_detector, config, db, dedup, fetch, rate_limiter, site_guard  # noqa: E402
 
 LIST_PATH = "/Forum-Databases"
 
@@ -76,7 +76,7 @@ def main(argv=None):
             list_source, thread_source = make_sources(session, args.base_url, args.list_path, data_dir=args.data_dir)
             result = backfill.run_backfill(conn, site_id, list_source, thread_source, max_pages=args.max_pages,
                                            should_stop=lambda: stop["flag"])
-    except (block_detector.BlockedError, site_guard.RealSiteRefused, auth.LoginNeedsManual) as exc:
+    except (block_detector.BlockedError, site_guard.RealSiteRefused, auth.LoginNeedsManual, request_budget.BudgetExhausted) as exc:
         print("STOPPED:", type(exc).__name__)
         return 2
     print(f"backfill: pages={len(result.pages_visited)} last_page={result.last_page} total_pages={result.total_pages} "

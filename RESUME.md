@@ -22,4 +22,5 @@ Checkpoints (update after each lens):
 - lens L2 pentest: DONE (4 HIGH fixed D-048; report ../supervisor/HARDENING/02_L2_pentest.md). NEXT: full tests+commit, then lens L1 logic/flow (one subagent alone)
 - lens L1 logic/flow: DONE (3 HIGH fixed D-049; report ../supervisor/HARDENING/03_L1_logic_flow.md). NEXT: full tests+commit, then lens L3 engineer + mutation testing (one subagent alone)
 - RESTART after shutdown: baseline 441 passed at d071812, tree clean. Lens L3 restarted from scratch; rule: mutations ONLY in a clone under /tmp (never in the source tree); /tmp/dw_ws sibling copies recreated. NEXT after L3: L4 SRE, L5 scale/chaos, final acceptance + Arabic summary
+- lens L3 engineer+mutation: DONE (296 mutants, 115 new tests, D-050; report ../supervisor/HARDENING/04_L3_engineer_mutation.md). NEXT: commit, then lens L4 SRE fault injection (alone), then L5, final acceptance + Arabic summary
 

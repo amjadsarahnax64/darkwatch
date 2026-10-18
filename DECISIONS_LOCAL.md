@@ -355,3 +355,6 @@ Template:
 
 ### D-049 [2026-10-18] Hardening review, lens 1 (logic/flow): 3 HIGH fixed
 - L1-01: the list row's id is the identity of a leak everywhere (live, backfill, retry). L1-02: the pilot's leak cap is computed from the database with a baseline (`pilot_baseline`, moved by `--reset-pilot`), not from an end-of-cycle counter. L1-03: a "reply already exists" with the leak still queued now marks the leak failed + attention (never a second POST). Tests: tests/test_hardening_l1.py (5). MEDIUM/LOW (L1-04..15) and the suspected items are in ../supervisor/HARDENING/03_L1_logic_flow.md with recommendations. Spec reference: owner message 2026-10-18; Deviation from spec: no
+
+### D-050 [2026-10-18] Hardening review, lens 3 (engineer + mutation testing)
+- 296 mutants (in clones only; the source tree is never mutated); 94 survived the old suite; 9 new test files (115 cases, tests/test_hardening_l3_*.py) kill 91, 3 are equivalent. Fixed: dashboard EXPECTED_PORT with port 0 (L3-02), BudgetExhausted caught in run_backfill/run_replies (L3-06), explicit raise instead of assert for the proxy-port guard (L3-10). Rest (L3-03/04/05/07/08/09) listed with recommendations in ../supervisor/HARDENING/04_L3_engineer_mutation.md. Spec reference: owner message 2026-10-18; Deviation from spec: no

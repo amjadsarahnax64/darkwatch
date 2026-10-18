@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from adapters.darkforums import auth, reply, selectors  # noqa: E402
-from core import block_detector, config, db, fetch, rate_limiter, site_guard  # noqa: E402
+from core import request_budget, block_detector, config, db, fetch, rate_limiter, site_guard  # noqa: E402
 
 
 def main(argv=None):
@@ -49,7 +49,7 @@ def main(argv=None):
         with fetch.BrowserSession(session_path) as session:
             summary = reply.run_reply_queue(conn, reply.HttpReplySender(session, sel=sel, data_dir=args.data_dir), sel=sel,
                                             data_dir=args.data_dir, max_replies=args.max_replies)
-    except (block_detector.BlockedError, site_guard.RealSiteRefused, auth.LoginNeedsManual) as exc:
+    except (block_detector.BlockedError, site_guard.RealSiteRefused, auth.LoginNeedsManual, request_budget.BudgetExhausted) as exc:
         print("STOPPED:", type(exc).__name__)
         return 2
     print("replies:", ", ".join(f"{k}={v}" for k, v in summary.items()))
