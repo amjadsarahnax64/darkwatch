@@ -307,3 +307,36 @@ def test_nul_bytes_from_leak_data_never_reach_the_html(seeded, dash):
     c.execute("UPDATE leaks SET title = ? WHERE id = ?", ("nul\x00byte", ids["none"]))
     c.commit()
     assert "\x00" not in get(dash, f"/leaks/{ids['none']}").text and "\x00" not in get(dash, "/leaks").text
+
+
+# ---------------------------------------------------------------- phase 12: the monitor page (read only) -----------------------
+def test_monitor_page_is_read_only_and_shows_the_state(dash, seeded):
+    from core import checkpoints, request_budget, scheduler
+    path, base, _ = seeded
+    conn = db.connect(path)
+    for key, value in (("monitor_last_cycle_at", "2026-10-18 10:00:00"), ("monitor_next_cycle_at", "1800000000"), ("monitor_cycles", "7"),
+                       ("monitor_last_error", PAYLOADS[0]), ("monitor_stop_reason", PAYLOADS[3]),
+                       ("monitor_last_result", json.dumps({"live_new": 2, "note": PAYLOADS[1]}))):
+        checkpoints.set(conn, key, value)
+    for _ in range(3):
+        request_budget.charge(base)
+    resp = get(dash, "/monitor")
+    assert resp.status_code == 200
+    soup = audit_html(resp.text)
+    assert not soup.find_all(["form", "button", "input"])  # no start / stop controls, nothing to click
+    text = soup.get_text(" ")
+    assert "Running now" in text and "no" in text and "2026-10-18 10:00:00" in text and "3 / 120" in text
+    assert "&lt;script&gt;" in resp.text and "<script" not in resp.text.lower()  # the error text is escaped
+    assert "/monitor" in get(dash, "/").text
+
+
+def test_monitor_page_shows_running_when_the_lock_is_held(dash, seeded):
+    from core import scheduler
+    _, base, _ = seeded
+    holder = scheduler.Monitor(base, None, None)
+    holder.acquire()
+    try:
+        assert "YES" in get(dash, "/monitor").text
+    finally:
+        holder.release()
+    assert "YES" not in get(dash, "/monitor").text.split("Running now")[1].split("</tr>")[0]

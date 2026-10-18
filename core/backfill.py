@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from core import checkpoints, config, dedup
 from core.block_detector import BlockedError
+from core.request_budget import BudgetExhausted
 from core.site_guard import RealSiteRefused
 
 CHECKPOINT_KEY = "backfill_list_last_page"
@@ -20,7 +21,7 @@ FAILED_THREADS_KEY = "backfill_failed_threads"
 MAX_CONSECUTIVE_PAGE_FAILURES = 3
 MAX_THREAD_ATTEMPTS = 3
 FAILED_THREADS_CAP = 500
-FATAL = (BlockedError, RealSiteRefused)  # these stop the whole run, never counted as an item failure
+FATAL = (BlockedError, RealSiteRefused, BudgetExhausted)  # these stop the whole run, never counted as an item failure
 
 
 @dataclass

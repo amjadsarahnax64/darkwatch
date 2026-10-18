@@ -1,0 +1,254 @@
+"""The monitor loop: a polite, crash-safe scheduler for the Live Monitor (+ optional backfill slices).
+
+Rules (owner, phase 12):
+* started and stopped ONLY by explicit commands (tools/run_monitor.py --start / --stop); it never starts itself;
+* a kernel file lock (flock on data/monitor.lock) allows ONE monitor; the lock vanishes with the process, so kill -9 or a
+  power cut leaves nothing stale; a pid file is only informative;
+* all state lives in the database (checkpoints) and the request budget file, so a restart resumes: ONE cycle after a random
+  0-300 s delay, never a burst of missed cycles; wall-clock jumps are sanitised; waits use the monotonic clock;
+* before every cycle, and (through `guard`) before every request: BLOCKED.flag or ANY data/KILL_*.flag stops everything at
+  once with a Discord alert; a block / 403 / 429 / CAPTCHA (BlockedError) stops everything, no automatic retry;
+* the hourly / daily read budget is enforced in the limiter (core.request_budget); live goes first, backfill only gets the
+  remainder (keeps BACKFILL_HOURLY_RESERVE requests for live) in slices of BACKFILL_SLICE_REQUESTS.
+"""
+import fcntl
+import glob
+import json
+import os
+import random
+import signal
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from core import checkpoints, config, discord_notify
+from core.block_detector import BlockedError
+from core.live_monitor import FATAL, MonitorStop
+from core.request_budget import BudgetExhausted
+from core.site_guard import RealSiteRefused
+
+LOCK_NAME, PID_NAME = "monitor.lock", "monitor.pid"
+STEP_SECONDS = 5  # the longest uninterrupted sleep: flags and stop requests are noticed within this time
+KEYS = ("monitor_running", "monitor_heartbeat", "monitor_started_at", "monitor_last_cycle_at", "monitor_next_cycle_at",
+        "monitor_last_error", "monitor_last_result", "monitor_cycles", "monitor_failures", "monitor_stop_reason")
+
+
+class AlreadyRunning(RuntimeError):
+    pass
+
+
+def scan_flags(data_dir):
+    """Name of the first stop flag found (BLOCKED.flag or any KILL_*.flag), else None."""
+    data_dir = Path(data_dir)
+    if (data_dir / "BLOCKED.flag").exists():
+        return "BLOCKED.flag"
+    hits = sorted(glob.glob(str(data_dir / "KILL_*.flag")))
+    return os.path.basename(hits[0]) if hits else None
+
+
+def lock_held(data_dir):
+    """True if some process holds the monitor lock (read-only probe; never creates the file)."""
+    path = Path(data_dir) / LOCK_NAME
+    if not path.exists():
+        return False
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def _iso(ts):
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def next_delay(rng=random, interval=None, jitter=None):
+    interval = config.LIVE_INTERVAL_SECONDS if interval is None else interval
+    jitter = config.LIVE_JITTER if jitter is None else jitter
+    return interval * (1 + rng.uniform(-jitter, jitter))
+
+
+def sanitize_next(persisted, now, rng=random, interval=None, jitter=None, first_delay_max=None):
+    """When the next cycle is due after a (re)start. Missing or past (we were off): ONE cycle after a random short delay -
+    never several missed cycles. Absurdly far in the future (the clock went back): one regular interval from now."""
+    interval = config.LIVE_INTERVAL_SECONDS if interval is None else interval
+    jitter = config.LIVE_JITTER if jitter is None else jitter
+    delay_max = config.MONITOR_RESTART_DELAY_MAX if first_delay_max is None else first_delay_max
+    if persisted is None or persisted <= now:
+        return now + rng.uniform(0, delay_max)
+    if persisted > now + interval * (1 + jitter) * 1.5:
+        return now + next_delay(rng, interval, jitter)
+    return persisted
+
+
+class Monitor:
+    def __init__(self, data_dir, conn, cycle_fn, *, clock=time.time, mono=time.monotonic, sleep=time.sleep, rng=random,
+                 notify=None, interval=None, jitter=None, failure_limit=None, backoff_minutes=None, first_delay_max=None):
+        self.data_dir, self.conn, self.cycle_fn = Path(data_dir), conn, cycle_fn
+        self.clock, self.mono, self.sleep, self.rng = clock, mono, sleep, rng
+        self.notify = notify or discord_notify.send_alert
+        self.interval = config.LIVE_INTERVAL_SECONDS if interval is None else interval
+        self.jitter = config.LIVE_JITTER if jitter is None else jitter
+        self.failure_limit = config.MONITOR_FAILURE_LIMIT if failure_limit is None else failure_limit
+        self.backoff = config.MONITOR_BACKOFF_MINUTES if backoff_minutes is None else backoff_minutes
+        self.first_delay_max = first_delay_max
+        self.stop_requested = False
+        self._lock_fd = None
+
+    # ---------------------------------------------------------------- state (database) ---------------------------------
+    def _set(self, key, value):
+        checkpoints.set(self.conn, key, value)
+
+    def _get(self, key, default=None):
+        return checkpoints.get(self.conn, key, default)
+
+    def heartbeat(self):
+        self._set("monitor_heartbeat", f"{self.clock():.0f}")
+
+    def guard(self):
+        """Called before every cycle and every request: a stop flag or a stop request ends everything NOW."""
+        flag = scan_flags(self.data_dir)
+        if flag:
+            raise MonitorStop(f"{flag} exists")
+        if self.stop_requested:
+            raise MonitorStop("stop requested")
+
+    # ---------------------------------------------------------------- lock / signals -----------------------------------
+    def acquire(self):
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.data_dir / LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            raise AlreadyRunning("another monitor is running (data/monitor.lock is held)") from None
+        self._lock_fd = fd
+        (self.data_dir / PID_NAME).write_text(json.dumps({"pid": os.getpid(), "started_at": _iso(self.clock())}))
+
+    def release(self):
+        if self._lock_fd is not None:
+            try:
+                (self.data_dir / PID_NAME).unlink()
+            except FileNotFoundError:
+                pass
+            os.close(self._lock_fd)  # closing the descriptor releases the flock
+            self._lock_fd = None
+
+    def install_signal_handlers(self):
+        def handler(signum, _frame):
+            if self.stop_requested:
+                raise KeyboardInterrupt  # second signal: hard stop
+            self.stop_requested = True
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, handler)
+
+    # ---------------------------------------------------------------- the loop -----------------------------------------
+    def _alert(self, reason):
+        try:
+            self.notify(discord_notify.format_alert("CRITICAL", "monitor stopped", reason=reason))
+        except Exception:  # noqa: BLE001 - an alert failure must not hide the stop
+            pass
+
+    def _wait_until(self, due):
+        """Sleep until `due` (wall clock) in short monotonic steps, noticing flags and stop requests within STEP_SECONDS."""
+        while True:
+            self.guard()
+            self.heartbeat()
+            remaining = due - self.clock()
+            if remaining <= 0:
+                return
+            self.sleep(min(STEP_SECONDS, remaining))
+
+    def run(self, max_cycles=None):
+        """Run until stopped. Returns the stop reason: 'stop requested' | 'max cycles' | 'stopped: <why>'."""
+        self.acquire()
+        reason, cycles_done, failures = "stop requested", 0, int(self._get("monitor_failures", 0) or 0)
+        try:
+            self._set("monitor_running", "1")
+            self._set("monitor_started_at", _iso(self.clock()))
+            self._set("monitor_stop_reason", "")
+            now = self.clock()
+            persisted = self._get("monitor_next_cycle_at")
+            due = sanitize_next(float(persisted) if persisted else None, now, self.rng, self.interval, self.jitter, self.first_delay_max)
+            self._set("monitor_next_cycle_at", f"{due:.0f}")
+            while True:
+                self._wait_until(due)
+                if max_cycles is not None and cycles_done >= max_cycles:
+                    reason = "max cycles"
+                    break
+                outcome = self._one_cycle()
+                cycles_done += 1
+                if outcome == "ok":
+                    failures = 0
+                    wait = next_delay(self.rng, self.interval, self.jitter)
+                elif outcome == "failed":
+                    failures += 1
+                    if failures >= self.failure_limit:
+                        reason = f"stopped: {failures} failed cycles in a row"
+                        self._alert(reason)
+                        break
+                    wait = max(next_delay(self.rng, self.interval, self.jitter),
+                               60 * self.backoff[min(failures - 1, len(self.backoff) - 1)])
+                else:  # budget: wait for the budget window, never an error
+                    wait = max(next_delay(self.rng, self.interval, self.jitter), self._budget_wait)
+                self._set("monitor_failures", failures)
+                due = self.clock() + wait
+                self._set("monitor_next_cycle_at", f"{due:.0f}")
+        except MonitorStop as exc:
+            reason = f"stopped: {exc}"
+            if "stop requested" not in str(exc):
+                self._alert(str(exc))
+        except BlockedError as exc:  # the block detector already raised the red alert, wrote BLOCKED.flag and told Discord
+            reason = f"stopped: block detected ({exc})"
+        except RealSiteRefused as exc:
+            reason = f"stopped: site guard refused ({type(exc).__name__})"
+            self._alert(reason)
+        except KeyboardInterrupt:
+            reason = "stopped: hard stop"
+        finally:
+            self._set("monitor_running", "0")
+            self._set("monitor_stop_reason", reason)
+            self.release()
+        return reason
+
+    _budget_wait = 0
+
+    def _one_cycle(self):
+        """Returns 'ok' | 'failed' | 'budget'. Blocks / stop flags propagate (they end the monitor)."""
+        self.guard()
+        started = self.clock()
+        try:
+            result = self.cycle_fn(self.guard)
+        except (BlockedError, RealSiteRefused, MonitorStop):
+            raise
+        except BudgetExhausted as exc:
+            self._budget_wait = exc.retry_after
+            self._set("monitor_last_error", f"budget: {exc.which}")
+            self._set("monitor_last_cycle_at", _iso(started))
+            return "budget"
+        except Exception as exc:  # noqa: BLE001 - a transient problem (network, 5xx, proxy down): back off, count, maybe stop
+            self._set("monitor_last_error", type(exc).__name__)
+            self._set("monitor_last_cycle_at", _iso(started))
+            return "failed"
+        self._set("monitor_last_error", "")
+        self._set("monitor_last_cycle_at", _iso(started))
+        self._set("monitor_cycles", int(self._get("monitor_cycles", 0) or 0) + 1)
+        self._set("monitor_last_result", json.dumps(result if isinstance(result, dict) else {"result": str(result)[:200]}))
+        return "ok"
+
+
+def read_state(conn, data_dir, now=time.time):
+    """Everything the dashboard shows about the monitor (read only)."""
+    get = lambda k, d=None: checkpoints.get(conn, k, d)  # noqa: E731
+    heartbeat = get("monitor_heartbeat")
+    age = now() - float(heartbeat) if heartbeat else None
+    held = lock_held(data_dir)
+    return {"running": held, "heartbeat_age": age, "stale": bool(held and age is not None and age > 3 * STEP_SECONDS + 60),
+            "started_at": get("monitor_started_at"), "last_cycle_at": get("monitor_last_cycle_at"),
+            "next_cycle_at": _iso(float(get("monitor_next_cycle_at"))) if get("monitor_next_cycle_at") else None,
+            "last_error": get("monitor_last_error"), "last_result": get("monitor_last_result"), "cycles": get("monitor_cycles", "0"),
+            "failures": get("monitor_failures", "0"), "stop_reason": get("monitor_stop_reason"), "flag": scan_flags(data_dir)}

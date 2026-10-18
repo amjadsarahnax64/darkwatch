@@ -24,6 +24,7 @@ from bs4 import BeautifulSoup
 
 from adapters.darkforums import selectors
 from core import agent_db, block_detector, checkpoints, config, fetch, rate_limiter, reply_filter, reply_variants, site_guard
+from core.request_budget import BudgetExhausted
 from core.site_guard import RealSiteRefused
 
 MAX_HIDDEN_CHARS = 50000  # stored hidden text is capped (hostile / huge pages)
@@ -164,7 +165,7 @@ def send_reply(conn, leak_id, *, sender, sel=None, data_dir=None, now=None, rng=
             return _refuse(conn, leak, "an earlier reply attempt on this thread may have been sent (claim without result): manual review")
         rate_limiter.wait_turn("reply")  # 5-15 s gap, shared with every other reader/replier
         sender.post_reply(url, pre_html, variant)
-    except (block_detector.BlockedError, RealSiteRefused):
+    except (block_detector.BlockedError, RealSiteRefused, BudgetExhausted):
         raise
     except Exception as exc:  # noqa: BLE001 - one failed reply never stops the batch
         _record(conn, site_id, leak_id, thread_id, None, "failed")
@@ -259,7 +260,7 @@ def run_reply_queue(conn, sender, *, sel=None, data_dir=None, max_replies=None, 
             break
         try:
             result = send_reply(conn, leak_id, sender=sender, sel=sel, data_dir=data_dir, now=now, rng=rng)
-        except (block_detector.BlockedError, RealSiteRefused):
+        except (block_detector.BlockedError, RealSiteRefused, BudgetExhausted):
             raise
         except Exception:  # noqa: BLE001 - defensive: nothing raises through the batch
             summary["failed"] += 1

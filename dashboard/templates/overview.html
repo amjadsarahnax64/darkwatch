@@ -22,6 +22,7 @@
 <tr><td>Reply wordings approved by the owner</td><td>{{ status.wordings_approved }}</td></tr>
 <tr><td>Hidden-content structure known (real site)</td><td>{{ status.hidden_structure_known }} {% if not status.hidden_structure_known %}(real replies are impossible){% endif %}</td></tr>
 <tr><td>Backfill checkpoint (last page)</td><td>{{ backfill.last_page }}</td></tr>
+<tr><td>Live Monitor</td><td><a href="{{ url_for('monitor') }}">see the Monitor page</a></td></tr>
 <tr><td>LLM chain (active)</td><td dir="ltr">{{ status.llm_chain | join(', ') }}</td></tr>
 <tr><td>LLM standby</td><td dir="ltr">{{ status.llm_standby | join(', ') }}</td></tr>
 <tr><td>Real leak text may go only to</td><td dir="ltr">{{ status.sensitive_allowlist | join(', ') }}</td></tr>

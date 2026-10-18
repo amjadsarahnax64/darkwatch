@@ -99,3 +99,18 @@ REPLY_FIRST_HOUR_MAX = 10  # ramp: during the first hour after the very first re
 REPLY_PAUSE_EVERY = (8, 12)  # a random pause after this many replies
 REPLY_PAUSE_SECONDS = (60, 180)
 REPLY_VARIANTS_FILE = ROOT / "config" / "reply_variants.yaml"
+
+
+# --- Live Monitor and request budget (phase 12; the owner may change these numbers) ----------------------------
+LIVE_INTERVAL_SECONDS = 1800  # 30 minutes between live cycles (F6)
+LIVE_JITTER = 0.20  # each interval is drawn from +-20% (24-36 minutes)
+LIVE_MAX_NEW_THREADS = 40  # new threads fetched per cycle (the rest waits for the next cycle)
+LIVE_MAX_GAP_PAGES = 5  # pages walked back per cycle while a page holds no known source_post_id
+MONITOR_RESTART_DELAY_MAX = 300  # after downtime: ONE cycle after a random 0-300 s delay, never a catch-up burst
+MONITOR_FAILURE_LIMIT = 3  # consecutive failed (non-block) cycles that stop the monitor with an alert
+MONITOR_BACKOFF_MINUTES = (5, 10, 20)
+# Budget of ALL site reads (live + backfill + session checks), rolling windows, persisted in data/request_budget.db
+READ_MAX_PER_HOUR = 120
+READ_MAX_PER_DAY = 1500
+BACKFILL_HOURLY_RESERVE = 30  # backfill runs only while at least this many requests of the hour remain (kept for live)
+BACKFILL_SLICE_REQUESTS = 40  # at most this many requests per backfill slice between live cycles (about 2 pages)

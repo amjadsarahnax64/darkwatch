@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from core import alert_states, block_detector, checkpoints, config, db, reply_variants, site_guard
+from core import alert_states, block_detector, checkpoints, config, db, request_budget, reply_variants, scheduler, site_guard
 from adapters.darkforums import reply, selectors
 
 PAGE_SIZE = 50
@@ -226,6 +226,22 @@ def create_app(db_path=None, data_dir=None, port=None):
             queue = [dict(r) for r in c.execute("SELECT id, title, origin, reply_layer FROM leaks WHERE hidden_content_status = 'queued' ORDER BY id LIMIT 100")]
         return render_template("replies.html", rows=rows, caps=caps, queue=queue,
                                limits={"hour": config.REPLY_MAX_PER_HOUR, "day": config.REPLY_MAX_PER_DAY, "first_hour": config.REPLY_FIRST_HOUR_MAX})
+
+    @app.get("/monitor")
+    def monitor():
+        """Read-only view of the Live Monitor: no start / stop buttons (those are explicit commands in a terminal)."""
+        with read() as c:
+            state = scheduler.read_state(c, app.config["DATA_DIR"])
+            backfill_page = checkpoints.get(c, "backfill_list_last_page", "-")
+            last = {}
+            try:
+                last = json.loads(state["last_result"] or "{}")
+            except ValueError:
+                last = {}
+        used_hour, used_day = request_budget.usage(app.config["DATA_DIR"])
+        return render_template("monitor.html", s=state, last=last, backfill_page=backfill_page, used_hour=used_hour, used_day=used_day,
+                               caps={"hour": config.READ_MAX_PER_HOUR, "day": config.READ_MAX_PER_DAY},
+                               interval=config.LIVE_INTERVAL_SECONDS, jitter=int(config.LIVE_JITTER * 100))
 
     @app.get("/healthz")
     def healthz():

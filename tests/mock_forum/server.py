@@ -16,10 +16,10 @@ THREADS_PER_PAGE = 20
 
 
 # ---- pages that follow the REAL structure captured from the site (placeholders only, no real text) --------
-def render_list(page, total_pages, per_page=THREADS_PER_PAGE):
+def render_list(page, total_pages, per_page=THREADS_PER_PAGE, offset=0):
     rows = []
-    for i in range(1, per_page + 1):
-        tid = (page - 1) * per_page + i
+    for i in range(1, (per_page if page <= total_pages else 0) + 1):  # pages beyond the last one are empty
+        tid = (page - 1) * per_page + i + offset  # offset > 0 simulates NEW threads arriving on top
         prefix = "<span class='rf_tprefix' style='background-color: #7a77a7;'>DATABASE</span> " if i % 2 else ""
         started = "<span title='05-07-24, 02:34 PM'>Today</span>, 10:04 AM" if i % 3 else "05-07-24, 02:34 PM"
         rows.append(
@@ -67,7 +67,7 @@ def render_thread(tid, locked=False, revealed=False):
 
 def create_app(username="mockuser", credential="mock-credential-1"):
     app = Flask(__name__)
-    state = {"mode": "normal", "total_pages": 3, "sessions": set(), "log": [], "login_posts": 0, "replies": [], "replied": set()}
+    state = {"mode": "normal", "total_pages": 3, "sessions": set(), "log": [], "login_posts": 0, "replies": [], "replied": set(), "offset": 0}
     app.config["MOCK_STATE"] = state
 
     def logged_in():
@@ -153,7 +153,7 @@ def create_app(username="mockuser", credential="mock-credential-1"):
 
     @app.get("/Forum-Databases")
     def real_list():
-        return render_list(int(request.args.get("page", 1)), state["total_pages"])
+        return render_list(int(request.args.get("page", 1)), state["total_pages"], offset=state["offset"])
 
     @app.get("/Thread-Synthetic-<tid>")
     @protected
@@ -191,7 +191,7 @@ def create_app(username="mockuser", credential="mock-credential-1"):
     @app.post("/__mock/control")
     def control():
         data = request.get_json(force=True)
-        for key in ("mode", "total_pages"):
+        for key in ("mode", "total_pages", "offset"):
             if key in data:
                 state[key] = data[key]
         if data.get("expire_sessions"):
@@ -205,7 +205,7 @@ def create_app(username="mockuser", credential="mock-credential-1"):
 
     @app.get("/__mock/state")
     def get_state():
-        return jsonify(mode=state["mode"], log=state["log"], login_posts=state["login_posts"], replies=state["replies"])
+        return jsonify(mode=state["mode"], log=state["log"], login_posts=state["login_posts"], replies=state["replies"], offset=state["offset"])
 
     return app
 
@@ -226,7 +226,7 @@ class MockServer:
         self._server.shutdown()
 
     def reset(self):
-        self.state.update(mode="normal", total_pages=3, login_posts=0)
+        self.state.update(mode="normal", total_pages=3, login_posts=0, offset=0)
         self.state["sessions"].clear()
         self.state["replies"].clear()
         self.state["replied"].clear()

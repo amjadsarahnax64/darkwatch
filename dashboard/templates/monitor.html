@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block title %}monitor{% endblock %}
+{% block body %}
+<h2>Live Monitor (read only)</h2>
+<p class="muted">The monitor is started and stopped only by explicit commands in a terminal (<code>tools/run_monitor.py --start | --stop | --status</code>). This page only shows its state.</p>
+<table class="kv">
+<tr><td>Running now</td><td>{{ 'YES' if s.running else 'no' }}{% if s.stale %} - <strong>no heartbeat for a while, it may be stuck</strong>{% endif %}</td></tr>
+<tr><td>Last heartbeat</td><td>{{ ('%d s ago' % s.heartbeat_age) if s.heartbeat_age is not none else '-' }}</td></tr>
+<tr><td>Started at (UTC)</td><td>{{ s.started_at or '-' }}</td></tr>
+<tr><td>Last cycle (UTC)</td><td>{{ s.last_cycle_at or '-' }}</td></tr>
+<tr><td>Next cycle (UTC)</td><td>{{ s.next_cycle_at or '-' }}{% if not s.running %} (the monitor is not running: nothing will happen){% endif %}</td></tr>
+<tr><td>Cycles done / failed in a row</td><td>{{ s.cycles }} / {{ s.failures }}</td></tr>
+<tr><td>Last error</td><td dir="auto">{{ s.last_error or '-' }}</td></tr>
+<tr><td>Last stop reason</td><td dir="auto">{{ s.stop_reason or '-' }}</td></tr>
+<tr><td>Stop flag present</td><td>{{ s.flag or 'none' }}</td></tr>
+<tr><td>Site reads used</td><td>{{ used_hour }} / {{ caps.hour }} in the last hour, {{ used_day }} / {{ caps.day }} in the last 24 hours</td></tr>
+<tr><td>Interval</td><td>{{ interval }} s +- {{ jitter }}% (random each cycle)</td></tr>
+<tr><td>Backfill checkpoint (last page)</td><td>{{ backfill_page }}</td></tr>
+</table>
+<h3>Last cycle result</h3>
+{% if last %}<table class="kv">{% for key, value in last.items() %}<tr><td dir="ltr">{{ key }}</td><td dir="auto">{{ value }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No cycle yet.</p>{% endif %}
+{% endblock %}

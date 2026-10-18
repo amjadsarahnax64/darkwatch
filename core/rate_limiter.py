@@ -8,7 +8,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from core import config
+from core import config, request_budget
 
 KIND_RANGES = {"read": config.READ_DELAY_RANGE, "reply": config.REPLY_DELAY_RANGE}
 LOCK_TIMEOUT_S = 120
@@ -47,6 +47,8 @@ def wait_turn(kind, rng=random.uniform, sleep=time.sleep, now=time.time):
     """Block until this caller's turn. kind: 'read' (2-5 s) or 'reply' (5-15 s). Returns seconds waited."""
     if kind not in KIND_RANGES:
         raise ValueError(f"unknown request kind {kind!r}")
+    if kind == "read":  # hard hourly / daily budget on every site read (raises BudgetExhausted; nothing is reserved then)
+        request_budget.charge(_state["data_dir"], "read")
     lo, hi = KIND_RANGES[kind]
     delay = rng(lo, hi) * _state["scale"]
     conn = _connect()

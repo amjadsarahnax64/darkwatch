@@ -385,3 +385,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest tests/test_migration.py 18 passed
 - Decisions: D-043
 - Next: owner deletes the old tag; then tag_phase.sh 11; wait for go to phase 12
+
+## [2026-10-18 04:46] Phase 12 -- Live Monitor, scheduler, hard read budget, run_monitor tool, dashboard
+- What: Live Monitor, scheduler, hard read budget, run_monitor tool, dashboard monitor page, Arabic runbook
+- Files: core/live_monitor.py core/scheduler.py core/monitor_cycle.py core/request_budget.py core/rate_limiter.py core/backfill.py core/config.py adapters/darkforums/reply.py tools/run_monitor.py tools/run_live.sh tools/run_backfill.sh tools/run_dashboard.sh dashboard/ tests/test_monitor.py tests/test_dashboard.py tests/mock_forum/server.py RUNBOOK_AR.md DECISIONS_LOCAL.md acceptance_hooks.py
+- Tests: pytest tests/test_monitor.py 33 passed incl. kill -9, long-gap restart, double start, flags, 403; tests/test_dashboard.py 30 passed
+- Decisions: D-044
+- Next: full tests + acceptance phase 12

@@ -1,13 +1,12 @@
 # TODO -- current phase checklist (rewrite at the start of each phase; keep done items ticked)
 
-Current phase: 11
-Source of criteria: `bash ../scripts/phase_section.sh 11`
+Current phase: 12
+Source of criteria: `bash ../scripts/phase_section.sh 12`
 
-- [x] Phase 10 closed by the owner (P10-C approved, P10-D conditions)
-- [x] alert states (columns + migration + triggers + core/alert_states.py)
-- [x] dashboard (loopback only, offline, escaped) + tools/run_dashboard.py + tests with a real server
-- [x] acceptance phase 11 PASS, auditor (D-041), proposer, tag
-- [ ] owner manual checklist (P10.M1, P10.M2, P10.M3, N11.M1) - show it before finishing
+- [x] Phase 11 confirmed and tagged (146b8db)
+- [x] numbers proposed to the owner (D-044), live monitor + scheduler + budget + tool + dashboard page + RUNBOOK_AR.md + tests (mock only)
+- [ ] acceptance phase 12, auditor (kill -9, double start, clock jumps, stale locks), fix, proposer, tag_phase.sh 12
+- [ ] show the owner the manual check list; N12.MC owner confirms phase 12
 
 ## Later phases (do not start before the owner confirms the previous one; details: ../spec/PHASES.md)
 1 Skeleton/env | 2 Database + watchlist | 3 Safety layer | 4 LLM access | 5 Site access | 6 Read-only scraping | 7 Backfill |

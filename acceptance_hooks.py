@@ -154,7 +154,11 @@ def live_gap_catchup(pages, known_ids):
     list of source_post_id strings (newest first); `known_ids` = ids already stored.
     Return {"fetched_pages": int, "new_ids": [ids stored as new]}.
     Scan ALL of page 1 for unknown ids (a bumped old thread at the top must not hide new ones below it); fetch the next page only while the page contains no known id. Steady state (everything on page 1 already stored) fetches exactly 1 page."""
-    raise NotImplementedError
+    from core import live_monitor
+    known = set(map(str, known_ids))
+    fetched, new = live_monitor.catch_up(lambda n: [str(i) for i in pages[n - 1]] if n <= len(pages) else [],
+                                         key=lambda i: i, is_known=lambda i: i in known, max_pages=len(pages))
+    return {"fetched_pages": fetched, "new_ids": new}
 
 # ---------------------------------------------------------------- Phase 8
 def normalize_text(text):
