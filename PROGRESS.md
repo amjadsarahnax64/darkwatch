@@ -504,3 +504,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: full suite: 681 passed
 - Decisions: D-055 D-056 D-057
 - Next: acceptance phase 13
+
+## [2026-10-18 19:22] Phase 13 -- Phase 13 final: auditor follow-ups D-058, proposer P13-A..E, full suit
+- What: Phase 13 final: auditor follow-ups D-058, proposer P13-A..E, full suite 687 passed
+- Files: scripts/login_manual.py core/site_guard.py tools/open_pilot_gate.py core/agent_runner.py tools/run_agents.py core/palestine_notify.py adapters/darkforums/auth.py PROPOSALS.md
+- Tests: pytest 687 passed; acceptance phase 13 22/22 (before follow-ups)
+- Decisions: D-058
+- Next: tag_phase.sh 13, STOP
