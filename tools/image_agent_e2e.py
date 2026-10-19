@@ -81,8 +81,13 @@ def make_images(folder):
 class Recorder(BaseHTTPRequestHandler):
     log = []
 
+    hang = 0
+
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if Recorder.hang:
+            import time
+            time.sleep(Recorder.hang)
         Recorder.log.append({"port": self.server.server_port, "path": self.path, "has_image": b"image_url" in raw or b"data:image" in raw, "bytes": len(raw)})
         self.send_response(503)
         self.send_header("Content-Length", "0")
@@ -112,7 +117,10 @@ def run(args):
             servers.append(srv)
             env[key] = f"http://127.0.0.1:{srv.server_port}/v1"
     env["DARKWATCH_EXTERNAL_VISION"] = args.external_vision
-    env["DARKWATCH_LLM_TIMEOUT"] = "20" if args.mode == "fake" else "120"
+    if args.hang:  # a proxy that accepts and never answers: every image must still end in a classified row, the batch must finish
+        Recorder.hang = args.hang
+        env.update({"DARKWATCH_VISION_CHAIN": "m1", "DARKWATCH_PRIMARY_VISION_CHAIN": "m1", "DARKWATCH_TEXT_CHAIN": "t1"})
+    env["DARKWATCH_LLM_TIMEOUT"] = str(args.llm_timeout) if args.llm_timeout else ("20" if args.mode == "fake" else "120")
     root = agent_runner.agent_root("image")
     before = sorted(str(p) for p in root.rglob("*") if p.is_file())
     proc = subprocess.run([agent_runner.worker_python(), "tools/worker.py", "--db", str(db_path), "--once"], cwd=str(root), env=env, capture_output=True,
@@ -140,4 +148,6 @@ if __name__ == "__main__":
     ap.add_argument("--mode", choices=["fake", "real"], default="fake")
     ap.add_argument("--external-vision", choices=["0", "1"], default="0")
     ap.add_argument("--timeout", type=int, default=1500)
+    ap.add_argument("--hang", type=int, default=0, help="fake mode: every proxy request sleeps this many seconds")
+    ap.add_argument("--llm-timeout", type=int, default=0)
     sys.exit(run(ap.parse_args()))
