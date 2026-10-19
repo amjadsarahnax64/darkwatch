@@ -165,3 +165,15 @@ def test_synthetic_mock_images_still_run_with_the_gate_closed(conn, tmp_path):
     assert agent_runner.real_images_pending(str(tmp_path / "darkwatch.db")) == 0
     r = agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, timeout=300)
     assert r.exit_code == 0 and r.summary["written"] == 1
+
+
+def test_every_module_the_image_agent_imports_at_runtime_exists_in_the_project_venv():
+    """Found by tools/image_agent_e2e.py: numpy was missing, so local OCR failed (local_ocr_failed:internal_error:ModuleNotFoundError) on every
+    non-tiny image while the tiny-image smoke test still passed. Keep the light dependency set honest."""
+    import importlib
+    for name in ("PIL", "pytesseract", "magic", "rapidfuzz", "numpy", "requests", "idna"):
+        importlib.import_module(name)
+    import re
+    text = (config.ROOT / "requirements.txt").read_text().lower()
+    for pkg in ("pillow", "pytesseract", "python-magic", "rapidfuzz", "numpy", "requests"):
+        assert re.search(rf"^{pkg}==", text, re.M), pkg

@@ -10,3 +10,4 @@ requests==2.34.2
 pillow==13.0.0
 pytesseract==0.3.13
 python-magic==0.4.27
+numpy==2.4.6

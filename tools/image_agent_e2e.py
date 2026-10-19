@@ -133,7 +133,7 @@ def run(args):
     for name, lid in leak.items():
         r = rows[str(lid)]
         report["cases"][name] = {k: (r[k] if k != "extracted_text" else (r[k] or "")[:90]) for k in
-                                 ("status", "classification", "analysis_path", "reason", "degraded", "retryable", "text_quality", "attempts", "sanitize_mime", "sanitize_width")}
+                                 ("status", "classification", "analysis_path", "reason", "degraded", "retryable", "text_quality", "attempts", "sanitize_mime", "sanitize_width", "extracted_text", "palestine_signal", "sensitive", "transcript_model")}
     if servers:
         report["recorded_requests"] = {"primary(8081-like)": [e for e in Recorder.log if e["port"] == report["primary_port"]].__len__(),
                                        "primary_with_image": sum(1 for e in Recorder.log if e["port"] == report["primary_port"] and e["has_image"]),
