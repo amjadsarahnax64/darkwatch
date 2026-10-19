@@ -132,3 +132,36 @@ def test_cli_runs_both_workers_and_prints_summaries(conn, tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     lines = [json.loads(line) for line in r.stdout.splitlines() if line.startswith("{")]
     assert [x["agent"] for x in lines] == ["image", "link"] and all(x["exit"] == 0 for x in lines)
+
+
+def _leak_with_image(conn, tmp_path, url):
+    from PIL import Image
+    png = tmp_path / "x.png"
+    Image.new("RGB", (4, 4), "white").save(png)
+    site = conn.execute("INSERT INTO sites (name, base_url) VALUES ('x','y')").lastrowid if not conn.execute("SELECT 1 FROM sites").fetchone() else 1
+    lid = conn.execute("INSERT INTO leaks (site_id, external_id, raw_url, hidden_content_status, images_json) VALUES (?, 't-9', ?, 'pending', '[]')", (site, url)).lastrowid
+    conn.commit()
+    agent_db.enqueue_image(conn, str(lid), "visible", str(png))
+
+
+def test_images_of_real_leaks_are_never_sent_to_the_image_worker_while_the_gate_is_closed(conn, tmp_path):
+    _leak_with_image(conn, tmp_path, "https://forum.example/Thread-9")
+    started = []
+    fake = lambda cmd, **k: started.append(cmd) or __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
+    with pytest.raises(agent_runner.RealImagesRefused):
+        agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
+    with pytest.raises(agent_runner.RealImagesRefused):
+        agent_runner.start_loop("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path)
+    assert not started
+    agent_runner.run_worker("link", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)  # links do not need the image rule
+    agent_runner.stats("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)  # read-only stats are fine
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
+    assert len(started) == 3
+
+
+def test_synthetic_mock_images_still_run_with_the_gate_closed(conn, tmp_path):
+    _leak_with_image(conn, tmp_path, "http://127.0.0.1:8765/Thread-Synthetic-9")
+    assert agent_runner.real_images_pending(str(tmp_path / "darkwatch.db")) == 0
+    r = agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, timeout=300)
+    assert r.exit_code == 0 and r.summary["written"] == 1

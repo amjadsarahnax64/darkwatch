@@ -67,8 +67,9 @@ def reset_image_total(data_dir=None):
 
 
 def _route():
-    """Where the image analysis would go: the primary proxy (8081) only when external vision is explicitly on, else local OCR only."""
-    return "proxy8081" if os.environ.get("DARKWATCH_EXTERNAL_VISION") == "1" else "local_only"
+    """Where the image goes: with external vision ON the primary proxy (8081) first, then the regular proxy (8080) as the fallback; with it
+    OFF the primary proxy is never used BUT the agent's fallback still sends the image to the regular proxy 8080 (measured: every image)."""
+    return "proxy8081" if os.environ.get("DARKWATCH_EXTERNAL_VISION") == "1" else "fallback8080"
 
 
 def enqueue_images(conn, leak_id, leak_url, image_urls, *, data_dir=None, found_in="visible", session=None, fetcher=None):

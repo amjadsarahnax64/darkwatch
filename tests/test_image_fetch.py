@@ -75,7 +75,7 @@ def test_the_log_has_no_urls_no_bytes_and_no_text_and_files_are_private(conn, tm
     text = image_fetch.log_path(tmp_path).read_text()
     assert "secret-path" not in text and "PNG" not in text and "forum.example" not in text
     entry = image_fetch.read_log(tmp_path)[0]
-    assert set(entry) == {"ts", "leak_id", "image_ref", "route", "status", "duration_s"} and entry["route"] == "local_only"
+    assert set(entry) == {"ts", "leak_id", "image_ref", "route", "status", "duration_s"} and entry["route"] == "fallback8080"
     assert stat.S_IMODE(os.stat(image_fetch.log_path(tmp_path)).st_mode) == 0o600
     saved = next((tmp_path / "images").iterdir())
     assert stat.S_IMODE(os.stat(saved).st_mode) == 0o600 and saved.is_absolute()

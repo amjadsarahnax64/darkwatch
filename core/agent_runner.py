@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from core import block_detector, config, db, site_guard
 
@@ -81,9 +82,36 @@ def _parse(stdout):
     return items, summary
 
 
+class RealImagesRefused(AgentRunnerError):
+    """Images of REAL leaks are pending but the pilot gate is closed: the image worker is not started (the agent's fallback would send every
+    image to the regular proxy 8080 even with DARKWATCH_EXTERNAL_VISION=0, measured in tools/image_agent_e2e.py)."""
+
+
+def real_images_pending(db_path):
+    """Number of unanalysed images that belong to a leak whose thread URL is not on loopback."""
+    import sqlite3
+    path = Path(db_path)
+    if not path.is_file():
+        return 0
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    try:
+        rows = conn.execute("SELECT DISTINCT l.raw_url FROM leak_images i JOIN leaks l ON l.id = CAST(i.leak_id AS INTEGER) WHERE i.status IS NULL").fetchall()
+        return sum(1 for (url,) in rows if url and not site_guard.is_loopback_host(urlparse(url).hostname))
+    except sqlite3.Error:
+        return 0
+    finally:
+        conn.close()
+
+
+def _guard_real_images(agent, db_path, args, data_dir):
+    if agent == "image" and ("--once" in args or "--loop" in args) and real_images_pending(db_path) and not site_guard.gate_open(data_dir):
+        raise RealImagesRefused("real-leak images are pending and the pilot gate is closed: the image worker is not started")
+
+
 def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None, external_vision=False, allow_tier2=False, runner=subprocess.run):
     """One worker invocation (blocking). Raises Blocked/Kill errors BEFORE starting if a stop flag exists."""
     block_detector.guard_all_flags(data_dir)
+    _guard_real_images(agent, db_path, args, data_dir)
     root = agent_root(agent)
     cmd = [worker_python(), "tools/worker.py", "--db", str(db_path), *args]
     proc = runner(cmd, cwd=str(root), env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2), capture_output=True, text=True,
@@ -131,6 +159,7 @@ def handle_result(conn, result):
 def start_loop(agent, db_path, *, data_dir=None, sleep=30, external_vision=False, allow_tier2=False):
     """Start a --loop worker as a child process (own session). Stop it with stop_loop()."""
     block_detector.guard_all_flags(data_dir)
+    _guard_real_images(agent, db_path, ("--loop",), data_dir)
     root = agent_root(agent)
     log_dir = Path(data_dir) if data_dir else config.DATA_DIR
     log_dir.mkdir(parents=True, exist_ok=True)
