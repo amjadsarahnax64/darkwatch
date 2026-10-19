@@ -511,3 +511,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: pytest 687 passed; acceptance phase 13 22/22 (before follow-ups)
 - Decisions: D-058
 - Next: tag_phase.sh 13, STOP
+
+## [2026-10-19 14:29] Phase 13 -- Post-phase: ImageAgent e2e on synthetic images (fixes: route label, re
+- What: Post-phase: ImageAgent e2e on synthetic images (fixes: route label, real-image refusal, numpy)
+- Files: tools/image_agent_e2e.py core/agent_runner.py core/image_fetch.py requirements.txt tests/test_agent_runner.py tests/test_image_fetch.py ../supervisor/IMAGE_AGENT_E2E.md
+- Tests: targeted: 19 passed; e2e fake x3 + real x2
+- Decisions: none
+- Next: owner: Part 2 LinkAgent
