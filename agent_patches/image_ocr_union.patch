@@ -1,7 +1,39 @@
 diff -ruN a/image_agent/agent.py b/image_agent/agent.py
 --- a/image_agent/agent.py	2026-10-22 04:48:17.076449312 +0300
-+++ b/image_agent/agent.py	2026-10-22 04:48:17.201932515 +0300
-@@ -888,6 +888,8 @@
++++ b/image_agent/agent.py	2026-10-22 05:27:47.892494675 +0300
+@@ -206,6 +206,19 @@
+ DISAGREE_RATIO = 35          # rapidfuzz token_set_ratio below this (both texts >= DISAGREE_MIN_CHARS) = big disagreement
+ 
+ 
++def _only_soft(signals) -> bool:
++    return bool(signals) and all(x.startswith("disagrees_with_tesseract") for x in signals)
++
++
++def _models_agree(r1, r2) -> bool:
++    try:
++        from rapidfuzz import fuzz
++        a, b = normalize_digits((r1.text or "").strip()), normalize_digits((r2.text or "").strip())
++        return len(a) >= DISAGREE_MIN_CHARS and len(b) >= DISAGREE_MIN_CHARS and fuzz.token_set_ratio(a, b) >= 85
++    except Exception:
++        return False
++
++
+ def _vision_strict() -> bool:
+     return os.environ.get("DARKWATCH_VISION_STRICT", "").strip().lower() in ("1", "true", "yes", "on")
+ 
+@@ -850,6 +863,11 @@
+                     if kind2 == "ok":
+                         self._add_reason(out, f"second_model_used:{r2.model_used}|first={';'.join(sig1)[:200]}")
+                         r, asm, tap = r2, asm2, tap2
++                    elif kind1 == "unusable" and kind2 == "unusable" and _only_soft(sig1) and _only_soft(sig2) and _models_agree(r, r2):
++                        # patch 2: two independent models read the same thing and only Tesseract disagrees (rotated / low contrast images are Tesseract's weak spot):
++                        # trust the models, keep the flag in the reason (the pipeline layer still raises an attention item for the disagreement)
++                        self._add_reason(out, f"models_agree_against_tesseract:{';'.join(sig2)[:120]}")
++                        r, asm, tap = r2, asm2, tap2
+                     elif kind1 == "outage" and kind2 == "outage":
+                         return f"primary_read_failed:{r2.error or r.error}"      # both models unavailable: retryable, not unreadable
+                     else:
+@@ -888,6 +906,8 @@
              out["status"] = "success"
              return None
          self._set_text(out, transcript)
@@ -12,8 +44,30 @@ diff -ruN a/image_agent/agent.py b/image_agent/agent.py
          a = analyze_transcript(self.llm_client, transcript, r.description)
 diff -ruN a/image_agent/tests/test_vision_policy.py b/image_agent/tests/test_vision_policy.py
 --- a/image_agent/tests/test_vision_policy.py	2026-10-22 04:48:17.076958912 +0300
-+++ b/image_agent/tests/test_vision_policy.py	2026-10-22 04:48:17.202079515 +0300
-@@ -145,12 +145,16 @@
++++ b/image_agent/tests/test_vision_policy.py	2026-10-22 05:27:47.892677075 +0300
+@@ -113,12 +113,18 @@
+ o = run({SONNET: raw(SONNET, read_json(GOOD))}, ext=False)
+ check("strict + external vision off -> retryable, zero model calls (no image leaves)", o["status"] == "failed" and o["retryable"] and not PRI["calls"] and REG["image_calls"] == 0 and "strict:external_vision_disabled" in o["reason"])
+ os.environ.pop("DARKWATCH_EXTERNAL_VISION")
+-# 13 disagreement with tesseract
++# 13 disagreement with tesseract AND between the two models -> unreadable
+ OCR["text"] = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike"
+-a = new_agent(True, {SONNET: raw(SONNET, read_json("zzz yyy xxx www vvv uuu ttt sss rrr qqq ppp ooo nnn mmm")), OPUS: raw(OPUS, read_json("zzz yyy xxx www vvv uuu ttt sss rrr qqq ppp ooo nnn mmm"))})
++a = new_agent(True, {SONNET: raw(SONNET, read_json("zzz yyy xxx www vvv uuu ttt sss rrr qqq ppp ooo nnn mmm")), OPUS: raw(OPUS, read_json("111 222 333 444 555 666 777 888 999 000 abc def ghi"))})
+ OCR["text"] = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike"
+ o = a.process_one(item(IMG))
+-check("big disagreement with tesseract (both models) -> unreadable:disagrees_with_tesseract", o["status"] == "failed" and "disagrees_with_tesseract" in o["reason"])
++check("big disagreement with tesseract and between the models -> unreadable:disagrees_with_tesseract", o["status"] == "failed" and "disagrees_with_tesseract" in o["reason"])
++# 13b two models AGREE with each other, only tesseract disagrees (rotated image) -> trusted, success, flag kept in the reason
++same = "Account holder: John Smith IBAN: GB82WEST12345698765432 Card: 4111 1111 1111 1111 Expiry: 12/28"
++a = new_agent(True, {SONNET: raw(SONNET, read_json(same)), OPUS: raw(OPUS, read_json(same))})
++OCR["text"] = "pccoun yode yon est 4738808 zzq plx wvu tsr onm lkj ihg fed cba"
++o = a.process_one(item(IMG))
++check("two models agree, only tesseract disagrees -> success with models_agree_against_tesseract", o["status"] == "success" and "models_agree_against_tesseract" in (o["reason"] or "") and "John Smith" in (o["extracted_text"] or ""))
+ # 14 very little text while tesseract read a lot
+ a = new_agent(True, {SONNET: raw(SONNET, read_json("x")), OPUS: raw(OPUS, read_json("x"))})
+ OCR["text"] = GOOD * 2
+@@ -145,12 +151,16 @@
  a = new_agent(True, {SONNET: raw(SONNET, read_json(GOOD))}); REG["returned"] = "openai/gpt-oss-20b"
  o = a.process_one(item(IMG))
  check("text model returning a non-allow-listed name -> cautious data_sample + text_analysis_failed, no other model tried", o["classification"] == "data_sample" and "text_analysis_failed" in (o["reason"] or "") and REG["calls"] == ["t1"])
