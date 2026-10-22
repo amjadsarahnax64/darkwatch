@@ -230,12 +230,20 @@ def create_app(db_path=None, data_dir=None, port=None):
             rows = c.execute("SELECT id, title, hidden_content_status, reply_note, origin FROM leaks WHERE needs_manual_attention = 1 "
                              f"ORDER BY id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
             total = c.execute("SELECT COUNT(*) FROM leaks WHERE needs_manual_attention = 1").fetchone()[0]
-            try:  # D-059: images our layer could not read reliably (durable: read from image_review, not from the shared reply_note)
-                images = c.execute("SELECT image_id, leak_id, status, signals FROM image_review WHERE status = 'unreadable' OR signals LIKE '%disagrees%' "
-                                   "ORDER BY image_id DESC LIMIT 200").fetchall()
+            img_where = "status = 'unreadable' OR signals LIKE '%disagrees%'"
+            try:  # D-059: images our layer could not read reliably (durable: read from image_review, not from the shared reply_note); D-063: paged, never truncated silently
+                images = c.execute(f"SELECT image_id, leak_id, status, signals FROM image_review WHERE {img_where} ORDER BY image_id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
+                images_total = c.execute(f"SELECT COUNT(*) FROM image_review WHERE {img_where}").fetchone()[0]
             except sqlite3.OperationalError:
-                images = []
-        return render_template("attention.html", rows=rows, pg=pager(total, page), images=images)
+                images, images_total = [], 0
+            try:  # D-063: darknet / odd links the LinkAgent cannot judge need a human (found by tools/agents_full_e2e.py: they were on no page)
+                links = c.execute("SELECT id, leak_id, quarantine_kind, final_verdict, substr(url, 1, 120) AS url FROM leak_links WHERE needs_manual_review = 1 "
+                                  f"ORDER BY id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
+                links_total = c.execute("SELECT COUNT(*) FROM leak_links WHERE needs_manual_review = 1").fetchone()[0]
+            except sqlite3.OperationalError:
+                links, links_total = [], 0
+        return render_template("attention.html", rows=rows, pg=pager(max(total, images_total, links_total), page), images=images, images_total=images_total, links=links, links_total=links_total,
+                               leaks_total=total)
 
     @app.get("/geo-review")
     def geo_review():

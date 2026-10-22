@@ -11,6 +11,16 @@ def _writer(unique, sub):
     return _modules[unique]
 
 
+def unique_urls(urls):
+    """The same URL twice in one post is queued ONCE (the LinkAgent's insert is not idempotent: a duplicate would be analysed twice). Order kept; exact text match."""
+    seen, out = set(), []
+    for u in urls:
+        if isinstance(u, str) and u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out
+
+
 def enqueue_link(conn, leak_id, found_in, url):
     """Record a link as quarantined text (LinkAgent's insert_discovered_link). Never opens the link."""
     return _writer("dw_enqueue_link_writer", "link_agent").insert_discovered_link(conn, str(leak_id), found_in, url)

@@ -258,7 +258,7 @@ def _store_reveal(conn, leak, text, links, images):
                      "WHERE id = ?", ((leak["description"] or "") + "\n\n[hidden content]\n" + text, json.dumps(known + [i for i in images if i not in known]),
                                       leak["id"]))
     lost = 0
-    for link in links:  # quarantined text rows for the LinkAgent; never opened
+    for link in agent_db.unique_urls(links):  # quarantined text rows for the LinkAgent; never opened; a duplicate is queued once
         try:
             agent_db.enqueue_link(conn, leak["id"], "hidden", link)
         except Exception:  # noqa: BLE001

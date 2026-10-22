@@ -5,7 +5,11 @@
 {% if rows %}<table><tr><th>#</th><th>title</th><th>reply status</th><th>origin</th><th>reason</th></tr>
 {% for r in rows %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td>{{ r.hidden_content_status }}</td><td>{{ r.origin }}</td><td dir="auto">{{ r.reply_note }}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">Nothing needs attention.</p>{% endif %}
-{% if images %}<h3>Images that could not be read reliably (not a negative)</h3>
+<p class="muted">{{ leaks_total }} leak(s), {{ images_total }} image(s), {{ links_total }} link(s) need attention; each list shows its rows for the page number above.</p>
+{% if images %}<h3>Images that could not be read reliably or were NOT ANALYSED (not a negative)</h3>
 <table><tr><th>image</th><th>leak</th><th>status</th><th>signals</th></tr>
 {% for i in images %}<tr><td>{{ i.image_id }}</td><td>{% if i.leak_id %}{{ m.leak_link(i.leak_id, None) }}{% endif %}</td><td>{{ i.status }}</td><td dir="auto">{{ i.signals }}</td></tr>{% endfor %}</table>{% endif %}
+{% if links %}<h3>Links that need manual review (never opened by the system)</h3>
+<table><tr><th>link</th><th>leak</th><th>kind</th><th>verdict</th><th>url (text only)</th></tr>
+{% for l in links %}<tr><td>{{ l.id }}</td><td>{% if l.leak_id %}{{ m.leak_link(l.leak_id, None) }}{% endif %}</td><td>{{ l.quarantine_kind }}</td><td>{{ l.final_verdict }}</td><td dir="ltr">{{ l.url }}</td></tr>{% endfor %}</table>{% endif %}
 {% endblock %}

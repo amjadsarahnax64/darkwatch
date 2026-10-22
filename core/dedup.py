@@ -36,7 +36,7 @@ def ensure_site(conn, name="darkforums", base_url=""):
 
 def _enqueue_links(conn, leak_id, links):
     errors = 0
-    for url in links:  # one bad link never stops the thread
+    for url in agent_db.unique_urls(links):  # one bad link never stops the thread; a duplicate in the same post is queued once
         try:
             agent_db.enqueue_link(conn, leak_id, "visible", url)
         except Exception:  # noqa: BLE001
@@ -60,7 +60,7 @@ def reconcile_links(conn, limit=500):
         "AND r.other_links_raw IS NOT NULL AND r.other_links_raw != '[]' ORDER BY l.id LIMIT ?", (limit,)).fetchall()
     for leak_id, visible_raw, _hidden in rows:
         try:
-            links = [u for u in json.loads(visible_raw) if isinstance(u, str) and u.strip()]
+            links = agent_db.unique_urls([u for u in json.loads(visible_raw) if isinstance(u, str) and u.strip()])
         except ValueError:
             links = []
         have = conn.execute("SELECT COUNT(*) FROM leak_links WHERE leak_id = ? AND found_in = 'visible'", (str(leak_id),)).fetchone()[0]
@@ -80,7 +80,7 @@ def reconcile_links(conn, limit=500):
         "AND NOT EXISTS (SELECT 1 FROM checkpoints c WHERE c.key = 'links_done:hidden:' || l.id) ORDER BY l.id LIMIT ?", (limit,)).fetchall()
     for leak_id, hidden_raw in hidden_rows:
         try:
-            links = [u for u in json.loads(hidden_raw).get("links", []) if isinstance(u, str) and u.strip()]
+            links = agent_db.unique_urls([u for u in json.loads(hidden_raw).get("links", []) if isinstance(u, str) and u.strip()])
         except (ValueError, AttributeError):
             links = []
         have = conn.execute("SELECT COUNT(*) FROM leak_links WHERE leak_id = ? AND found_in = 'hidden'", (str(leak_id),)).fetchone()[0]
