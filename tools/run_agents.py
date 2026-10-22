@@ -7,6 +7,7 @@ Synthetic data only until the pilot; real images go to a vision model only throu
 (--external-vision AND PILOT_GATE_OPEN.flag). LinkAgent Tier2 provider keys are passed only with --allow-tier2."""
 import argparse
 import json
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -51,7 +52,11 @@ def main(argv=None):
             kinds = agent_runner.handle_result(conn, result)
             if agent == "image" and not (args.stats or args.requeue):
                 from core import image_results            # our post-worker layer: union, upgrade-only matching, URLs -> LinkAgent, unreadable -> attention
-                print(json.dumps({"image_review": image_results.process_images(conn)}))
+                try:
+                    print(json.dumps({"image_review": image_results.process_images(conn)}))
+                except sqlite3.Error as exc:               # a DB error in our layer is reported, never a traceback; rows stay unreviewed and are retried next run
+                    print(json.dumps({"image_review_error": type(exc).__name__}))
+                    code = max(code, 1)
             print(json.dumps({"agent": agent, "exit": result.exit_code, "summary": result.summary, "alerts": kinds}, ensure_ascii=False))
             code = max(code, 1 if kinds and result.exit_code else 0)
     except block_detector.BlockedError as exc:

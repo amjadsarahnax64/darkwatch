@@ -10,6 +10,8 @@ image_review, leaks.needs_manual_attention/reply_note, geo_ambiguous_log, leak_l
 * an `unreadable` image (agent: status failed, retryable 0, reason "unreadable:...") becomes status unreadable + a Needs-attention item; it is never
   treated as a negative.
 """
+import contextlib
+import fcntl
 import hashlib
 import json
 import re
@@ -17,7 +19,7 @@ from datetime import datetime, timezone
 
 from rapidfuzz import fuzz
 
-from core import agent_db, palestine_pipeline, reply_filter, watchlist
+from core import agent_db, config, palestine_pipeline, reply_filter, watchlist
 from core.normalize import normalize_text
 
 DISAGREE_FLAG = 60          # token_set_ratio below this (both sides >= MIN_COMPARE chars) = flagged
@@ -160,8 +162,25 @@ def _upgrade_from_evidence(conn, leak, text, entries, image_id):
                          (decision.status, decision.layer, leak["id"], reply_filter.ARCHIVED))
 
 
+@contextlib.contextmanager
+def _exclusive():
+    """One review pass at a time across processes: the 'URL already queued?' check and the insert are not atomic, so two passes would queue a URL twice."""
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with open(config.DATA_DIR / "image_review.lock", "a+") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def process_images(conn, entries=None, limit=500):
     """Review every analysed (or definitively failed) image that has no up-to-date review. Returns counts per status."""
+    with _exclusive():
+        return _process_images(conn, entries, limit)
+
+
+def _process_images(conn, entries, limit):
     entries = entries if entries is not None else watchlist.load_entries(conn)
     rows = conn.execute("SELECT i.* FROM leak_images i LEFT JOIN image_review r ON r.image_id = i.id WHERE i.status IN ('success', 'failed') "
                         "AND (r.image_id IS NULL OR COALESCE(r.source_analyzed_at, -1) != COALESCE(i.analyzed_at, -1)) ORDER BY i.id LIMIT ?", (limit,)).fetchall()
