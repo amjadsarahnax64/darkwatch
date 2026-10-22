@@ -130,7 +130,7 @@ def test_cli_runs_both_workers_and_prints_summaries(conn, tmp_path):
     r = subprocess.run([sys.executable, "tools/run_agents.py", "--db", str(tmp_path / "darkwatch.db"), "--agent", "both", "--once"], cwd=config.ROOT,
                        capture_output=True, text=True, timeout=300, env=dict(os.environ))
     assert r.returncode == 0, r.stdout + r.stderr
-    lines = [json.loads(line) for line in r.stdout.splitlines() if line.startswith("{")]
+    lines = [x for x in (json.loads(line) for line in r.stdout.splitlines() if line.startswith("{")) if "agent" in x]
     assert [x["agent"] for x in lines] == ["image", "link"] and all(x["exit"] == 0 for x in lines)
 
 

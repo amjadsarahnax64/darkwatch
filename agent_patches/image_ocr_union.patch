@@ -1,0 +1,33 @@
+diff -ruN a/image_agent/agent.py b/image_agent/agent.py
+--- a/image_agent/agent.py	2026-10-22 04:48:17.076449312 +0300
++++ b/image_agent/agent.py	2026-10-22 04:48:17.201932515 +0300
+@@ -888,6 +888,8 @@
+             out["status"] = "success"
+             return None
+         self._set_text(out, transcript)
++        if strict and ocr_text.strip():
++            out["vision_text"] = clean_text(ocr_text)       # policy patch 2: keep the LOCAL Tesseract text next to the model transcript (union + disagreement downstream)
+         out["text_quality"] = "high"
+         self._digit_check(out, transcript, q)
+         a = analyze_transcript(self.llm_client, transcript, r.description)
+diff -ruN a/image_agent/tests/test_vision_policy.py b/image_agent/tests/test_vision_policy.py
+--- a/image_agent/tests/test_vision_policy.py	2026-10-22 04:48:17.076958912 +0300
++++ b/image_agent/tests/test_vision_policy.py	2026-10-22 04:48:17.202079515 +0300
+@@ -145,12 +145,16 @@
+ a = new_agent(True, {SONNET: raw(SONNET, read_json(GOOD))}); REG["returned"] = "openai/gpt-oss-20b"
+ o = a.process_one(item(IMG))
+ check("text model returning a non-allow-listed name -> cautious data_sample + text_analysis_failed, no other model tried", o["classification"] == "data_sample" and "text_analysis_failed" in (o["reason"] or "") and REG["calls"] == ["t1"])
++# 17b strict success keeps the local Tesseract text in vision_text (patch 2); policy off does not
++a = new_agent(True, {SONNET: raw(SONNET, read_json(GOOD))})
++o = a.process_one(item(IMG))
++check("strict success stores the local OCR text in vision_text next to the transcript", o["status"] == "success" and "Ahmad" in (o.get("vision_text") or "") and "Ahmad" in (o["extracted_text"] or ""))
+ # 18 policy off = old behaviour (no strict, no allow-lists)
+ for k in ("DARKWATCH_VISION_STRICT", "DARKWATCH_VISION_ALLOW", "DARKWATCH_TEXT_ALLOW"):
+     os.environ.pop(k)
+ a = new_agent(True, {SONNET: raw("anything", read_json(GOOD, 0.1))})
+ o = a.process_one(item(IMG))
+-check("policy off: a low confidence and any returned name are accepted (unchanged v7.6 behaviour)", o["status"] == "success" and PRI["calls"] == [SONNET])
++check("policy off: a low confidence and any returned name are accepted (unchanged v7.6 behaviour)", o["status"] == "success" and PRI["calls"] == [SONNET] and not o.get("vision_text"))
+ 
+ print(f"\n{sum(results)}/{len(results)} passed")
+ sys.exit(0 if all(results) else 1)
