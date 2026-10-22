@@ -129,6 +129,7 @@ PILOT_MAX_PAGES = 1  # the pilot reads only the newest list page: it never walks
 
 # --- images of REAL leaks (owner decision 5, D-040): hard caps, every analysis logged ----------------------------------------------
 IMAGE_MAX_PER_LEAK = 3  # images downloaded / enqueued per real leak
+IMAGE_MAX_ATTEMPTS = 3  # worker claims per image (the agent default); after that the image is finished by the local-only fallback (D-062)
 IMAGE_MAX_TOTAL = 9  # lifetime total of real-leak images for the pilot (persisted counter, reset only by the owner)
 IMAGE_LOG_NAME = "image_analysis_log.jsonl"  # append-only, in the data dir; never image bytes, never OCR text
 

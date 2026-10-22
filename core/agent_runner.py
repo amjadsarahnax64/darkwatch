@@ -140,6 +140,15 @@ def real_images_pending(db_path):
     return sum(1 for (_lid, url) in rows if not url or not site_guard.is_loopback_host(urlparse(url).hostname))
 
 
+def leak_is_real(conn, leak_id):
+    """Same rule as real_images_pending for ONE image row: not provably loopback (unknown leak, odd id, NULL / non-loopback url) = real."""
+    row = conn.execute("SELECT COALESCE(l.raw_url, e.raw_url) FROM (SELECT ? AS lid) i "
+                       "LEFT JOIN leaks l ON l.id = CASE WHEN i.lid GLOB '[0-9]*' AND i.lid NOT GLOB '*[^0-9]*' THEN CAST(i.lid AS INTEGER) END "
+                       "LEFT JOIN leaks e ON e.external_id = i.lid AND l.id IS NULL", (str(leak_id),)).fetchone()
+    url = row[0] if row else None
+    return not url or not site_guard.is_loopback_host(urlparse(url).hostname)
+
+
 def _vision_proxy_ok():
     host_ok = site_guard.is_loopback_host(urlparse(config.VISION_PROXY_URL).hostname)
     try:
@@ -167,10 +176,18 @@ def _guard_real_images(agent, db_path, args, data_dir):
     return "strict"
 
 
-def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None, external_vision=False, allow_tier2=False, runner=subprocess.run):
-    """One worker invocation (blocking). Raises Blocked/Kill errors BEFORE starting if a stop flag exists."""
+def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None, external_vision=False, allow_tier2=False, runner=subprocess.run,
+               force_local_only=False):
+    """One worker invocation (blocking). Raises Blocked/Kill errors BEFORE starting if a stop flag exists.
+    force_local_only (core/image_fallback.py only): the image worker runs WITHOUT any model (Tesseract + cues) on a scratch database; the caller has already
+    checked the gate for the real rows. Needs agent patch 3."""
     block_detector.guard_all_flags(data_dir)
-    strict = _guard_real_images(agent, db_path, args, data_dir)
+    if force_local_only:
+        if agent != "image" or not local_only_installed():
+            raise RealImagesRefused("the local-only mode needs the image agent with agent_patches/image_vision_policy3.patch")
+        strict = "local_only"
+    else:
+        strict = _guard_real_images(agent, db_path, args, data_dir)
     root = agent_root(agent)
     cmd = [worker_python(), "tools/worker.py", "--db", str(db_path), *args]
     proc = runner(cmd, cwd=str(root), env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=(strict == "strict"), local_only=(strict == "local_only")), capture_output=True, text=True,

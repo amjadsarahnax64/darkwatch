@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 
 from rapidfuzz import fuzz
 
-from core import agent_db, config, palestine_pipeline, reply_filter, watchlist
+from core import agent_db, config, image_fallback, palestine_pipeline, reply_filter, watchlist
 from core.normalize import normalize_text
 
 DISAGREE_FLAG = 60          # token_set_ratio below this (both sides >= MIN_COMPARE chars) = flagged
@@ -117,6 +117,8 @@ def review_image(conn, row, entries):
         signals.append((row["reason"] or "")[:200])
     if dis is not None and dis * 100 > 100 - DISAGREE_FLAG:
         signals.append(f"disagrees_with_tesseract:{dis}")
+    if (row["reason"] or "").startswith("local_only:"):
+        signals.append("local_only_fallback")             # no model read this image: Tesseract + deterministic cues only (D-062)
     urls = extract_urls(text) if status in ("analysed", "unreadable") else []
     enqueued, refs = 0, []
     if leak is not None:
@@ -132,7 +134,11 @@ def review_image(conn, row, entries):
                 signals.append("link_enqueue_failed")
         if text.strip() and status in ("analysed", "unreadable"):
             _upgrade_from_evidence(conn, leak, text, entries, row["id"])
-        if status == "unreadable":
+            if "local_only_fallback" in signals and "palestine_signal" in row.keys() and row["palestine_signal"] == 1 and palestine_pipeline.latest_geo(conn, leak["id"]) != "palestine":
+                _attention(conn, leak["id"], f"image {row['id']} (local read, no model) shows Palestinian cues but the leak label is not palestine: review")
+        if status == "unreadable" and (row["reason"] or "").startswith(image_fallback.NOT_ANALYSED):
+            _attention(conn, leak["id"], f"image {row['id']} NOT ANALYSED ({(row['reason'] or '')[len(image_fallback.NOT_ANALYSED):][:100]}): no model and no local read finished it; look at it by hand; NOT a negative")
+        elif status == "unreadable":
             _attention(conn, leak["id"], f"image {row['id']} could not be read reliably ({(row['reason'] or '')[10:120]}): look at it by hand; NOT a negative")
         elif status == "rejected":
             _attention(conn, leak["id"], f"image {row['id']} was rejected by the sanitizer / agent ({(row['reason'] or '')[:80]}): look at it by hand; NOT a negative")
@@ -187,7 +193,15 @@ def _process_images(conn, entries, limit):
     rows = conn.execute("SELECT i.* FROM leak_images i LEFT JOIN image_review r ON r.image_id = i.id WHERE i.status IN ('success', 'failed') "
                         "AND (r.image_id IS NULL OR COALESCE(r.source_analyzed_at, -1) != COALESCE(i.analyzed_at, -1)) ORDER BY i.id LIMIT ?", (limit,)).fetchall()
     counts = {"analysed": 0, "unreadable": 0, "retryable": 0, "rejected": 0}
+    done = {}
+    stuck = [r for r in rows if image_fallback.exhausted(r)]
+    if stuck:                                           # retry budget used up: finish through the local-only path, or surface it (D-062)
+        try:
+            done = image_fallback.local_finish(conn, stuck)
+        except Exception:  # noqa: BLE001
+            done = {r["id"]: image_fallback._not_analysed(r, "local_finish_error") for r in stuck}
     for row in rows:
+        row = done.get(row["id"], row)
         try:
             counts[review_image(conn, row, entries)] += 1
         except Exception:  # noqa: BLE001 - one bad row never stops the batch
