@@ -189,7 +189,8 @@ def test_real_images_run_only_in_strict_mode_with_the_allow_lists_and_only_when_
     site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
     envs = []
     fake = lambda cmd, **k: envs.append(k["env"]) or __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
-    with pytest.raises(agent_runner.RealImagesRefused, match="EMPTY"):  # D-060 not recorded: nothing real is processed
+    monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "none")
+    with pytest.raises(agent_runner.RealImagesRefused, match="EMPTY"):  # an explicit empty list: no model may see a real image
         agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
     monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "claude-sonnet-5,claude-opus-5.5")  # a test value, not a decision
     monkeypatch.setattr(agent_runner, "vision_policy_installed", lambda: False)
@@ -220,10 +221,12 @@ def test_vision_policy_detection_reads_the_source_text_only(tmp_path, monkeypatc
     assert agent_runner.vision_policy_installed() is True
 
 
-def test_vision_proxy_url_chain_and_allowlist_are_configurable_and_the_allowlist_is_empty_by_default(monkeypatch):
+def test_vision_proxy_url_chain_and_allowlist_are_configurable_default_is_the_d060_list(monkeypatch):
     monkeypatch.delenv("DARKWATCH_VISION_ALLOW", raising=False)
     monkeypatch.delenv("DARKWATCH_VISION_ASK", raising=False)
-    assert config.vision_allowlist() == () and config.vision_chain() == ()   # D-060 not recorded: real images are refused
+    assert config.vision_allowlist() == ("MiMo-V2.6-Pro", "GLM-5.3-Flash", "Kimi-K2.6") == config.vision_chain()    # D-060
+    monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "none")
+    assert config.vision_allowlist() == () and config.vision_chain() == ()                                          # explicit empty list
     monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "Model-A, Model-B")
     assert config.vision_allowlist() == ("Model-A", "Model-B") and config.vision_chain() == ("Model-A", "Model-B")
     monkeypatch.setenv("DARKWATCH_VISION_ASK", "ask-1,ask-2")

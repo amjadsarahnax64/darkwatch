@@ -143,11 +143,16 @@ DISCORD_PALESTINE_MAX_PER_DAY = 20
 #   DARKWATCH_VISION_ALLOW      comma list of RETURNED model names that may see a REAL leak image. EMPTY BY DEFAULT: the owner records it in D-060.
 #                               While it is empty no real-leak image is processed at all (an empty allow-list in the agent would mean "no policy").
 VISION_PROXY_URL = os.environ.get("DARKWATCH_VISION_PROXY_URL", "http://127.0.0.1:8082/v1")
-VISION_ALLOWED_DEFAULT = ()  # D-060 not recorded yet
+# D-060 (owner, 2026-10-22): 8082 replaces 8081 for real leak images under OWNER_DECISIONS #5, the owner knowingly accepts the upstream aggregator.
+# Exact RETURNED names (probe: returned == requested), in order: primary, fallback 1, fallback 2. Env DARKWATCH_VISION_ALLOW overrides; the value
+# "none" (or "-") means an EMPTY list = no model may ever see a real image (the local-only read path is used instead).
+VISION_ALLOWED_DEFAULT = ("MiMo-V2.6-Pro", "GLM-5.3-Flash", "Kimi-K2.6")
 
 
 def vision_allowlist():
-    raw = os.environ.get("DARKWATCH_VISION_ALLOW", "")
+    raw = os.environ.get("DARKWATCH_VISION_ALLOW", "").strip()
+    if raw.lower() in ("none", "-"):
+        return ()
     names = tuple(n.strip() for n in raw.split(",") if n.strip())
     return names or VISION_ALLOWED_DEFAULT
 
