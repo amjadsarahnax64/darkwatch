@@ -44,3 +44,23 @@ def test_dashboard_attention_lists_manual_review_links_and_counts_every_list(tmp
     with RunningDashboard(str(tmp_path / "d.db"), str(tmp_path)) as d:
         body = urllib.request.urlopen(d.url + "/attention").read().decode()
     assert "need manual review" in body and "abcdefghijklmnop.onion" in body and "1 link(s)" in body
+
+
+def test_reconcile_queues_a_missing_link_even_when_a_repeat_was_stored_before_the_dedup(tmp_path):
+    c, site = mk(tmp_path)
+    res = dedup.store_thread(c, site, ThreadData("t-4", "4", "http://127.0.0.1:8765/Thread-4", "t", body_text="b", links=["http://x.example.invalid/a", "http://y.example.invalid/b"]))
+    c.execute("DELETE FROM leak_links WHERE url LIKE '%y.example%'")                       # simulate a crash before the second link, and an old duplicate of the first
+    agent_db.enqueue_link(c, res.leak_id, "visible", "http://x.example.invalid/a")
+    c.execute("DELETE FROM checkpoints WHERE key LIKE 'links_done:%'")
+    c.commit()
+    dedup.reconcile_links(c)
+    urls = sorted(r[0] for r in c.execute("SELECT url FROM leak_links WHERE leak_id = ?", (str(res.leak_id),)))
+    assert "http://y.example.invalid/b" in urls
+
+
+def test_full_e2e_refuses_a_non_loopback_or_protected_vision_url():
+    import subprocess
+    import sys
+    for url in ("https://example.invalid/v1", "http://127.0.0.1:8080/v1", "http://127.0.0.1:8081/v1"):
+        r = subprocess.run([sys.executable, "tools/agents_full_e2e.py", "--real-only", "--real-url", url], capture_output=True, text=True, timeout=120)
+        assert r.returncode != 0 and "loopback vision proxy" in (r.stderr + r.stdout)

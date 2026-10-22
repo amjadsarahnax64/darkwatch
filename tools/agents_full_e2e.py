@@ -251,7 +251,6 @@ def chain(db_path, conn, label, workers=2):
     t0 = time.time()
     r_img = run_images(db_path, workers)
     for _ in range(3):
-        agent_runner.requeue_retryable("image", db_path, max_attempts=3, data_dir=DATA, external_vision=True) if False else None
         subprocess.run([agent_runner.worker_python(), "tools/worker.py", "--db", db_path, "--requeue-retryable", "--max-attempts", "3"], cwd=str(agent_runner.agent_root("image")),
                        env=agent_runner.worker_env(DATA), capture_output=True, text=True, timeout=300)
         run_images(db_path, 1)
@@ -615,6 +614,10 @@ def main(argv=None):
     ap.add_argument("--skip-kill", action="store_true")
     ap.add_argument("--real-only", action="store_true", help="only the bounded real-proxy sample")
     a = ap.parse_args(argv)
+    from urllib.parse import urlparse
+    u = urlparse(a.real_url)
+    if not site_guard.is_loopback_host(u.hostname) or u.port in (8080, 8081, config.DASHBOARD_PORT):
+        raise SystemExit("--real-url must be a loopback vision proxy (never 8080/8081/the dashboard)")
     ports0, agents0 = listening_ports(), agents_listing()
     real_data_before = request_budget.count_real(ROOT / "data")[0]
     leaks, images = ds.build(WORK / "imgs", a.leaks)

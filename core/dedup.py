@@ -63,10 +63,10 @@ def reconcile_links(conn, limit=500):
             links = agent_db.unique_urls([u for u in json.loads(visible_raw) if isinstance(u, str) and u.strip()])
         except ValueError:
             links = []
-        have = conn.execute("SELECT COUNT(*) FROM leak_links WHERE leak_id = ? AND found_in = 'visible'", (str(leak_id),)).fetchone()[0]
+        have_urls = {r[0] for r in conn.execute("SELECT url FROM leak_links WHERE leak_id = ? AND found_in = 'visible'", (str(leak_id),))}
         errors = 0
-        if have < len(links):
-            for url in links[have:]:
+        if any(u not in have_urls for u in links):             # by URL, not by position: rows stored before the de-duplication may contain a repeat
+            for url in [u for u in links if u not in have_urls]:
                 try:
                     agent_db.enqueue_link(conn, leak_id, "visible", url)
                     added += 1
@@ -83,9 +83,9 @@ def reconcile_links(conn, limit=500):
             links = agent_db.unique_urls([u for u in json.loads(hidden_raw).get("links", []) if isinstance(u, str) and u.strip()])
         except (ValueError, AttributeError):
             links = []
-        have = conn.execute("SELECT COUNT(*) FROM leak_links WHERE leak_id = ? AND found_in = 'hidden'", (str(leak_id),)).fetchone()[0]
+        have_urls = {r[0] for r in conn.execute("SELECT url FROM leak_links WHERE leak_id = ? AND found_in = 'hidden'", (str(leak_id),))}
         errors = 0
-        for url in links[have:]:
+        for url in [u for u in links if u not in have_urls]:
             try:
                 agent_db.enqueue_link(conn, leak_id, "hidden", url)
                 added += 1
