@@ -64,7 +64,17 @@ def vision_policy_installed():
         return False
 
 
-def worker_env(data_dir=None, *, external_vision=False, allow_tier2=False, strict_vision=False):
+def local_only_installed():
+    """True when the agent carries patch 3 (local-only mode + purpose preamble). Source text only."""
+    root = db._agents_dir() / "image_agent"
+    try:
+        return ("DARKWATCH_VISION_LOCAL_ONLY" in (root / "agent.py").read_text(encoding="utf-8")
+                and "PURPOSE_PREAMBLE" in (root / "core" / "vision_steps.py").read_text(encoding="utf-8"))
+    except OSError:
+        return False
+
+
+def worker_env(data_dir=None, *, external_vision=False, allow_tier2=False, strict_vision=False, local_only=False):
     data_dir = Path(data_dir) if data_dir else config.DATA_DIR
     env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TESSDATA_PREFIX") if k in os.environ}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -77,6 +87,10 @@ def worker_env(data_dir=None, *, external_vision=False, allow_tier2=False, stric
         env.update({"DARKWATCH_VISION_STRICT": "1", "DARKWATCH_VISION_ALLOW": names, "DARKWATCH_PRIMARY_VISION_CHAIN": ",".join(config.vision_chain()),
                     "DARKWATCH_PRIMARY_BASE_URL": config.VISION_PROXY_URL,
                     "DARKWATCH_TEXT_CHAIN": ",".join(config.llm_sensitive_allowlist()), "DARKWATCH_TEXT_ALLOW": ",".join(config.llm_sensitive_allowlist())})
+    if local_only:  # empty allow-list: NO model may see the image; Tesseract + deterministic cues only (agent patch 3)
+        env.update({"DARKWATCH_VISION_STRICT": "1", "DARKWATCH_VISION_LOCAL_ONLY": "1", "DARKWATCH_EXTERNAL_VISION": "0"})
+        for k in ("DARKWATCH_VISION_ALLOW", "DARKWATCH_PRIMARY_VISION_CHAIN", "DARKWATCH_PRIMARY_BASE_URL"):
+            env.pop(k, None)
     if allow_tier2:
         env.update({k: os.environ[k] for k in TIER2_KEYS if k in os.environ})
     return env
@@ -136,19 +150,21 @@ def _vision_proxy_ok():
 
 
 def _guard_real_images(agent, db_path, args, data_dir):
-    """Returns True when the worker must run in STRICT vision mode (real-leak images pending). EVERY invocation except exactly --stats /
-    --requeue-retryable is guarded (the worker defaults to --once when no mode is given)."""
+    """Returns None (no real images), "strict" (real-leak images pending: allow-listed models only) or "local_only" (the allow-list is EMPTY: no model at
+    all). EVERY invocation except exactly --stats / --requeue-retryable is guarded (the worker defaults to --once when no mode is given)."""
     if agent != "image" or "--stats" in args or "--requeue-retryable" in args or not real_images_pending(db_path):
-        return False
+        return None
     if not site_guard.gate_open(data_dir):
         raise RealImagesRefused("real-leak images are pending and the pilot gate is closed: the image worker is not started")
     if not config.vision_allowlist():
-        raise RealImagesRefused("real-leak images are pending but the vision allow-list is EMPTY (the owner records it as D-060): not started")
+        if not local_only_installed():
+            raise RealImagesRefused("real-leak images are pending, the vision allow-list is EMPTY and the agent lacks the local-only mode (agent_patches/image_vision_policy3.patch): not started")
+        return "local_only"
     if not _vision_proxy_ok():
         raise RealImagesRefused("the vision proxy URL is not a loopback address or is 8080/8081: real-leak images are not sent there")
     if not vision_policy_installed():
         raise RealImagesRefused("real-leak images are pending but the agent does not carry the vision policy patch (agent_patches/image_vision_policy.patch): not started")
-    return True
+    return "strict"
 
 
 def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None, external_vision=False, allow_tier2=False, runner=subprocess.run):
@@ -157,7 +173,7 @@ def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None,
     strict = _guard_real_images(agent, db_path, args, data_dir)
     root = agent_root(agent)
     cmd = [worker_python(), "tools/worker.py", "--db", str(db_path), *args]
-    proc = runner(cmd, cwd=str(root), env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=strict), capture_output=True, text=True,
+    proc = runner(cmd, cwd=str(root), env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=(strict == "strict"), local_only=(strict == "local_only")), capture_output=True, text=True,
                   timeout=timeout)
     items, summary = _parse(proc.stdout)
     return WorkerResult(agent, proc.returncode, items, summary, (proc.stderr or "")[-400:])
@@ -209,7 +225,7 @@ def start_loop(agent, db_path, *, data_dir=None, sleep=30, external_vision=False
     out = open(log_dir / f"agent_{agent}_worker.log", "ab")  # a file, not a pipe: nobody has to drain it, the worker never blocks on a full pipe
     try:
         return subprocess.Popen([worker_python(), "tools/worker.py", "--db", str(db_path), "--loop", "--sleep", str(sleep)], cwd=str(root),
-                                env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=strict), stdout=out,
+                                env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=(strict == "strict"), local_only=(strict == "local_only")), stdout=out,
                                 stderr=subprocess.STDOUT, start_new_session=True)
     finally:
         out.close()

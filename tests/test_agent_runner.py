@@ -190,8 +190,13 @@ def test_real_images_run_only_in_strict_mode_with_the_allow_lists_and_only_when_
     envs = []
     fake = lambda cmd, **k: envs.append(k["env"]) or __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
     monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "none")
-    with pytest.raises(agent_runner.RealImagesRefused, match="EMPTY"):  # an explicit empty list: no model may see a real image
+    monkeypatch.setattr(agent_runner, "local_only_installed", lambda: False)
+    with pytest.raises(agent_runner.RealImagesRefused, match="EMPTY"):  # an explicit empty list and no local-only mode in the agent: refused
         agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
+    monkeypatch.setattr(agent_runner, "local_only_installed", lambda: True)
+    agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)       # empty list + patch 3: LOCAL-ONLY run
+    assert envs and envs[-1]["DARKWATCH_VISION_LOCAL_ONLY"] == "1" and envs[-1]["DARKWATCH_EXTERNAL_VISION"] == "0" and "DARKWATCH_VISION_ALLOW" not in envs[-1]
+    envs.clear()
     monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "claude-sonnet-5,claude-opus-5.5")  # a test value, not a decision
     monkeypatch.setattr(agent_runner, "vision_policy_installed", lambda: False)
     with pytest.raises(agent_runner.RealImagesRefused, match="patch"):

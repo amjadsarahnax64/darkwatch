@@ -25,3 +25,17 @@ core/image_results.py can build the union and measure the disagreement. 2 files:
   cd image_agent && DARKWATCH_MODEL_HEALTH_DB=/tmp/mh_vp.db ../../build_claude/.venv/bin/python tests/test_vision_policy.py      # expect 22/22
   cd /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject --verify && chmod -R a-w agents
 Until it is applied the post-worker layer still works (it unions what exists: transcript only) and nothing else depends on it.
+
+--- PATCH 3: image_vision_policy3.patch (applies ON TOP of patches 1 and 2; D-060) ---
+(1) THREE allow-listed models in order (primary, fallback 1, fallback 2), each at most twice; (2) after a REFUSAL or masked text (`refused`, `[?]` placeholders) ONE retry on the
+same model with the fixed honest purpose statement (constant PURPOSE_PREAMBLE in core/vision_steps.py; nothing from an image / transcript / model / env can change it); then the next
+model; then Tesseract; then `unreadable`; (3) LOCAL-ONLY mode (DARKWATCH_VISION_LOCAL_ONLY=1, set by core/agent_runner.py when the allow-list is empty): no model call at all, Tesseract
+(ara+eng) + deterministic Palestine cues, weak text -> unreadable (never "not Palestine"); (4) all models down: the row stays failed+retryable but hands over the local OCR text and cues.
+3 files: image_agent/agent.py, core/vision_steps.py, tests/test_vision_policy.py (37 checks).
+  cd /home/Tesla/DarkWebProject/agents && chmod -R u+w image_agent
+  patch -p1 --dry-run < ../build_claude/agent_patches/image_vision_policy3.patch      # expect "checking file" x3, no FAILED
+  patch -p1 < ../build_claude/agent_patches/image_vision_policy3.patch
+  cd image_agent && DARKWATCH_MODEL_HEALTH_DB=/tmp/mh_vp.db ../../build_claude/.venv/bin/python tests/test_vision_policy.py      # expect 37/37 passed
+  cd /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject --verify && chmod -R a-w agents
+Verified by the builder on a TEMP COPY of agents/ (never in ../agents). Until it is applied, the agent keeps working with patches 1+2 (2 models, no preamble); with an EMPTY allow-list
+real-leak images are REFUSED (the local-only mode needs patch 3).
