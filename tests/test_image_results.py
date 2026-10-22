@@ -113,12 +113,13 @@ def test_union_adds_only_the_tesseract_lines_the_model_text_lacks():
     assert image_results.union_text("abc", "") == "abc" and image_results.union_text("", "xyz line one") == "xyz line one"
 
 
-def test_retryable_and_rejected_images_are_recorded_without_attention_and_reprocessed_when_the_agent_row_changes(conn):
+def test_retryable_images_get_no_attention_rejected_ones_do_and_all_are_reprocessed_when_the_agent_row_changes(conn):
     a = add_image(conn, status="failed", reason="strict:primary_read_failed:402", retryable=1, classification=None)
     b = add_image(conn, status="failed", reason="sanitize_failed:corrupt_or_invalid:OSError", retryable=0, classification=None)
     out = image_results.process_images(conn)
     assert out["retryable"] == 1 and out["rejected"] == 1
-    assert conn.execute("SELECT needs_manual_attention FROM leaks WHERE id = 1").fetchone()[0] == 0
+    assert conn.execute("SELECT needs_manual_attention FROM leaks WHERE id = 1").fetchone()[0] == 1       # the rejected one (audit M4); the retryable one adds nothing
+    assert "image %d" % a not in (conn.execute("SELECT reply_note FROM leaks WHERE id = 1").fetchone()[0] or "")
     assert image_results.process_images(conn) == {"analysed": 0, "unreadable": 0, "retryable": 0, "rejected": 0}     # nothing new
     conn.execute("INSERT INTO leak_images (leak_id, found_in, image_path, discovered_at) VALUES ('1','visible','/x',1)")                  # a new queued row is not reviewed
     conn.commit()

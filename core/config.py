@@ -160,4 +160,5 @@ def vision_allowlist():
 def vision_chain():
     raw = os.environ.get("DARKWATCH_VISION_ASK", "")
     names = tuple(n.strip() for n in raw.split(",") if n.strip())
-    return names or vision_allowlist()
+    allowed = vision_allowlist()
+    return tuple(n for n in names if n in allowed) if names else allowed      # never ask a model outside the allow-list (audit M1)

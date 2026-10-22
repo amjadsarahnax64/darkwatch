@@ -68,16 +68,15 @@ def reset_image_total(data_dir=None):
 
 
 def _route():
-    """Where the image goes: with external vision ON the primary proxy (8081) first, then the regular proxy (8080) as the fallback; with it
-    OFF the primary proxy is never used BUT the agent's fallback still sends the image to the regular proxy 8080 (measured: every image)."""
-    return "proxy8081" if os.environ.get("DARKWATCH_EXTERNAL_VISION") == "1" else "fallback8080"
+    """The route the worker will use (audit M2): "vision_allowlist" = the allow-listed models on the vision proxy, "local_only" = no model call (empty allow-list)."""
+    return "vision_allowlist" if config.vision_allowlist() else "local_only"
 
 
 def enqueue_images(conn, leak_id, leak_url, image_urls, *, data_dir=None, found_in="visible", session=None, fetcher=None):
     """Download (within the caps) and enqueue the images of one leak. Returns a dict of counts. A failed image never stops the others.
     `fetcher(url) -> (bytes, ext)` is replaceable for tests; the default is the guarded fetch_image_bytes."""
     data_dir = Path(data_dir) if data_dir else config.DATA_DIR
-    real = is_real_leak(leak_url)
+    real = is_real_leak(leak_url) or any(is_real_leak(u) for u in image_urls)      # an image on a non-loopback host is real whatever the leak URL says (audit M3)
     fetcher = fetcher or (lambda u: fetch.fetch_image_bytes(u, session=session, data_dir=data_dir))
     leak_key = f"image_leak:{leak_id}"  # ATTEMPTS per leak (a failed download counts too), persisted
     result = {"enqueued": 0, "refused_cap": 0, "failed": 0}

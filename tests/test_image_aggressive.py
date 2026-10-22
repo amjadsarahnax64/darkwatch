@@ -126,3 +126,27 @@ def test_logs_never_contain_urls_or_text(conn, tmp_path, monkeypatch, caplog):
     for needle in ("SUPERSECRET", "secret-host", "0599555101", "Layla"):
         assert needle not in blob
     assert "SUPERSECRET" not in json.dumps([dict(r) for r in conn.execute("SELECT * FROM image_review")])
+
+
+def test_audit_H1_image_worker_never_runs_as_a_loop(tmp_path):
+    from core import agent_runner
+    with pytest.raises(agent_runner.AgentRunnerError):
+        agent_runner.start_loop("image", str(tmp_path / "d.db"), data_dir=tmp_path)
+
+
+def test_audit_M1_chain_never_leaves_the_allow_list(monkeypatch):
+    monkeypatch.setenv("DARKWATCH_VISION_ASK", "Evil-Model,MiMo-V2.6-Pro")
+    assert config.vision_chain() == ("MiMo-V2.6-Pro",)
+
+
+def test_audit_L1_stats_flag_must_be_exact(tmp_path, monkeypatch):
+    from core import agent_runner
+    monkeypatch.setattr(agent_runner, "real_images_pending", lambda p: 1)
+    with pytest.raises(agent_runner.RealImagesRefused):
+        agent_runner._guard_real_images("image", "x", ("--once", "--stats"), tmp_path)
+
+
+def test_audit_M4_rejected_image_raises_an_attention_item(conn):
+    add_image(conn, status="failed", reason="sanitize:corrupt", retryable=0, classification=None)
+    image_results.process_images(conn)
+    assert "rejected by the sanitizer" in (conn.execute("SELECT reply_note FROM leaks WHERE id=1").fetchone()[0] or "")

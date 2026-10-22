@@ -153,7 +153,7 @@ def test_images_of_real_leaks_are_never_sent_to_the_image_worker_while_the_gate_
     fake = lambda cmd, **k: started.append(cmd) or __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
     with pytest.raises(agent_runner.RealImagesRefused):
         agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
-    with pytest.raises(agent_runner.RealImagesRefused):
+    with pytest.raises(agent_runner.AgentRunnerError):        # the image worker never runs as a loop (audit H1 of Phase I)
         agent_runner.start_loop("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path)
     assert not started
     agent_runner.run_worker("link", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)  # links do not need the image rule
@@ -235,7 +235,9 @@ def test_vision_proxy_url_chain_and_allowlist_are_configurable_default_is_the_d0
     monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "Model-A, Model-B")
     assert config.vision_allowlist() == ("Model-A", "Model-B") and config.vision_chain() == ("Model-A", "Model-B")
     monkeypatch.setenv("DARKWATCH_VISION_ASK", "ask-1,ask-2")
-    assert config.vision_chain() == ("ask-1", "ask-2") and config.vision_allowlist() == ("Model-A", "Model-B")
+    assert config.vision_chain() == () and config.vision_allowlist() == ("Model-A", "Model-B")      # a chain outside the allow-list is dropped (audit M1)
+    monkeypatch.setenv("DARKWATCH_VISION_ASK", "Model-B,ask-1")
+    assert config.vision_chain() == ("Model-B",)
 
 
 @pytest.mark.parametrize("args", [(), ("--batch", "5"), ("--workers", "2"), ("--once",), ("--loop",)])

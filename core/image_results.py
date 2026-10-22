@@ -106,7 +106,7 @@ def _status_of(row):
 def review_image(conn, row, entries):
     """One leak_images row -> one image_review row (+ upgrades). Returns the status. Never raises for content problems."""
     lid = str(row["leak_id"])
-    leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (int(lid),)).fetchone() if lid.isascii() and lid.isdigit() else None
+    leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (int(lid),)).fetchone() if lid.isascii() and lid.isdigit() and len(lid) <= 18 else None
     status = _status_of(row)
     model_text = (row["extracted_text"] or "") if status != "unreadable" else ""
     ocr_text = row["vision_text"] or (row["extracted_text"] if status == "unreadable" else "") or ""
@@ -134,6 +134,8 @@ def review_image(conn, row, entries):
             _upgrade_from_evidence(conn, leak, text, entries, row["id"])
         if status == "unreadable":
             _attention(conn, leak["id"], f"image {row['id']} could not be read reliably ({(row['reason'] or '')[10:120]}): look at it by hand; NOT a negative")
+        elif status == "rejected":
+            _attention(conn, leak["id"], f"image {row['id']} was rejected by the sanitizer / agent ({(row['reason'] or '')[:80]}): look at it by hand; NOT a negative")
         elif any(s.startswith("disagrees") for s in signals):
             _attention(conn, leak["id"], f"image {row['id']}: model text and Tesseract disagree strongly: look at it by hand")
     with conn:

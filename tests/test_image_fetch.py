@@ -75,16 +75,24 @@ def test_the_log_has_no_urls_no_bytes_and_no_text_and_files_are_private(conn, tm
     text = image_fetch.log_path(tmp_path).read_text()
     assert "secret-path" not in text and "PNG" not in text and "forum.example" not in text
     entry = image_fetch.read_log(tmp_path)[0]
-    assert set(entry) == {"ts", "leak_id", "image_ref", "route", "status", "duration_s"} and entry["route"] == "fallback8080"
+    assert set(entry) == {"ts", "leak_id", "image_ref", "route", "status", "duration_s"} and entry["route"] == "vision_allowlist"
     assert stat.S_IMODE(os.stat(image_fetch.log_path(tmp_path)).st_mode) == 0o600
     saved = next((tmp_path / "images").iterdir())
     assert stat.S_IMODE(os.stat(saved).st_mode) == 0o600 and saved.is_absolute()
 
 
-def test_route_in_the_log_is_proxy_only_when_external_vision_is_on(conn, tmp_path, monkeypatch):
-    monkeypatch.setenv("DARKWATCH_EXTERNAL_VISION", "1")
+def test_route_in_the_log_names_the_real_route(conn, tmp_path, monkeypatch):
     image_fetch.enqueue_images(conn, 4, MOCK, ["http://127.0.0.1:8765/z.png"], data_dir=tmp_path, fetcher=fake())
-    assert image_fetch.read_log(tmp_path)[0]["route"] == "proxy8081"
+    assert image_fetch.read_log(tmp_path)[0]["route"] == "vision_allowlist"
+    monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "none")
+    image_fetch.enqueue_images(conn, 5, MOCK, ["http://127.0.0.1:8765/y.png"], data_dir=tmp_path, fetcher=fake())
+    assert image_fetch.read_log(tmp_path)[-1]["route"] == "local_only"
+
+
+def test_audit_M3_a_non_loopback_image_url_is_capped_even_on_a_loopback_leak(conn, tmp_path):
+    urls = [f"https://forum.example/{i}.png" for i in range(5)]
+    res = image_fetch.enqueue_images(conn, 6, MOCK, urls, data_dir=tmp_path, fetcher=fake())
+    assert res["enqueued"] == 3 and res["refused_cap"] == 2
 
 
 class H(BaseHTTPRequestHandler):

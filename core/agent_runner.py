@@ -146,13 +146,13 @@ def _vision_proxy_ok():
         port = urlparse(config.VISION_PROXY_URL).port
     except ValueError:
         return False
-    return host_ok and port not in (8080, 8081)       # never the NVIDIA proxy (text allow-list only) nor the dead proxy; the aggregator is the vision route
+    return host_ok and port not in (8080, 8081, config.DASHBOARD_PORT)       # never the NVIDIA proxy (text allow-list only) nor the dead proxy; the aggregator is the vision route
 
 
 def _guard_real_images(agent, db_path, args, data_dir):
     """Returns None (no real images), "strict" (real-leak images pending: allow-listed models only) or "local_only" (the allow-list is EMPTY: no model at
     all). EVERY invocation except exactly --stats / --requeue-retryable is guarded (the worker defaults to --once when no mode is given)."""
-    if agent != "image" or "--stats" in args or "--requeue-retryable" in args or not real_images_pending(db_path):
+    if agent != "image" or (args and args[0] in ("--stats", "--requeue-retryable") and not {"--once", "--loop"} & set(args)) or not real_images_pending(db_path):
         return None
     if not site_guard.gate_open(data_dir):
         raise RealImagesRefused("real-leak images are pending and the pilot gate is closed: the image worker is not started")
@@ -218,6 +218,8 @@ def handle_result(conn, result):
 def start_loop(agent, db_path, *, data_dir=None, sleep=30, external_vision=False, allow_tier2=False):
     """Start a --loop worker as a child process (own session). Stop it with stop_loop()."""
     block_detector.guard_all_flags(data_dir)
+    if agent == "image":      # the guard (gate, flags, allow-list) is evaluated once per start: a loop would keep running after a gate expiry / new real images (audit H1)
+        raise AgentRunnerError("the image worker never runs as a loop: call run_worker(--once) repeatedly, it re-checks the gate and the flags every time")
     strict = _guard_real_images(agent, db_path, ("--loop",), data_dir)
     root = agent_root(agent)
     log_dir = Path(data_dir) if data_dir else config.DATA_DIR
