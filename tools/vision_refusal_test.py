@@ -2,7 +2,7 @@
 All names, phones (059x/056x), e-mails, IBANs and card numbers below are INVENTED. The plain prompt and the same prompt with the fixed honest purpose preamble
 (the text of PURPOSE_PREAMBLE in agent patch 3) are compared per model; Tesseract (ara+eng) is run locally on every image.
   .venv/bin/python tools/vision_refusal_test.py [--models A,B,C] [--out FILE] [--only ids] [--no-network]
-Budget: 1 call per model/image (plain) + 1 call (preamble) only where the plain answer was not a full read; 120 s per call; stops after 4 consecutive 5xx/timeouts."""
+Budget: 1 call per model/image (plain) + 1 call (preamble) only where the plain answer was not a full read; 120 s per call; skips a model after 3 consecutive 5xx/timeouts."""
 import argparse
 import json
 import os
@@ -89,10 +89,13 @@ def main(argv=None):
         img, truth = imgs[k]
         t = tess(img)
         rows.append({"model": "tesseract", "image": k, "variant": "local", "grade": grade(t, truth, t, True), "accuracy": pv.accuracy(t, "\n".join(truth)) if truth else None})
-    bad5 = 0
     if not a.no_network:
         for model in [m.strip() for m in a.models.split(",") if m.strip()]:
+            bad5 = 0
             for k in ids:
+                if bad5 >= 3:
+                    print(model, "could NOT verify (upstream unstable)", flush=True)
+                    break
                 img, truth = imgs[k]
                 uri = pv.data_uri(img)
                 first = None
@@ -110,11 +113,8 @@ def main(argv=None):
                     Path(a.out).open("a", encoding="utf-8").write(json.dumps(row, ensure_ascii=False) + "\n")
                     print(model, k, variant, g, res["http"], flush=True)
                     bad5 = bad5 + 1 if res["http"] in (0,) or res["http"] >= 500 else 0
-                    if bad5 >= 4 or res["http"] in (402, 429):
-                        print("STOP", res["http"], bad5)
+                    if bad5 >= 3 or res["http"] in (402, 429):
                         break
-                if bad5 >= 4:
-                    break
     summary = {}
     for r in rows:
         s = summary.setdefault((r["model"], r["variant"]), {})
