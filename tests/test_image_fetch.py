@@ -127,3 +127,10 @@ def test_caps_count_attempts_not_only_successes(conn, tmp_path):
     assert r == {"enqueued": 1, "refused_cap": 1, "failed": 2}           # 2 failures + 1 success used the 3 attempts; the 4th is refused
     again = image_fetch.enqueue_images(conn, 11, REAL, ["https://forum.example/ok3.png"], data_dir=tmp_path, fetcher=fake())
     assert again["enqueued"] == 0 and image_fetch.images_used_total(tmp_path) == 3
+
+
+def test_audit_LOW_resetting_the_image_total_also_resets_the_per_leak_attempt_counters(conn, tmp_path):
+    image_fetch.enqueue_images(conn, 21, REAL, [f"https://forum.example/{n}.png" for n in range(3)], data_dir=tmp_path, fetcher=fake())
+    assert image_fetch.enqueue_images(conn, 21, REAL, ["https://forum.example/x.png"], data_dir=tmp_path, fetcher=fake())["enqueued"] == 0
+    image_fetch.reset_image_total(tmp_path)
+    assert image_fetch.enqueue_images(conn, 21, REAL, ["https://forum.example/x.png"], data_dir=tmp_path, fetcher=fake())["enqueued"] == 1

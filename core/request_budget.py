@@ -123,6 +123,16 @@ def total_used(data_dir, kind):
         conn.close()
 
 
+def reset_total_prefix(data_dir, prefix):
+    """Delete every lifetime counter whose kind starts with `prefix` (e.g. the per-leak image counters)."""
+    conn = _connect(data_dir)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS lifetime_counters (kind TEXT PRIMARY KEY, n INTEGER NOT NULL)")
+        conn.execute("DELETE FROM lifetime_counters WHERE kind LIKE ? ESCAPE '\\'", (prefix.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%',))
+    finally:
+        conn.close()
+
+
 def reset_total(data_dir, kind):
     conn = _connect(data_dir)
     try:

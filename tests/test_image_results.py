@@ -74,7 +74,8 @@ def test_unreadable_image_is_status_unreadable_needs_attention_and_never_a_negat
     assert conn.execute("SELECT geo_classification FROM leak_analysis").fetchone()[0] == "palestine"
 
 
-def test_evidence_in_the_union_upgrades_an_archived_leak_and_flags_it_but_never_lowers(conn):
+def test_evidence_in_the_union_upgrades_an_archived_leak_and_flags_it_but_never_lowers(conn, monkeypatch):
+    monkeypatch.setattr(image_results, "IMAGE_EVIDENCE_CAN_QUEUE", True)    # only when the owner decides so (audit M3)
     conn.execute("UPDATE leaks SET hidden_content_status = ? WHERE id = 1", (reply_filter.ARCHIVED,))
     conn.execute("INSERT INTO leak_analysis (leak_id, pass_type, geo_classification, palestine_confidence, analyzed_at) VALUES (1, 'preliminary', 'not_applicable', 0.1, '2026-10-22 00:00:00')")
     conn.commit()
@@ -140,3 +141,44 @@ def test_run_agents_runs_the_post_worker_layer_after_the_image_worker(tmp_path):
     c.close()
     r = subprocess.run([sys.executable, "tools/run_agents.py", "--db", str(path), "--agent", "image", "--once"], cwd=config.ROOT, capture_output=True, text=True, timeout=300)
     assert r.returncode == 0 and '"image_review"' in r.stdout
+
+
+def test_by_default_image_text_alone_never_queues_a_reply_only_raises_attention(conn):
+    assert image_results.IMAGE_EVIDENCE_CAN_QUEUE is False
+    conn.execute("UPDATE leaks SET hidden_content_status = ? WHERE id = 1", (reply_filter.ARCHIVED,))
+    conn.commit()
+    add_image(conn, model_text="x", ocr_text="Customers of Bank of Palestine, domain bop.ps")
+    image_results.process_images(conn)
+    leak = conn.execute("SELECT * FROM leaks WHERE id = 1").fetchone()
+    assert leak["hidden_content_status"] == reply_filter.ARCHIVED and leak["needs_manual_attention"] == 1
+
+
+def test_attention_notes_are_appended_never_overwritten(conn):
+    conn.execute("UPDATE leaks SET reply_note = 'reply refused: thread locked' WHERE id = 1")
+    conn.commit()
+    add_image(conn, status="failed", reason="unreadable:first:low_confidence:0.4", classification=None)
+    image_results.process_images(conn)
+    note = conn.execute("SELECT reply_note FROM leaks WHERE id = 1").fetchone()[0]
+    assert note.startswith("reply refused: thread locked") and "could not be read reliably" in note
+
+
+def test_url_scan_is_bounded_in_time_and_a_unicode_digit_leak_id_does_not_loop_forever(conn):
+    import time
+    start = time.time()
+    image_results.extract_urls("ab." * 140000)
+    assert time.time() - start < 2.0
+    add_image(conn, leak_id="\u00b2", model_text="hello world text")
+    out = image_results.process_images(conn)
+    assert out["analysed"] == 1 and image_results.process_images(conn)["analysed"] == 0     # reviewed once, not retried for ever
+
+
+def test_unreadable_and_disagreeing_images_have_their_own_durable_list_on_the_dashboard(conn, tmp_path):
+    import urllib.request
+    from dashboard.server import RunningDashboard
+    add_image(conn, status="failed", reason="unreadable:first:placeholders:[?]", classification=None)
+    image_results.process_images(conn)
+    path = str(tmp_path / "ir.db")
+    conn.commit()
+    with RunningDashboard(str(tmp_path / "ir.db"), str(tmp_path)) as d:
+        body = urllib.request.urlopen(d.url + "/attention").read().decode()
+    assert "could not be read reliably" in body and "unreadable" in body

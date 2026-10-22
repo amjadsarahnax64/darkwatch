@@ -55,8 +55,11 @@ def agent_root(agent):
 def vision_policy_installed():
     """True when the agent carries the image vision policy patch (agent_patches/image_vision_policy.patch applied by the owner). Looks at the
     agent's source TEXT only (never imports it)."""
+    root = db._agents_dir() / "image_agent"
     try:
-        return "DARKWATCH_VISION_STRICT" in (db._agents_dir() / "image_agent" / "agent.py").read_text(encoding="utf-8")
+        return ("DARKWATCH_VISION_STRICT" in (root / "agent.py").read_text(encoding="utf-8")
+                and "DARKWATCH_VISION_ALLOW" in (root / "core" / "llm_client.py").read_text(encoding="utf-8")
+                and "parse_read_confidence" in (root / "core" / "vision_steps.py").read_text(encoding="utf-8"))
     except OSError:
         return False
 
@@ -102,29 +105,46 @@ class RealImagesRefused(AgentRunnerError):
 
 
 def real_images_pending(db_path):
-    """Number of unanalysed images that belong to a leak whose thread URL is not on loopback."""
+    """Number of images the worker could pick up (status NULL or a stale in_progress) that are NOT provably loopback: a leak that does not
+    exist, a non-numeric / unicode-digit leak id, a NULL or non-loopback thread URL all count as REAL. A database error counts as 'real' too
+    (fail closed). A missing database file has nothing to process."""
     import sqlite3
     path = Path(db_path)
     if not path.is_file():
         return 0
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
     try:
-        rows = conn.execute("SELECT DISTINCT l.raw_url FROM leak_images i JOIN leaks l ON l.id = CAST(i.leak_id AS INTEGER) WHERE i.status IS NULL").fetchall()
-        return sum(1 for (url,) in rows if url and not site_guard.is_loopback_host(urlparse(url).hostname))
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+        try:
+            rows = conn.execute("SELECT i.leak_id, l.raw_url FROM leak_images i LEFT JOIN leaks l ON l.id = CASE WHEN i.leak_id GLOB '[0-9]*' "
+                                "AND i.leak_id NOT GLOB '*[^0-9]*' THEN CAST(i.leak_id AS INTEGER) END "
+                                "WHERE i.status IS NULL OR i.status = 'in_progress'").fetchall()
+        finally:
+            conn.close()
     except sqlite3.Error:
-        return 0
-    finally:
-        conn.close()
+        return 1
+    return sum(1 for (_lid, url) in rows if not url or not site_guard.is_loopback_host(urlparse(url).hostname))
+
+
+def _vision_proxy_ok():
+    host_ok = site_guard.is_loopback_host(urlparse(config.VISION_PROXY_URL).hostname)
+    try:
+        port = urlparse(config.VISION_PROXY_URL).port
+    except ValueError:
+        return False
+    return host_ok and port not in (8080, 8081)       # never the NVIDIA proxy (text allow-list only) nor the dead proxy; the aggregator is the vision route
 
 
 def _guard_real_images(agent, db_path, args, data_dir):
-    """Returns True when the worker must run in STRICT vision mode (real-leak images pending)."""
-    if not (agent == "image" and ("--once" in args or "--loop" in args)) or not real_images_pending(db_path):
+    """Returns True when the worker must run in STRICT vision mode (real-leak images pending). EVERY invocation except exactly --stats /
+    --requeue-retryable is guarded (the worker defaults to --once when no mode is given)."""
+    if agent != "image" or "--stats" in args or "--requeue-retryable" in args or not real_images_pending(db_path):
         return False
     if not site_guard.gate_open(data_dir):
         raise RealImagesRefused("real-leak images are pending and the pilot gate is closed: the image worker is not started")
     if not config.vision_allowlist():
         raise RealImagesRefused("real-leak images are pending but the vision allow-list is EMPTY (the owner records it as D-060): not started")
+    if not _vision_proxy_ok():
+        raise RealImagesRefused("the vision proxy URL is not a loopback address or is 8080/8081: real-leak images are not sent there")
     if not vision_policy_installed():
         raise RealImagesRefused("real-leak images are pending but the agent does not carry the vision policy patch (agent_patches/image_vision_policy.patch): not started")
     return True

@@ -47,6 +47,9 @@ def test_offline_smoke_tiny_image_onion_link_and_metadata_ip(conn, tmp_path):
     """P11.6: tiny image -> generic / skipped_tiny; onion link -> unknown + manual review; 169.254.169.254 -> quarantine_rejected."""
     tiny = tmp_path / "tiny.png"
     Image.new("RGB", (4, 4), "white").save(tiny)
+    site = conn.execute("INSERT INTO sites (name, base_url) VALUES ('x','y')").lastrowid        # a loopback (mock / synthetic) leak: provably not real
+    conn.execute("INSERT INTO leaks (id, site_id, external_id, raw_url, hidden_content_status, images_json) VALUES (1, ?, 't-1', 'http://127.0.0.1:8765/Thread-Synthetic-1', 'pending', '[]')", (site,))
+    conn.commit()
     agent_db.enqueue_image(conn, "1", "visible", str(tiny))
     agent_db.enqueue_link(conn, "1", "visible", "http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion/x")
     agent_db.enqueue_link(conn, "1", "visible", "http://169.254.169.254/latest/meta-data/")
@@ -210,6 +213,10 @@ def test_vision_policy_detection_reads_the_source_text_only(tmp_path, monkeypatc
     monkeypatch.setenv("DARKWATCH_AGENTS_DIR", str(tmp_path / "agents"))
     assert agent_runner.vision_policy_installed() is False
     (fake_agents / "agent.py").write_text('os.environ.get("DARKWATCH_VISION_STRICT")\n')
+    assert agent_runner.vision_policy_installed() is False        # all three patched files are needed (a partial patch is not enough)
+    (fake_agents / "core").mkdir()
+    (fake_agents / "core" / "llm_client.py").write_text("DARKWATCH_VISION_ALLOW")
+    (fake_agents / "core" / "vision_steps.py").write_text("parse_read_confidence")
     assert agent_runner.vision_policy_installed() is True
 
 
@@ -221,3 +228,69 @@ def test_vision_proxy_url_chain_and_allowlist_are_configurable_and_the_allowlist
     assert config.vision_allowlist() == ("Model-A", "Model-B") and config.vision_chain() == ("Model-A", "Model-B")
     monkeypatch.setenv("DARKWATCH_VISION_ASK", "ask-1,ask-2")
     assert config.vision_chain() == ("ask-1", "ask-2") and config.vision_allowlist() == ("Model-A", "Model-B")
+
+
+@pytest.mark.parametrize("args", [(), ("--batch", "5"), ("--workers", "2"), ("--once",), ("--loop",)])
+def test_audit_H1_every_way_to_start_the_image_worker_is_guarded(conn, tmp_path, args):
+    _leak_with_image(conn, tmp_path, "https://forum.example/Thread-9")
+    fake = lambda cmd, **k: pytest.fail("worker started")  # noqa: E731
+    with pytest.raises(agent_runner.RealImagesRefused):
+        agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), args=args, data_dir=tmp_path, runner=fake)
+
+
+@pytest.mark.parametrize("case", ["orphan", "non_numeric", "null_url", "in_progress", "unicode_digit"])
+def test_audit_H1_images_not_provably_loopback_count_as_real(conn, tmp_path, case):
+    from PIL import Image
+    png = tmp_path / "y.png"
+    Image.new("RGB", (4, 4), "white").save(png)
+    site = conn.execute("INSERT INTO sites (name, base_url) VALUES ('x','y')").lastrowid
+    if case == "null_url":
+        lid = conn.execute("INSERT INTO leaks (site_id, external_id, raw_url, hidden_content_status, images_json) VALUES (?, 't-1', NULL, 'pending', '[]')", (site,)).lastrowid
+        leak_ref, status = str(lid), None
+    else:
+        leak_ref, status = {"orphan": "4242", "non_numeric": "abc", "in_progress": None, "unicode_digit": "\u00b2"}[case] or "1", None
+        if case == "in_progress":
+            lid = conn.execute("INSERT INTO leaks (site_id, external_id, raw_url, hidden_content_status, images_json) VALUES (?, 't-2', 'https://forum.example/T', 'pending', '[]')", (site,)).lastrowid
+            leak_ref, status = str(lid), "in_progress"
+    conn.execute("INSERT INTO leak_images (leak_id, found_in, image_path, discovered_at, status) VALUES (?, 'visible', ?, 1.0, ?)", (leak_ref, str(png), status))
+    conn.commit()
+    assert agent_runner.real_images_pending(str(tmp_path / "darkwatch.db")) == 1
+
+
+def test_audit_H1_a_database_error_counts_as_real_and_stats_and_requeue_stay_allowed(conn, tmp_path):
+    (tmp_path / "broken.db").write_bytes(b"not a database" * 50)
+    assert agent_runner.real_images_pending(str(tmp_path / "broken.db")) == 1
+    assert agent_runner.real_images_pending(str(tmp_path / "missing.db")) == 0
+    _leak_with_image(conn, tmp_path, "https://forum.example/Thread-9")
+    ran = []
+    fake = lambda cmd, **k: ran.append(cmd) or __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
+    agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), args=("--stats",), data_dir=tmp_path, runner=fake)
+    agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), args=("--requeue-retryable", "--max-attempts", "3"), data_dir=tmp_path, runner=fake)
+    assert len(ran) == 2
+
+
+def test_audit_M4_the_vision_proxy_must_be_loopback_and_never_8080_or_8081(conn, tmp_path, monkeypatch):
+    _leak_with_image(conn, tmp_path, "https://forum.example/Thread-9")
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "m1")
+    monkeypatch.setattr(agent_runner, "vision_policy_installed", lambda: True)
+    fake = lambda cmd, **k: __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
+    for bad in ("https://api.external.example/v1", "http://127.0.0.1:8080/v1", "http://127.0.0.1:8081/v1"):
+        monkeypatch.setattr(config, "VISION_PROXY_URL", bad)
+        with pytest.raises(agent_runner.RealImagesRefused, match="proxy"):
+            agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
+    monkeypatch.setattr(config, "VISION_PROXY_URL", "http://127.0.0.1:8082/v1")
+    agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
+
+
+def test_audit_LOW_a_partial_patch_is_not_accepted(tmp_path, monkeypatch):
+    root = tmp_path / "agents" / "image_agent" / "core"
+    root.mkdir(parents=True)
+    (tmp_path / "agents" / "image_agent" / "agent.py").write_text("DARKWATCH_VISION_STRICT")
+    (root / "llm_client.py").write_text("nothing")
+    (root / "vision_steps.py").write_text("nothing")
+    monkeypatch.setenv("DARKWATCH_AGENTS_DIR", str(tmp_path / "agents"))
+    assert agent_runner.vision_policy_installed() is False
+    (root / "llm_client.py").write_text("DARKWATCH_VISION_ALLOW")
+    (root / "vision_steps.py").write_text("def parse_read_confidence")
+    assert agent_runner.vision_policy_installed() is True

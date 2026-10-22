@@ -23,8 +23,10 @@ from core.normalize import normalize_text
 DISAGREE_FLAG = 60          # token_set_ratio below this (both sides >= MIN_COMPARE chars) = flagged
 MIN_COMPARE = 40
 MAX_URLS_PER_IMAGE = 50
+MAX_URL_TEXT = 20000        # the URL scan never looks at more than this (ReDoS / CPU bound)
+IMAGE_EVIDENCE_CAN_QUEUE = False   # OWNER DECISION PENDING (audit M3): image text from an untrusted model alone does not queue a reply
 URL_RE = re.compile(r"(?i)\b(?:https?://[^\s<>\"'\]\)]+|www\.[^\s<>\"'\]\)]+|[a-z0-9][a-z0-9.-]{0,60}\.(?:onion|i2p|loki)\b[^\s<>\"'\]\)]*|"
-                    r"[a-z0-9][a-z0-9-]{0,60}(?:\.[a-z0-9-]{1,60})*\.(?:com|net|org|io|ps|il|info|me|co|xyz|ru|cc|to|ly|link|site|top|club)(?:/[^\s<>\"'\]\)]*)?)")
+                    r"[a-z0-9][a-z0-9-]{0,60}(?:\.[a-z0-9-]{1,60}){0,6}\.(?:com|net|org|io|ps|il|info|me|co|xyz|ru|cc|to|ly|link|site|top|club)(?:/[^\s<>\"'\]\)]*)?)")
 TRAIL = ".,;:!?)]}>'\""
 
 
@@ -35,7 +37,7 @@ def url_ref(url):
 def extract_urls(text):
     """Every URL-looking token in the text, cleaned and de-duplicated, in order. Pure text work: nothing is opened."""
     out, seen = [], set()
-    for m in URL_RE.finditer(text or ""):
+    for m in URL_RE.finditer((text or "")[:MAX_URL_TEXT]):
         url = m.group(0).rstrip(TRAIL)
         authority = url.split("://", 1)[-1].split("/", 1)[0]
         if "@" in authority or len(url) < 4 or len(url) > 2000:
@@ -78,8 +80,8 @@ def _now():
 
 def _attention(conn, leak_id, note):
     with conn:
-        conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = CASE WHEN needs_manual_attention = 1 AND reply_note IS NOT NULL "
-                     "THEN substr(reply_note || ' | ' || ?, 1, 300) ELSE ? END WHERE id = ?", (note, note, leak_id))
+        conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = CASE WHEN reply_note IS NOT NULL AND reply_note != '' "
+                     "THEN substr(reply_note || ' | ' || ?, 1, 400) ELSE ? END WHERE id = ?", (note, note, leak_id))   # appends: never overwrites an existing note
 
 
 def _review_log(conn, leak_id, evidence, conf=None):
@@ -101,7 +103,8 @@ def _status_of(row):
 
 def review_image(conn, row, entries):
     """One leak_images row -> one image_review row (+ upgrades). Returns the status. Never raises for content problems."""
-    leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (int(row["leak_id"]),)).fetchone() if str(row["leak_id"]).isdigit() else None
+    lid = str(row["leak_id"])
+    leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (int(lid),)).fetchone() if lid.isascii() and lid.isdigit() else None
     status = _status_of(row)
     model_text = (row["extracted_text"] or "") if status != "unreadable" else ""
     ocr_text = row["vision_text"] or (row["extracted_text"] if status == "unreadable" else "") or ""
@@ -151,7 +154,7 @@ def _upgrade_from_evidence(conn, leak, text, entries, image_id):
         _attention(conn, leak["id"], f"image {image_id} holds Palestinian evidence ({names}) but the leak label is {label or 'not analysed'}: review")
         _review_log(conn, leak["id"], f"image union evidence: {names}")
     decision = reply_filter.decide(match, label or "not_applicable", "low")
-    if decision.status == reply_filter.QUEUED and leak["hidden_content_status"] == reply_filter.ARCHIVED:
+    if IMAGE_EVIDENCE_CAN_QUEUE and decision.status == reply_filter.QUEUED and leak["hidden_content_status"] == reply_filter.ARCHIVED:
         with conn:  # upgrade an archived leak to queued; the opposite direction never happens here
             conn.execute("UPDATE leaks SET hidden_content_status = ?, reply_layer = ? WHERE id = ? AND hidden_content_status = ?",
                          (decision.status, decision.layer, leak["id"], reply_filter.ARCHIVED))

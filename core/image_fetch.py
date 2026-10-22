@@ -64,6 +64,7 @@ def images_used_total(data_dir=None):
 
 def reset_image_total(data_dir=None):
     request_budget.reset_total(data_dir, TOTAL_KEY)
+    request_budget.reset_total_prefix(data_dir, "image_leak:")
 
 
 def _route():

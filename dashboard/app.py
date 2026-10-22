@@ -230,7 +230,12 @@ def create_app(db_path=None, data_dir=None, port=None):
             rows = c.execute("SELECT id, title, hidden_content_status, reply_note, origin FROM leaks WHERE needs_manual_attention = 1 "
                              f"ORDER BY id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
             total = c.execute("SELECT COUNT(*) FROM leaks WHERE needs_manual_attention = 1").fetchone()[0]
-        return render_template("attention.html", rows=rows, pg=pager(total, page))
+            try:  # D-059: images our layer could not read reliably (durable: read from image_review, not from the shared reply_note)
+                images = c.execute("SELECT image_id, leak_id, status, signals FROM image_review WHERE status = 'unreadable' OR signals LIKE '%disagrees%' "
+                                   "ORDER BY image_id DESC LIMIT 200").fetchall()
+            except sqlite3.OperationalError:
+                images = []
+        return render_template("attention.html", rows=rows, pg=pager(total, page), images=images)
 
     @app.get("/geo-review")
     def geo_review():
