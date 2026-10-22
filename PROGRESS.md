@@ -525,3 +525,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: full suite 710 passed
 - Decisions: D-059 addendum
 - Next: acceptance phase 13, owner: patch 2 + D-060
+
+## [2026-10-22 07:07] Phase 13 -- Phase I image agent (D-060): patch 3, refusal tool, aggressive tests, 
+- What: Phase I image agent (D-060): patch 3, refusal tool, aggressive tests, auditor fixes
+- Files: core/agent_runner.py core/image_results.py core/image_fetch.py core/config.py tools/vision_refusal_test.py tests/test_image_aggressive.py
+- Tests: 763 passed; acceptance 13 PASS
+- Decisions: audit H1/M1-M4 fixed; 8082 hung so model rates unverified
+- Next: Phase II LinkAgent e2e

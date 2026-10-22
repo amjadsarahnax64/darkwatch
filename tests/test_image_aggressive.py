@@ -150,3 +150,39 @@ def test_audit_M4_rejected_image_raises_an_attention_item(conn):
     add_image(conn, status="failed", reason="sanitize:corrupt", retryable=0, classification=None)
     image_results.process_images(conn)
     assert "rejected by the sanitizer" in (conn.execute("SELECT reply_note FROM leaks WHERE id=1").fetchone()[0] or "")
+
+
+def test_disk_full_on_the_image_download_is_a_failed_image_not_a_crash(conn, tmp_path, monkeypatch):
+    from core import image_fetch
+    import os as _os
+    real_open = _os.open
+
+    def full(path, flags, *a, **k):
+        if str(path).endswith(".png") and flags & _os.O_CREAT:
+            raise OSError(28, "No space left on device")
+        return real_open(path, flags, *a, **k)
+    monkeypatch.setattr(_os, "open", full)
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 20
+    res = image_fetch.enqueue_images(conn, 1, "http://127.0.0.1:8765/Thread-1", ["http://127.0.0.1:8765/a.png", "http://127.0.0.1:8765/b.png"], data_dir=tmp_path,
+                                     fetcher=lambda u: (png + u.encode(), ".png"))
+    assert res["failed"] == 2 and res["enqueued"] == 0
+
+
+def test_a_killed_pass_leaves_no_half_review_and_the_next_pass_finishes(conn, monkeypatch):
+    ids = [add_image(conn, model_text=f"http://k{i}.example.invalid/x") for i in range(4)]
+    real = image_results.review_image
+    seen = []
+
+    def die_on_third(c, row, entries):
+        seen.append(1)
+        if len(seen) == 3:
+            raise KeyboardInterrupt            # stands in for SIGKILL: nothing after this point runs
+        return real(c, row, entries)
+    monkeypatch.setattr(image_results, "review_image", die_on_third)
+    with pytest.raises(KeyboardInterrupt):
+        image_results.process_images(conn)
+    monkeypatch.setattr(image_results, "review_image", real)
+    image_results.process_images(conn)
+    assert conn.execute("SELECT COUNT(*) FROM image_review").fetchone()[0] == 4
+    urls = [u for _, u in links(conn)]
+    assert len(urls) == len(set(urls)) == 4
