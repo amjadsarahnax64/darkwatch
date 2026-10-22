@@ -174,12 +174,12 @@ def part_real(models, url):
     work = Path(tempfile.mkdtemp(prefix="dw_e2e2_r_"))
     imgs = synthetic_set(work)
     path, conn = new_db(work)
+    conn.execute("INSERT OR IGNORE INTO sites (id, name, base_url) VALUES (1, 'x', 'y')")
     ids = {}
     for i, (name, (p, note)) in enumerate(imgs.items(), 1):
         ids[name] = i
         agent_db.enqueue_image(conn, str(i), "visible", p)
         conn.execute("INSERT OR IGNORE INTO leaks (id, site_id, external_id, raw_url, hidden_content_status, images_json) VALUES (?, 1, ?, 'http://127.0.0.1:8765/Thread-Synthetic-1', 'pending', '[]')", (i, f"t-{i}"))
-    conn.execute("INSERT OR IGNORE INTO sites (id, name, base_url) VALUES (1, 'x', 'y')")
     conn.commit()
     env = {"DARKWATCH_VISION_STRICT": "1", "DARKWATCH_EXTERNAL_VISION": "1", "DARKWATCH_PRIMARY_BASE_URL": url, "DARKWATCH_VISION_ALLOW": ",".join(models),
            "DARKWATCH_PRIMARY_VISION_CHAIN": ",".join(models), "DARKWATCH_LLM_TIMEOUT": "120"}
