@@ -186,6 +186,14 @@ def agent_cols_snapshot(conn):
     return h.hexdigest()
 
 
+def stage_dir(name):
+    """A data dir of its own (own gate flag, own model-health DB) for a stage: the circuit breaker state of one stage must not leak into the next."""
+    d = WORK / name / "data"
+    d.mkdir(parents=True)
+    site_guard.write_signed_flag(d, site_guard.GATE_FLAG)
+    return d
+
+
 def new_conn(path):
     conn = db.connect(path)
     conn.row_factory = sqlite3.Row
@@ -477,6 +485,7 @@ def caps_under_load():
 def kill_restart(leaks, images):
     work = WORK / "kill"
     work.mkdir()
+    kdata = stage_dir("kill_data")
     sub_imgs = [i for i in images if i["scenario"] == "ok" and not i["exp"].get("rejected")][:30]
     sub_leaks = [lk for lk in leaks if any(i["leak_ext"] == lk["ext_id"] for i in sub_imgs)]
     path = work / "darkwatch.db"
@@ -493,12 +502,12 @@ def kill_restart(leaks, images):
             out, err = p.communicate()
             killed["yes"] = True
         return subprocess.CompletedProcess(cmd, p.returncode, out, err)
-    agent_runner.run_worker("image", str(path), data_dir=DATA, external_vision=True, runner=killer)
+    agent_runner.run_worker("image", str(path), data_dir=kdata, external_vision=True, runner=killer)
     mid = dict(conn.execute("SELECT COALESCE(status,'queued'), COUNT(*) FROM leak_images GROUP BY 1").fetchall())
     # a killed worker leaves 'in_progress' claims until they go stale (default 1800 s); the restart below uses a 1 s stale window
     time.sleep(2)
     STATE["delay"] = 0.0
-    agent_runner.run_worker("image", str(path), args=("--once", "--stale-seconds", "1"), data_dir=DATA, external_vision=True)
+    agent_runner.run_worker("image", str(path), args=("--once", "--stale-seconds", "1"), data_dir=kdata, external_vision=True)
     rows = conn.execute("SELECT status, attempts FROM leak_images").fetchall()
     # link queue: kill the link worker mid-run too
     for i in range(1500):
@@ -512,9 +521,9 @@ def kill_restart(leaks, images):
             os.killpg(p.pid, signal.SIGKILL)
             out, err = p.communicate()
         return subprocess.CompletedProcess(cmd, p.returncode, out, err)
-    agent_runner.run_worker("link", str(path), data_dir=DATA, runner=lkill)
+    agent_runner.run_worker("link", str(path), data_dir=kdata, runner=lkill)
     time.sleep(2)
-    agent_runner.run_worker("link", str(path), args=("--once", "--stale-seconds", "1"), data_dir=DATA, runner=wrap_unshare)
+    agent_runner.run_worker("link", str(path), args=("--once", "--stale-seconds", "1"), data_dir=kdata, runner=wrap_unshare)
     lrows = conn.execute("SELECT status, attempts, url FROM leak_links WHERE url LIKE 'https://kill%'").fetchall()
     return {"killed_image_worker": bool(killed), "after_kill_image_states": mid, "final_image_states": dict(zip(*[iter(sum(([k, v] for k, v in
             {s: sum(1 for r in rows if r['status'] == s) for s in set(r['status'] for r in rows)}.items()), []))] * 2)), "max_image_attempts": max(r["attempts"] or 0 for r in rows),
@@ -554,6 +563,7 @@ class Relay(BaseHTTPRequestHandler):
 def real_sample(images, n_images, real_url):
     work = WORK / "real"
     work.mkdir()
+    rdata = stage_dir("real_data")
     pool = [i for i in images if not i["exp"].get("rejected")]
     by_kind = {}
     for i in pool:
@@ -581,7 +591,7 @@ def real_sample(images, n_images, real_url):
         config.VISION_PROXY_URL = os.environ["DARKWATCH_VISION_PROXY_URL"]
         used0 = Relay.used
         try:
-            agent_runner.run_worker("image", str(path), data_dir=DATA, external_vision=True, timeout=700)
+            agent_runner.run_worker("image", str(path), data_dir=rdata, external_vision=True, timeout=700)
         except subprocess.TimeoutExpired:
             pass
         r = conn.execute("SELECT * FROM leak_images").fetchone()
