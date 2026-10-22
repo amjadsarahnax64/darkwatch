@@ -115,8 +115,9 @@ def real_images_pending(db_path):
     try:
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
         try:
-            rows = conn.execute("SELECT i.leak_id, l.raw_url FROM leak_images i LEFT JOIN leaks l ON l.id = CASE WHEN i.leak_id GLOB '[0-9]*' "
-                                "AND i.leak_id NOT GLOB '*[^0-9]*' THEN CAST(i.leak_id AS INTEGER) END "
+            rows = conn.execute("SELECT i.leak_id, COALESCE(l.raw_url, e.raw_url) FROM leak_images i "
+                                "LEFT JOIN leaks l ON l.id = CASE WHEN i.leak_id GLOB '[0-9]*' AND i.leak_id NOT GLOB '*[^0-9]*' THEN CAST(i.leak_id AS INTEGER) END "
+                                "LEFT JOIN leaks e ON e.external_id = i.leak_id AND l.id IS NULL "          # a leak id that is the leak's external id (synthetic rows)
                                 "WHERE i.status IS NULL OR i.status = 'in_progress'").fetchall()
         finally:
             conn.close()

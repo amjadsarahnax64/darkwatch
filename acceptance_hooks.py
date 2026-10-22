@@ -224,6 +224,24 @@ def geo_classify(db_path, leak_id, palestine_conf, israel_strong):
     return label
 
 # ---------------------------------------------------------------- Phase 13 (integration)
+def _declare_synthetic_leaks(db_path):
+    """The acceptance seed queues images for leak ids that have no leak row. The production launcher treats such images as REAL and refuses them
+    (fail closed), so the hook declares them synthetic the proper way: a loopback (mock) leak row whose external id is that leak id."""
+    import sqlite3
+    conn = sqlite3.connect(str(db_path))
+    try:
+        ids = [r[0] for r in conn.execute("SELECT DISTINCT leak_id FROM leak_images")]
+        if not ids:
+            return
+        conn.execute("INSERT OR IGNORE INTO sites (id, name, base_url) VALUES (1, 'acceptance', 'http://127.0.0.1:8765')")
+        for lid in ids:
+            conn.execute("INSERT INTO leaks (site_id, external_id, raw_url, hidden_content_status, images_json) SELECT 1, ?, ?, 'pending', '[]' "
+                         "WHERE NOT EXISTS (SELECT 1 FROM leaks WHERE external_id = ?)", (str(lid), f"http://127.0.0.1:8765/Thread-Synthetic-{lid}", str(lid)))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def run_worker_once(agent, db_path, agents_dir):
     """agent in {"image","link"}.  Launch the agent's tools/worker.py THROUGH YOUR REAL LAUNCHER as a subprocess
     (--db db_path --once) with agents_dir/<agent>_agent as its cwd.
@@ -231,6 +249,7 @@ def run_worker_once(agent, db_path, agents_dir):
     import os
     from pathlib import Path
     from core import agent_runner
+    _declare_synthetic_leaks(db_path)
     previous = os.environ.get("DARKWATCH_AGENTS_DIR")
     os.environ["DARKWATCH_AGENTS_DIR"] = str(agents_dir)  # the REAL launcher resolves the agent root from here (never copied)
     try:

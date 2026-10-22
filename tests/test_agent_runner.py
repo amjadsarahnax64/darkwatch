@@ -294,3 +294,17 @@ def test_audit_LOW_a_partial_patch_is_not_accepted(tmp_path, monkeypatch):
     (root / "llm_client.py").write_text("DARKWATCH_VISION_ALLOW")
     (root / "vision_steps.py").write_text("def parse_read_confidence")
     assert agent_runner.vision_policy_installed() is True
+
+
+def test_a_leak_id_that_is_a_synthetic_leaks_external_id_is_not_real_but_an_unknown_one_is(conn, tmp_path):
+    from PIL import Image
+    png = tmp_path / "z.png"
+    Image.new("RGB", (4, 4), "white").save(png)
+    site = conn.execute("INSERT INTO sites (name, base_url) VALUES ('x','y')").lastrowid
+    conn.execute("INSERT INTO leaks (site_id, external_id, raw_url, hidden_content_status, images_json) VALUES (?, 'ACC1', 'http://127.0.0.1:8765/T', 'pending', '[]')", (site,))
+    conn.execute("INSERT INTO leak_images (leak_id, found_in, image_path, discovered_at) VALUES ('ACC1', 'visible', ?, 1.0)", (str(png),))
+    conn.commit()
+    assert agent_runner.real_images_pending(str(tmp_path / "darkwatch.db")) == 0
+    conn.execute("INSERT INTO leak_images (leak_id, found_in, image_path, discovered_at) VALUES ('NOPE', 'visible', ?, 1.0)", (str(png),))
+    conn.commit()
+    assert agent_runner.real_images_pending(str(tmp_path / "darkwatch.db")) == 1
