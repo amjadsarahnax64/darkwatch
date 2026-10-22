@@ -157,11 +157,20 @@ def close_gate(data_dir=None, reason="pilot complete"):
     base = _base(data_dir)
     base.mkdir(parents=True, exist_ok=True)
     done = base / DONE_FLAG
-    if not done.exists():
-        done.write_text(json.dumps({"closed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reason": reason[:200]}), encoding="utf-8")
-        os.chmod(done, 0o600)
-    for name in (GATE_FLAG, REPLY_ON_FLAG):
-        (base / name).unlink(missing_ok=True)
+    first_error = None
+    for name in (GATE_FLAG, REPLY_ON_FLAG):       # the flags that OPEN things go first, each step on its own: one failure never leaves the other open (audit Phase III M2)
+        try:
+            (base / name).unlink(missing_ok=True)
+        except OSError as exc:
+            first_error = first_error or exc
+    try:
+        if not done.exists():
+            done.write_text(json.dumps({"closed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reason": reason[:200]}), encoding="utf-8")
+            os.chmod(done, 0o600)
+    except OSError as exc:
+        first_error = first_error or exc
+    if first_error is not None:
+        raise first_error
     return done
 
 

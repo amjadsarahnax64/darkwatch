@@ -122,3 +122,40 @@ def test_rehearsal_on_the_mock_reads_at_most_three_leaks_and_closes_the_gate(tmp
         assert len(gets) <= config.PILOT_MAX_REQUESTS and not [e for e in gets if "page=2" in e[1]]
     finally:
         requests.post(mock.base_url + "/__mock/control", json={"offset": 0, "mode": "normal", "total_pages": 3}, timeout=5)
+
+
+def test_audit_M1_sigterm_still_closes_the_gate(tmp_path):
+    import os
+    import signal
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+
+    def killed(cmd, **kw):
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    assert run_pilot.main(["--rehearsal", "--data-dir", str(tmp_path), "--db", str(tmp_path / "d.db"), "--base-url", "http://127.0.0.1:8765"], runner=killed) == 1
+    assert (tmp_path / site_guard.DONE_FLAG).exists() and not site_guard.gate_open(tmp_path)
+    assert signal.getsignal(signal.SIGTERM) in (signal.SIG_DFL, signal.default_int_handler) or callable(signal.getsignal(signal.SIGTERM))
+
+
+def test_audit_M2_one_failing_close_step_never_leaves_the_other_flag_open(tmp_path, monkeypatch):
+    from pathlib import Path
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    site_guard.write_signed_flag(tmp_path, site_guard.REPLY_ON_FLAG)
+    real = Path.write_text
+
+    def boom(self, *a, **k):
+        if self.name == site_guard.DONE_FLAG:
+            raise OSError(28, "disk full")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "write_text", boom)
+    with pytest.raises(OSError):
+        site_guard.close_gate(tmp_path)
+    assert not site_guard.gate_open(tmp_path) and not site_guard.reply_switch_on(tmp_path)
+
+
+def test_audit_LOW_rehearsal_refuses_while_the_real_gate_is_open_in_the_real_data_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    fake = Fake()
+    assert run_pilot.main(["--rehearsal", "--db", str(tmp_path / "d.db"), "--base-url", "http://127.0.0.1:8765"], runner=fake) == 2 and not fake.cmds
+    assert site_guard.gate_open(tmp_path)

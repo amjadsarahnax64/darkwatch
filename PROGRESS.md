@@ -532,3 +532,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: 763 passed; acceptance 13 PASS
 - Decisions: audit H1/M1-M4 fixed; 8082 hung so model rates unverified
 - Next: Phase II LinkAgent e2e
+
+## [2026-10-22 07:23] Phase 13 -- Phases II+III: LinkAgent e2e, D-061, gate expiry, run_pilot.py, audito
+- What: Phases II+III: LinkAgent e2e, D-061, gate expiry, run_pilot.py, auditor fixes
+- Files: tools/link_agent_e2e.py tools/run_pilot.py core/site_guard.py tools/open_pilot_gate.py
+- Tests: 786 passed; acceptance 13 PASS
+- Decisions: D-061
+- Next: final report

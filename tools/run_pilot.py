@@ -8,6 +8,7 @@ is open and not expired. It then runs `run_monitor.py --start --pilot` (newest l
 EVERY exit path closes the gate (PILOT_DONE.flag, gate and reply flags removed) and prints a short summary in Arabic."""
 import argparse
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -29,6 +30,8 @@ def refusals(args, data_dir):
         out.append("real mode needs SITE_REAL_BASE_URL (a non-loopback host); use --rehearsal for the mock")
     if args.rehearsal and not loopback:
         out.append("--rehearsal only works against a loopback (mock) base url")
+    if args.rehearsal and site_guard.gate_open(data_dir) and data_dir == config.DATA_DIR.resolve():
+        out.append("--rehearsal refused: the REAL gate is open in this data dir (a rehearsal would close it); use a temp --data-dir")
     if real and not site_guard.gate_open(data_dir):
         out.append("the pilot gate is not open (or expired after 6 h): the owner opens it with tools/open_pilot_gate.py --open")
     if (data_dir / site_guard.DONE_FLAG).exists():
@@ -93,8 +96,8 @@ def main(argv=None, runner=subprocess.run):
     ap.add_argument("--interval", type=float)
     ap.add_argument("--first-delay-max", type=float)
     args = ap.parse_args(argv)
-    data_dir = Path(args.data_dir) if args.data_dir else config.DATA_DIR
-    args.db = args.db or str(data_dir / "darkwatch.db")
+    data_dir = (Path(args.data_dir) if args.data_dir else config.DATA_DIR).resolve()      # absolute: the child runs from the project root (audit LOW)
+    args.db = str(Path(args.db).resolve()) if args.db else str(data_dir / "darkwatch.db")
     if not args.base_url:
         if args.rehearsal:
             args.base_url = config.SITE_BASE_URL
@@ -115,6 +118,10 @@ def main(argv=None, runner=subprocess.run):
     if args.no_analysis:
         cmd.append("--no-analysis")
     code, reason = None, "interrupted before the monitor ended"
+
+    def _terminate(signum, frame):            # kill / hangup must not skip the finally below: the gate would stay open for up to 6 h (audit Phase III M1)
+        raise SystemExit(128 + signum)
+    old = {sig: signal.signal(sig, _terminate) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
         proc = runner(cmd, cwd=str(config.ROOT), capture_output=True, text=True)
         code = proc.returncode
@@ -124,6 +131,8 @@ def main(argv=None, runner=subprocess.run):
         reason = f"runner failed: {type(exc).__name__}"
         code = 1
     finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
         site_guard.close_gate_if_open(data_dir, "run_pilot.py ended: " + reason[:100])
         if not args.rehearsal:
             site_guard.close_gate(data_dir, "run_pilot.py ended: " + reason[:100])        # real mode: PILOT_DONE.flag on every exit, even when the gate had expired
