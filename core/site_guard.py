@@ -52,6 +52,7 @@ def real_host():
 # --- signed flags (L6-06): the gate and the reply switch are NOT "a file exists". A flag is a regular file, owned by us, whose JSON content
 # carries an HMAC (key: data/.gate_key, created 0600 by the first write) over {name, data_dir, nonce, opened_at, info}. Only
 # tools/open_pilot_gate.py (and tests) write them; a hand-made `touch` of the file opens nothing.
+import calendar
 import hashlib
 import hmac
 import json
@@ -123,14 +124,31 @@ def signed_flag_valid(data_dir, name):
         return False
 
 
+def flag_age_seconds(data_dir, name, now=None):
+    """Age of a signed flag from its (signed) opened_at; None if it is missing / unreadable / not signed correctly."""
+    base = _base(data_dir)
+    if not signed_flag_valid(base, name):
+        return None
+    try:
+        opened = calendar.timegm(time.strptime(json.loads((base / name).read_text(encoding="utf-8"))["opened_at"], "%Y-%m-%dT%H:%M:%SZ"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return (time.time() if now is None else now) - opened
+
+
+def _fresh(data_dir, name):
+    age = flag_age_seconds(data_dir, name)
+    return age is not None and -300 <= age <= config.PILOT_GATE_TTL_S       # older than the TTL (6 h, D-061) or dated in the future = not open
+
+
 def gate_open(data_dir=None):
     base = _base(data_dir)
-    return signed_flag_valid(base, GATE_FLAG) and not (base / DONE_FLAG).exists()
+    return _fresh(base, GATE_FLAG) and not (base / DONE_FLAG).exists()
 
 
 def reply_switch_on(data_dir=None):
-    """The runtime reply switch: a signed REPLY_ON.flag (written by open_pilot_gate.py only). OFF otherwise."""
-    return signed_flag_valid(_base(data_dir), REPLY_ON_FLAG)
+    """The runtime reply switch: a signed REPLY_ON.flag (written by open_pilot_gate.py only). OFF otherwise. Expires with the gate (6 h)."""
+    return _fresh(_base(data_dir), REPLY_ON_FLAG)
 
 
 def close_gate(data_dir=None, reason="pilot complete"):

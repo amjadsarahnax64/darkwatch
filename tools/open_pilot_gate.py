@@ -1,7 +1,7 @@
 """Open (or close) the PILOT gate (PILOT_GATE.md, owner decision 17: automatic, no signature). NEVER run by the build on its own.
 
   .venv/bin/python tools/open_pilot_gate.py            # DRY RUN: runs every check, prints the result, writes NOTHING
-  .venv/bin/python tools/open_pilot_gate.py --open     # all checks green -> signed data/PILOT_GATE_OPEN.flag + signed data/REPLY_ON.flag
+  .venv/bin/python tools/open_pilot_gate.py --open     # all checks green -> signed data/PILOT_GATE_OPEN.flag (expires after 6 h); replies stay OFF unless --with-reply (signed REPLY_ON.flag)
   .venv/bin/python tools/open_pilot_gate.py --close    # PILOT_DONE.flag, gate flag and reply switch removed (the pilot is over)
 
 Checks: tags phase-1..12-done; `run_acceptance.py --upto 13` without FAIL; no BLOCKED.flag / KILL_*.flag; no PILOT_DONE.flag; site_lock held by
@@ -79,11 +79,11 @@ def run_checks(data_dir, runner=run, db_path=None, acquire_lock=False):
             ("site_lock", *check_site_lock(runner, acquire_lock))]
 
 
-def open_gate(data_dir, results, runner=run):
+def open_gate(data_dir, results, runner=run, with_reply=False):
     head = runner(["git", "rev-parse", "HEAD"]).stdout.strip()
     info = {"git_head": head, "checks": {name: text for name, ok, text in results}}
     gate = site_guard.write_signed_flag(data_dir, site_guard.GATE_FLAG, info)
-    reply = site_guard.write_signed_flag(data_dir, site_guard.REPLY_ON_FLAG, {"opened_with": head})
+    reply = site_guard.write_signed_flag(data_dir, site_guard.REPLY_ON_FLAG, {"opened_with": head}) if with_reply else None   # D-061: the first pilot never replies
     return gate, reply
 
 
@@ -94,6 +94,7 @@ def main(argv=None, runner=run):
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--open", action="store_true")
     group.add_argument("--close", action="store_true")
+    ap.add_argument("--with-reply", action="store_true", help="ALSO turn the reply switch on (stage 2 of the pilot, a separate owner decision; default: replies stay OFF)")
     args = ap.parse_args(argv)
     data_dir = Path(args.data_dir) if args.data_dir else config.DATA_DIR
     if args.close:
@@ -109,8 +110,8 @@ def main(argv=None, runner=run):
     if not args.open:
         print("all checks green (dry run: nothing written; use --open)")
         return 0
-    gate, reply = open_gate(data_dir, results, runner)
-    print("GATE OPEN:", gate, "| reply switch ON:", reply)
+    gate, reply = open_gate(data_dir, results, runner, with_reply=args.with_reply)
+    print("GATE OPEN:", gate, "| reply switch:", reply or "OFF (replies disabled; --with-reply for stage 2)")
     return 0
 
 

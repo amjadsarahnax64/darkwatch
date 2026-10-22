@@ -122,6 +122,7 @@ BACKFILL_SLICE_REQUESTS = 40  # at most this many requests per backfill slice be
 
 
 # --- the PILOT inside the monitor (owner, phase 12 review): hard caps, active only with `run_monitor.py --pilot` ----------------
+PILOT_GATE_TTL_S = 6 * 3600     # D-061: a signed gate / reply flag older than this is NOT open (auto-expiry)
 PILOT_MAX_LEAKS = 3  # at most this many leaks stored during the whole pilot
 PILOT_MAX_REQUESTS = 25  # lifetime cap of site reads for the whole pilot (session checks + list pages + threads)
 PILOT_MAX_PAGES = 1  # the pilot reads only the newest list page: it never walks back and never backfills

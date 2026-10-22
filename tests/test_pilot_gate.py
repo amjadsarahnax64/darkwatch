@@ -124,10 +124,12 @@ def ready(monkeypatch):
     monkeypatch.setattr(open_pilot_gate, "check_reply_preflight", lambda *a: (True, "reply preflight green"))
 
 
-def test_dry_run_writes_nothing_and_open_writes_both_signed_flags(tmp_path, ready, capsys):
+def test_dry_run_writes_nothing_open_writes_the_gate_only_and_with_reply_both(tmp_path, ready, capsys):
     assert open_pilot_gate.main(["--data-dir", str(tmp_path)], runner=Fake()) == 0
     assert not (tmp_path / G).exists()
     assert open_pilot_gate.main(["--data-dir", str(tmp_path), "--open"], runner=Fake()) == 0
+    assert site_guard.gate_open(tmp_path) and not site_guard.reply_switch_on(tmp_path)         # D-061: the first pilot never replies
+    assert open_pilot_gate.main(["--data-dir", str(tmp_path), "--open", "--with-reply"], runner=Fake()) == 0
     assert site_guard.gate_open(tmp_path) and site_guard.reply_switch_on(tmp_path)
     info = json.loads((tmp_path / G).read_text())["info"]
     assert info["git_head"] == "abc123" and set(info["checks"]) >= {"tags", "acceptance", "site_lock"}
