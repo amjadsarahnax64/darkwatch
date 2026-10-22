@@ -52,7 +52,16 @@ def agent_root(agent):
     return root
 
 
-def worker_env(data_dir=None, *, external_vision=False, allow_tier2=False):
+def vision_policy_installed():
+    """True when the agent carries the image vision policy patch (agent_patches/image_vision_policy.patch applied by the owner). Looks at the
+    agent's source TEXT only (never imports it)."""
+    try:
+        return "DARKWATCH_VISION_STRICT" in (db._agents_dir() / "image_agent" / "agent.py").read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
+def worker_env(data_dir=None, *, external_vision=False, allow_tier2=False, strict_vision=False):
     data_dir = Path(data_dir) if data_dir else config.DATA_DIR
     env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TESSDATA_PREFIX") if k in os.environ}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -60,6 +69,10 @@ def worker_env(data_dir=None, *, external_vision=False, allow_tier2=False):
     env["DARKWATCH_LLM_BASE_URL"] = config.LLM_PROXY_URL
     vision_allowed = bool(external_vision and site_guard.gate_open(data_dir))
     env["DARKWATCH_EXTERNAL_VISION"] = "1" if vision_allowed else "0"
+    if strict_vision:  # REAL leak images (D-059): strict agent mode + allow-lists of RETURNED names, nothing outside them is ever used
+        names = ",".join(config.vision_allowlist())
+        env.update({"DARKWATCH_VISION_STRICT": "1", "DARKWATCH_VISION_ALLOW": names, "DARKWATCH_PRIMARY_VISION_CHAIN": names,
+                    "DARKWATCH_TEXT_CHAIN": ",".join(config.llm_sensitive_allowlist()), "DARKWATCH_TEXT_ALLOW": ",".join(config.llm_sensitive_allowlist())})
     if allow_tier2:
         env.update({k: os.environ[k] for k in TIER2_KEYS if k in os.environ})
     return env
@@ -104,17 +117,23 @@ def real_images_pending(db_path):
 
 
 def _guard_real_images(agent, db_path, args, data_dir):
-    if agent == "image" and ("--once" in args or "--loop" in args) and real_images_pending(db_path) and not site_guard.gate_open(data_dir):
+    """Returns True when the worker must run in STRICT vision mode (real-leak images pending)."""
+    if not (agent == "image" and ("--once" in args or "--loop" in args)) or not real_images_pending(db_path):
+        return False
+    if not site_guard.gate_open(data_dir):
         raise RealImagesRefused("real-leak images are pending and the pilot gate is closed: the image worker is not started")
+    if not vision_policy_installed():
+        raise RealImagesRefused("real-leak images are pending but the agent does not carry the vision policy patch (agent_patches/image_vision_policy.patch): not started")
+    return True
 
 
 def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None, external_vision=False, allow_tier2=False, runner=subprocess.run):
     """One worker invocation (blocking). Raises Blocked/Kill errors BEFORE starting if a stop flag exists."""
     block_detector.guard_all_flags(data_dir)
-    _guard_real_images(agent, db_path, args, data_dir)
+    strict = _guard_real_images(agent, db_path, args, data_dir)
     root = agent_root(agent)
     cmd = [worker_python(), "tools/worker.py", "--db", str(db_path), *args]
-    proc = runner(cmd, cwd=str(root), env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2), capture_output=True, text=True,
+    proc = runner(cmd, cwd=str(root), env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=strict), capture_output=True, text=True,
                   timeout=timeout)
     items, summary = _parse(proc.stdout)
     return WorkerResult(agent, proc.returncode, items, summary, (proc.stderr or "")[-400:])
@@ -159,14 +178,14 @@ def handle_result(conn, result):
 def start_loop(agent, db_path, *, data_dir=None, sleep=30, external_vision=False, allow_tier2=False):
     """Start a --loop worker as a child process (own session). Stop it with stop_loop()."""
     block_detector.guard_all_flags(data_dir)
-    _guard_real_images(agent, db_path, ("--loop",), data_dir)
+    strict = _guard_real_images(agent, db_path, ("--loop",), data_dir)
     root = agent_root(agent)
     log_dir = Path(data_dir) if data_dir else config.DATA_DIR
     log_dir.mkdir(parents=True, exist_ok=True)
     out = open(log_dir / f"agent_{agent}_worker.log", "ab")  # a file, not a pipe: nobody has to drain it, the worker never blocks on a full pipe
     try:
         return subprocess.Popen([worker_python(), "tools/worker.py", "--db", str(db_path), "--loop", "--sleep", str(sleep)], cwd=str(root),
-                                env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2), stdout=out,
+                                env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=strict), stdout=out,
                                 stderr=subprocess.STDOUT, start_new_session=True)
     finally:
         out.close()

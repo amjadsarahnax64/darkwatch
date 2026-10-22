@@ -134,3 +134,14 @@ IMAGE_LOG_NAME = "image_analysis_log.jsonl"  # append-only, in the data dir; nev
 # --- Discord policy (P12-E): immediate alert ONLY for critical Palestine leaks, rate-capped; everything else stays on the dashboard ---
 DISCORD_PALESTINE_MAX_PER_HOUR = 5
 DISCORD_PALESTINE_MAX_PER_DAY = 20
+
+# --- vision policy for REAL leak images (D-059, owner-approved): only these models, matched on the RETURNED name (fail closed) ----------
+# UNVERIFIED: proxy 8081 answered HTTP 402/429 when probed (2026-10-22), so the returned names are assumed equal to the asked names.
+# Run tools/probe_vision_models.py when the proxy has credit and set DARKWATCH_VISION_ALLOW to the exact returned names if they differ.
+VISION_ALLOWED_DEFAULT = ("claude-sonnet-5", "claude-opus-5.5")  # primary, fallback (same provider); no gemini, no 8080 vision models
+
+
+def vision_allowlist():
+    raw = os.environ.get("DARKWATCH_VISION_ALLOW", "")
+    names = tuple(n.strip() for n in raw.split(",") if n.strip())
+    return names or VISION_ALLOWED_DEFAULT
