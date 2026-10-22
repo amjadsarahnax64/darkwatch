@@ -48,7 +48,10 @@ def make_images(folder):
         cases[name] = p
     add("english", lambda p: text_image(p, ["Customer database dump", "id,name,email,phone", "1,alice,alice@example.invalid,0599000111", "2,bob,bob@example.invalid,0599000222"], SANS))
     add("arabic", lambda p: text_image(p, ["قاعدة بيانات العملاء", "الاسم: أحمد محمد", "رقم الهاتف: 0599123456", "المدينة: رام الله"], NASKH, size=40, rtl=True))
-    add("mixed", lambda p: text_image(p, ["Bank of Palestine customers", "قائمة عملاء البنك", "IBAN PS92PALS000000000400123456780", "Balance: 1250.75 ILS"], NASKH, size=36))
+    def mixed(p):  # per-line fonts: the Naskh font has NO Latin glyphs (the first version drew boxes and the models were right not to read them)
+        from tools.probe_vision_models import render_mixed
+        render_mixed(["Bank of Palestine customers", "قائمة عملاء البنك", "IBAN PS92PALS000000000400123456780", "Balance: 1250.75 ILS"], 36).save(p)
+    add("mixed", mixed)
     add("blank", lambda p: Image.new("RGB", (800, 600), "white").save(p))
     add("tiny", lambda p: Image.new("RGB", (4, 4), "white").save(p))
     rng = random.Random(1)
