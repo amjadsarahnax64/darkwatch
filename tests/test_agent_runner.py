@@ -156,6 +156,7 @@ def test_images_of_real_leaks_are_never_sent_to_the_image_worker_while_the_gate_
     agent_runner.run_worker("link", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)  # links do not need the image rule
     agent_runner.stats("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)  # read-only stats are fine
     site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "m1")
     monkeypatch.setattr(agent_runner, "vision_policy_installed", lambda: True)
     agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
     assert len(started) == 3
@@ -185,6 +186,9 @@ def test_real_images_run_only_in_strict_mode_with_the_allow_lists_and_only_when_
     site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
     envs = []
     fake = lambda cmd, **k: envs.append(k["env"]) or __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
+    with pytest.raises(agent_runner.RealImagesRefused, match="EMPTY"):  # D-060 not recorded: nothing real is processed
+        agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
+    monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "claude-sonnet-5,claude-opus-5.5")  # a test value, not a decision
     monkeypatch.setattr(agent_runner, "vision_policy_installed", lambda: False)
     with pytest.raises(agent_runner.RealImagesRefused, match="patch"):
         agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
@@ -193,6 +197,7 @@ def test_real_images_run_only_in_strict_mode_with_the_allow_lists_and_only_when_
     env = envs[0]
     assert env["DARKWATCH_VISION_STRICT"] == "1" and env["DARKWATCH_VISION_ALLOW"] == "claude-sonnet-5,claude-opus-5.5"
     assert env["DARKWATCH_PRIMARY_VISION_CHAIN"] == env["DARKWATCH_VISION_ALLOW"] and "gemini" not in env["DARKWATCH_VISION_ALLOW"]
+    assert env["DARKWATCH_PRIMARY_BASE_URL"] == config.VISION_PROXY_URL == "http://127.0.0.1:8082/v1"
     assert env["DARKWATCH_TEXT_CHAIN"] == env["DARKWATCH_TEXT_ALLOW"] == ",".join(config.llm_sensitive_allowlist())
     assert env["DARKWATCH_EXTERNAL_VISION"] == "0"            # nothing leaves unless the caller explicitly asks AND the gate is open
     assert agent_runner.worker_env(tmp_path)["DARKWATCH_EXTERNAL_VISION"] == "0" and "DARKWATCH_VISION_STRICT" not in agent_runner.worker_env(tmp_path)
@@ -206,3 +211,13 @@ def test_vision_policy_detection_reads_the_source_text_only(tmp_path, monkeypatc
     assert agent_runner.vision_policy_installed() is False
     (fake_agents / "agent.py").write_text('os.environ.get("DARKWATCH_VISION_STRICT")\n')
     assert agent_runner.vision_policy_installed() is True
+
+
+def test_vision_proxy_url_chain_and_allowlist_are_configurable_and_the_allowlist_is_empty_by_default(monkeypatch):
+    monkeypatch.delenv("DARKWATCH_VISION_ALLOW", raising=False)
+    monkeypatch.delenv("DARKWATCH_VISION_ASK", raising=False)
+    assert config.vision_allowlist() == () and config.vision_chain() == ()   # D-060 not recorded: real images are refused
+    monkeypatch.setenv("DARKWATCH_VISION_ALLOW", "Model-A, Model-B")
+    assert config.vision_allowlist() == ("Model-A", "Model-B") and config.vision_chain() == ("Model-A", "Model-B")
+    monkeypatch.setenv("DARKWATCH_VISION_ASK", "ask-1,ask-2")
+    assert config.vision_chain() == ("ask-1", "ask-2") and config.vision_allowlist() == ("Model-A", "Model-B")

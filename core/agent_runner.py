@@ -71,7 +71,8 @@ def worker_env(data_dir=None, *, external_vision=False, allow_tier2=False, stric
     env["DARKWATCH_EXTERNAL_VISION"] = "1" if vision_allowed else "0"
     if strict_vision:  # REAL leak images (D-059): strict agent mode + allow-lists of RETURNED names, nothing outside them is ever used
         names = ",".join(config.vision_allowlist())
-        env.update({"DARKWATCH_VISION_STRICT": "1", "DARKWATCH_VISION_ALLOW": names, "DARKWATCH_PRIMARY_VISION_CHAIN": names,
+        env.update({"DARKWATCH_VISION_STRICT": "1", "DARKWATCH_VISION_ALLOW": names, "DARKWATCH_PRIMARY_VISION_CHAIN": ",".join(config.vision_chain()),
+                    "DARKWATCH_PRIMARY_BASE_URL": config.VISION_PROXY_URL,
                     "DARKWATCH_TEXT_CHAIN": ",".join(config.llm_sensitive_allowlist()), "DARKWATCH_TEXT_ALLOW": ",".join(config.llm_sensitive_allowlist())})
     if allow_tier2:
         env.update({k: os.environ[k] for k in TIER2_KEYS if k in os.environ})
@@ -122,6 +123,8 @@ def _guard_real_images(agent, db_path, args, data_dir):
         return False
     if not site_guard.gate_open(data_dir):
         raise RealImagesRefused("real-leak images are pending and the pilot gate is closed: the image worker is not started")
+    if not config.vision_allowlist():
+        raise RealImagesRefused("real-leak images are pending but the vision allow-list is EMPTY (the owner records it as D-060): not started")
     if not vision_policy_installed():
         raise RealImagesRefused("real-leak images are pending but the agent does not carry the vision policy patch (agent_patches/image_vision_policy.patch): not started")
     return True

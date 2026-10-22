@@ -37,8 +37,9 @@ def is_loopback_host(host):
 
 
 def protected_ports():
-    """Local ports that are never a request target: the owner's proxies (8080, 8081) and this project's dashboard."""
-    return {8080, 8081, config.DASHBOARD_PORT}
+    """Local ports that are never a request target: the owner's proxies (8080 NVIDIA, 8081 dead vision proxy, 8082 third-party vision aggregator)
+    and this project's dashboard."""
+    return {8080, 8081, 8082, config.DASHBOARD_PORT}
 
 
 def real_host():

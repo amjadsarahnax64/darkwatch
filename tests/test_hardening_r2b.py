@@ -5,6 +5,7 @@ from core import config, site_guard
 
 
 @pytest.mark.parametrize("url", ["http://127.0.0.1:8080/v1/models", "http://localhost:8081/", "http://[::1]:8080/", "http://127.0.0.1:8081/x",
+                                 "http://127.0.0.1:8082/v1/models", "http://localhost:8082/", "http://[::1]:8082/x",
                                  f"http://127.0.0.1:{config.DASHBOARD_PORT}/"])
 def test_L6_03_protected_local_ports_are_refused_for_every_method(url):
     for method in ("GET", "POST"):

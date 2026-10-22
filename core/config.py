@@ -135,13 +135,24 @@ IMAGE_LOG_NAME = "image_analysis_log.jsonl"  # append-only, in the data dir; nev
 DISCORD_PALESTINE_MAX_PER_HOUR = 5
 DISCORD_PALESTINE_MAX_PER_DAY = 20
 
-# --- vision policy for REAL leak images (D-059, owner-approved): only these models, matched on the RETURNED name (fail closed) ----------
-# UNVERIFIED: proxy 8081 answered HTTP 402/429 when probed (2026-10-22), so the returned names are assumed equal to the asked names.
-# Run tools/probe_vision_models.py when the proxy has credit and set DARKWATCH_VISION_ALLOW to the exact returned names if they differ.
-VISION_ALLOWED_DEFAULT = ("claude-sonnet-5", "claude-opus-5.5")  # primary, fallback (same provider); no gemini, no 8080 vision models
+# --- vision policy for REAL leak images (D-059; D-060 pending) -------------------------------------------------------------------
+# The vision proxy is on 127.0.0.1:8082 since 2026-10-22 (8081 is dead: HTTP 402/429). 8082 sits in front of a THIRD-PARTY aggregator: UNTRUSTED for
+# real leak content. Everything is configurable by env, nothing else changes:
+#   DARKWATCH_VISION_PROXY_URL  base URL of the vision proxy (default http://127.0.0.1:8082/v1)
+#   DARKWATCH_VISION_ASK        comma list of model names ASKED, in order (default: the allow-list)
+#   DARKWATCH_VISION_ALLOW      comma list of RETURNED model names that may see a REAL leak image. EMPTY BY DEFAULT: the owner records it in D-060.
+#                               While it is empty no real-leak image is processed at all (an empty allow-list in the agent would mean "no policy").
+VISION_PROXY_URL = os.environ.get("DARKWATCH_VISION_PROXY_URL", "http://127.0.0.1:8082/v1")
+VISION_ALLOWED_DEFAULT = ()  # D-060 not recorded yet
 
 
 def vision_allowlist():
     raw = os.environ.get("DARKWATCH_VISION_ALLOW", "")
     names = tuple(n.strip() for n in raw.split(",") if n.strip())
     return names or VISION_ALLOWED_DEFAULT
+
+
+def vision_chain():
+    raw = os.environ.get("DARKWATCH_VISION_ASK", "")
+    names = tuple(n.strip() for n in raw.split(",") if n.strip())
+    return names or vision_allowlist()
