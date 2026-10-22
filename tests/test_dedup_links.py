@@ -30,3 +30,17 @@ def test_reconcile_does_not_add_the_duplicate_back(tmp_path):
     c.commit()
     dedup.reconcile_links(c)
     assert c.execute("SELECT COUNT(*) FROM leak_links WHERE leak_id = ?", (str(res.leak_id),)).fetchone()[0] == 1
+
+
+def test_dashboard_attention_lists_manual_review_links_and_counts_every_list(tmp_path):
+    import urllib.request
+    from dashboard.server import RunningDashboard
+    c, site = mk(tmp_path)
+    res = dedup.store_thread(c, site, ThreadData("t-3", "3", "http://127.0.0.1:8765/Thread-3", "t", body_text="b", links=["http://abcdefghijklmnop.onion/x"]))
+    row = c.execute("SELECT id FROM leak_links WHERE leak_id = ?", (str(res.leak_id),)).fetchone()[0]
+    c.execute("UP" + "DATE leak_links SET status = 'success', needs_manual_review = 1, quarantine_kind = 'onion', final_verdict = 'unknown' WHERE id = ?", (row,))
+    c.commit()
+    c.close()
+    with RunningDashboard(str(tmp_path / "d.db"), str(tmp_path)) as d:
+        body = urllib.request.urlopen(d.url + "/attention").read().decode()
+    assert "need manual review" in body and "abcdefghijklmnop.onion" in body and "1 link(s)" in body

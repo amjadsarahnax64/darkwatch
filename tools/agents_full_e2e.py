@@ -547,7 +547,7 @@ class Relay(BaseHTTPRequestHandler):
             self.end_headers()
             return
         try:
-            r = requests.post(Relay.target.rstrip("/") + self.path.replace("/v1", "", 1), data=raw, headers={"Content-Type": "application/json"}, timeout=150, allow_redirects=False)
+            r = requests.post(Relay.target.rstrip("/") + self.path, data=raw, headers={"Content-Type": "application/json"}, timeout=150, allow_redirects=False)
             code, data = r.status_code, r.content
         except Exception:  # noqa: BLE001
             code, data = 504, b"{}"
@@ -573,7 +573,7 @@ def real_sample(images, n_images, real_url):
         for k in sorted(by_kind):
             if by_kind[k] and len(picks) < n_images:
                 picks.append(by_kind[k].pop(0))
-    Relay.target = real_url.replace("/v1", "")
+    Relay.target = re.sub(r"/v1/?$", "", real_url)       # the relay forwards the path unchanged (/v1/chat/completions)
     relay = ThreadingHTTPServer(("127.0.0.1", 0), Relay)
     threading.Thread(target=relay.serve_forever, daemon=True).start()
     out, fails = [], 0
@@ -613,11 +613,18 @@ def main(argv=None):
     ap.add_argument("--real-images", type=int, default=20)
     ap.add_argument("--real-url", default="http://127.0.0.1:8082/v1")
     ap.add_argument("--skip-kill", action="store_true")
+    ap.add_argument("--real-only", action="store_true", help="only the bounded real-proxy sample")
     a = ap.parse_args(argv)
     ports0, agents0 = listening_ports(), agents_listing()
     real_data_before = request_budget.count_real(ROOT / "data")[0]
     leaks, images = ds.build(WORK / "imgs", a.leaks)
     register_oracle(images)
+    if a.real_only:
+        REPORT["real"] = real_sample(images, a.real_images, a.real_url)
+        print(json.dumps(REPORT["real"], ensure_ascii=False, indent=1, default=str))
+        if a.out:
+            Path(a.out).write_text(json.dumps(REPORT, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        return 0
     site_guard.write_signed_flag(DATA, site_guard.GATE_FLAG)           # temp data dir only: the strict (real-leak) path needs an open gate
     db_path = str(DATA / "darkwatch.db")
     conn, ids = load_db(db_path, leaks, images)
