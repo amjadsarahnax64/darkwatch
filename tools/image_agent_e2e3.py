@@ -170,9 +170,17 @@ def part_scripted():
         trace.append({"attempts": row["attempts"], "status": row["status"], "retryable": row["retryable"], "reason": (row["reason"] or "")[:60]})
         subprocess.run([agent_runner.worker_python(), "tools/worker.py", "--db", str(path), "--requeue-retryable", "--max-attempts", "3"], cwd=str(agent_runner.agent_root("image")),
                        env=agent_runner.worker_env(work / "12_exhausted"), capture_output=True, text=True, timeout=120)
+    saved_env, saved_dir = os.environ.get("DARKWATCH_DATA_DIR"), config.DATA_DIR
     os.environ["DARKWATCH_DATA_DIR"] = str(work / "12_exhausted")
     config.DATA_DIR = work / "12_exhausted"
-    rv = image_results.process_images(conn)
+    try:
+        rv = image_results.process_images(conn)
+    finally:                                              # never leave the temp dir behind (the test suite shares this process)
+        config.DATA_DIR = saved_dir
+        if saved_env is None:
+            os.environ.pop("DARKWATCH_DATA_DIR", None)
+        else:
+            os.environ["DARKWATCH_DATA_DIR"] = saved_env
     r = conn.execute("SELECT status, signals FROM image_review").fetchone()
     report["12_exhausted_image_is_finished_or_surfaced"] = {"trace": trace, "review_counts": rv, "review": dict(r) if r else None,
                                                              "leak_attention": conn.execute("SELECT needs_manual_attention, reply_note FROM leaks WHERE id = 1").fetchone()[:],

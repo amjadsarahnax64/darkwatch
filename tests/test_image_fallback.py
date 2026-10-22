@@ -6,17 +6,22 @@ from core import config, image_fallback, image_results
 from tests.test_image_results import add_image, conn, review  # noqa: F401
 
 
-def exhausted_row(conn, **kw):
-    kw = {"status": "failed", "reason": "strict:primary_read_failed:timeout", "retryable": 1, **kw}
-    img = add_image(conn, classification=None, **kw)
-    conn.execute("UPDATE leak_images SET attempts = ? WHERE id = ?", (kw.pop("attempts", 3) if False else 3, img))
+def add_with_attempts(conn, attempts, image_path=None, **kw):
+    """A leak_images row created by a plain INSERT already carrying its attempts (the build never rewrites agent columns)."""
+    kw = {"status": "failed", "reason": "x", "retryable": 1, **kw}
+    cur = conn.execute("INSERT INTO leak_images (leak_id, found_in, image_path, discovered_at, status, reason, retryable, attempts, analyzed_at) VALUES ('1','visible',?,1.0,?,?,?,?,100.0)",
+                       (image_path or f"/tmp/a{conn.execute('SELECT COUNT(*) FROM leak_images').fetchone()[0]}.png", kw["status"], kw["reason"], kw["retryable"], attempts))
     conn.commit()
+    return cur.lastrowid
+
+
+def exhausted_row(conn, **kw):
+    img = add_with_attempts(conn, 3, reason=kw.pop("reason", "strict:primary_read_failed:timeout"), **kw)
     return img
 
 
 def test_exhausted_detection(conn):
-    still = add_image(conn, status="failed", reason="x", retryable=1, classification=None)
-    conn.execute("UPDATE leak_images SET attempts = 2 WHERE id = ?", (still,))
+    still = add_with_attempts(conn, 2)
     done = exhausted_row(conn)
     parked = add_image(conn, status="failed", reason="max_attempts_exceeded", retryable=0, classification=None)
     rows = {r["id"]: r for r in conn.execute("SELECT * FROM leak_images")}
@@ -27,9 +32,7 @@ def test_exhausted_detection(conn):
 
 def test_a_retry_that_is_still_open_is_not_touched(conn, monkeypatch):
     monkeypatch.setattr(image_fallback, "local_finish", lambda *a, **k: pytest.fail("must not run"))
-    img = add_image(conn, status="failed", reason="strict:primary_read_failed:402", retryable=1, classification=None)
-    conn.execute("UPDATE leak_images SET attempts = 1 WHERE id = ?", (img,))
-    conn.commit()
+    img = add_with_attempts(conn, 1, reason="strict:primary_read_failed:402")
     image_results.process_images(conn)
     assert review(conn, img)["status"] == "retryable"
 
@@ -107,9 +110,7 @@ def test_real_local_only_worker_on_a_scratch_db_reads_a_synthetic_image(conn, tm
     img = Image.new("RGB", (900, 200), "white")
     ImageDraw.Draw(img).text((20, 60), "Customer list 0599555101 layla.h@example-mail.test", fill="black", font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 34))
     img.save(png)
-    i = add_image(conn, status="failed", reason="strict:x", retryable=1, classification=None)
-    conn.execute("UPDATE leak_images SET image_path = ?, attempts = 3 WHERE id = ?", (str(png), i))
-    conn.commit()
+    i = add_with_attempts(conn, 3, image_path=str(png), reason="strict:x")
     monkeypatch.setattr(image_fallback.config, "DATA_DIR", tmp_path)
     before = tuple(conn.execute("SELECT status, reason, retryable, attempts FROM leak_images WHERE id = ?", (i,)).fetchone())
     image_results.process_images(conn)
