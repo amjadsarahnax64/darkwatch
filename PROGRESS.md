@@ -518,3 +518,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: targeted: 19 passed; e2e fake x3 + real x2
 - Decisions: none
 - Next: owner: Part 2 LinkAgent
+
+## [2026-10-22 05:38] Phase 13 -- Image reading redesign (D-059): stage 1 patch (applied by owner), 8082
+- What: Image reading redesign (D-059): stage 1 patch (applied by owner), 8082 config, vision probe, stage 2 post-worker layer, stage 3 e2e v2
+- Files: core/image_results.py core/image_fetch.py core/agent_runner.py core/config.py core/site_guard.py core/db.py tools/probe_vision_models.py tools/image_agent_e2e2.py tools/run_agents.py agent_patches/ tests/test_image_results.py tests/test_probe_vision.py
+- Tests: full suite 710 passed
+- Decisions: D-059 addendum
+- Next: acceptance phase 13, owner: patch 2 + D-060
