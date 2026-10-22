@@ -1,7 +1,7 @@
 """Images of leaks: download (guarded, capped) and enqueue for the ImageAgent worker (D-040, owner decision 5).
 
 Rules enforced in code BEFORE anything is downloaded or sent anywhere:
-  * a REAL leak (thread URL not on loopback) gets at most IMAGE_MAX_PER_LEAK (3) images, and the pilot at most IMAGE_MAX_TOTAL (9) in
+  * a REAL leak (thread URL not on loopback) gets at most IMAGE_MAX_PER_LEAK (3) download ATTEMPTS (failures count), and the pilot at most IMAGE_MAX_TOTAL (9) in
     total (persisted counter in request_budget.db; only the owner resets it). Mock / synthetic leaks (loopback) are not capped.
   * every decision is appended to data/image_analysis_log.jsonl: ts, leak_id, image_ref (a hash of the URL, never the URL or bytes),
     route, status, duration. Never image bytes, never OCR text.
@@ -78,7 +78,7 @@ def enqueue_images(conn, leak_id, leak_url, image_urls, *, data_dir=None, found_
     data_dir = Path(data_dir) if data_dir else config.DATA_DIR
     real = is_real_leak(leak_url)
     fetcher = fetcher or (lambda u: fetch.fetch_image_bytes(u, session=session, data_dir=data_dir))
-    existing = conn.execute("SELECT COUNT(*) FROM leak_images WHERE leak_id = ?", (str(leak_id),)).fetchone()[0]
+    leak_key = f"image_leak:{leak_id}"  # ATTEMPTS per leak (a failed download counts too), persisted
     result = {"enqueued": 0, "refused_cap": 0, "failed": 0}
     seen = set()
     for url in image_urls:
@@ -86,15 +86,16 @@ def enqueue_images(conn, leak_id, leak_url, image_urls, *, data_dir=None, found_
         if url in seen:
             continue
         seen.add(url)
-        if real and (existing + result["enqueued"] >= config.IMAGE_MAX_PER_LEAK):
+        if real and request_budget.total_used(data_dir, leak_key) >= config.IMAGE_MAX_PER_LEAK:
             log_event(data_dir, leak_id, ref, _route(), "refused_cap_per_leak")
             result["refused_cap"] += 1
             continue
         if real:
             try:
-                request_budget.charge_total(data_dir, TOTAL_KEY, config.IMAGE_MAX_TOTAL)  # counts the image BEFORE it is fetched (fail closed)
+                request_budget.charge_total(data_dir, TOTAL_KEY, config.IMAGE_MAX_TOTAL)  # counts the ATTEMPT before it is fetched (fail closed)
+                request_budget.charge_total(data_dir, leak_key, config.IMAGE_MAX_PER_LEAK)
             except request_budget.PilotCapReached:
-                log_event(data_dir, leak_id, ref, _route(), "refused_cap_total")
+                log_event(data_dir, leak_id, ref, _route(), "refused_cap_total_or_leak")
                 result["refused_cap"] += 1
                 continue
         start = time.monotonic()

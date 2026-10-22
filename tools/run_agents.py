@@ -49,6 +49,9 @@ def main(argv=None):
                 code = 1
                 continue
             kinds = agent_runner.handle_result(conn, result)
+            if agent == "image" and not (args.stats or args.requeue):
+                from core import image_results            # our post-worker layer: union, upgrade-only matching, URLs -> LinkAgent, unreadable -> attention
+                print(json.dumps({"image_review": image_results.process_images(conn)}))
             print(json.dumps({"agent": agent, "exit": result.exit_code, "summary": result.summary, "alerts": kinds}, ensure_ascii=False))
             code = max(code, 1 if kinds and result.exit_code else 0)
     except block_detector.BlockedError as exc:

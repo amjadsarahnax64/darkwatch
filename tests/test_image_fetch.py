@@ -52,7 +52,7 @@ def test_the_pilot_total_is_9_across_leaks_and_a_refused_image_is_never_download
         image_fetch.enqueue_images(conn, leak, REAL, [f"https://forum.example/{leak}/{n}.png" for n in range(3)], data_dir=tmp_path, fetcher=fake(fetched))
     total = sum(len(rows(conn, leak)) for leak in range(1, 6))
     assert total == config.IMAGE_MAX_TOTAL == 9 and len(fetched) == 9  # leaks 4 and 5 got nothing and nothing was even requested
-    assert any(e["status"] == "refused_cap_total" for e in image_fetch.read_log(tmp_path))
+    assert any(e["status"] == "refused_cap_total_or_leak" for e in image_fetch.read_log(tmp_path))
     assert image_fetch.images_used_total(tmp_path) == 9
     image_fetch.reset_image_total(tmp_path)
     assert image_fetch.images_used_total(tmp_path) == 0
@@ -119,3 +119,11 @@ def test_the_real_download_accepts_only_small_images(site):
                     fetch.fetch_image_bytes(base + path, session=s, data_dir=site)
     finally:
         srv.shutdown()
+
+
+def test_caps_count_attempts_not_only_successes(conn, tmp_path):
+    urls = ["https://forum.example/bad1.png", "https://forum.example/bad2.png", "https://forum.example/ok1.png", "https://forum.example/ok2.png"]
+    r = image_fetch.enqueue_images(conn, 11, REAL, urls, data_dir=tmp_path, fetcher=fake())
+    assert r == {"enqueued": 1, "refused_cap": 1, "failed": 2}           # 2 failures + 1 success used the 3 attempts; the 4th is refused
+    again = image_fetch.enqueue_images(conn, 11, REAL, ["https://forum.example/ok3.png"], data_dir=tmp_path, fetcher=fake())
+    assert again["enqueued"] == 0 and image_fetch.images_used_total(tmp_path) == 3

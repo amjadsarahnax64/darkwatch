@@ -126,6 +126,14 @@ CREATE TABLE IF NOT EXISTS reply_claims (
   site_id INTEGER NOT NULL, thread_id TEXT NOT NULL, leak_id INTEGER, claimed_at DATETIME,
   PRIMARY KEY (site_id, thread_id)
 );
+-- our review of an ImageAgent result (D-059 stage 2): the agent's own columns stay the agent's; this table holds OUR verdict (status `unreadable` is ours,
+-- the agent writes failed + reason "unreadable:..."), the origin of the image and the references of the URLs found in it (hashes, never the URLs)
+CREATE TABLE IF NOT EXISTS image_review (
+  image_id INTEGER PRIMARY KEY, leak_id INTEGER, status TEXT NOT NULL CHECK (status IN ('analysed','unreadable','retryable','rejected')),
+  origin TEXT, signals TEXT, union_chars INTEGER, disagreement REAL, url_refs TEXT, urls_found INTEGER, urls_enqueued INTEGER,
+  source_analyzed_at REAL, reviewed_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_image_review_leak ON image_review(leak_id);
 CREATE TABLE IF NOT EXISTS checkpoints (key TEXT PRIMARY KEY, value TEXT, updated_at DATETIME);
 CREATE TABLE IF NOT EXISTS model_health (
   model TEXT PRIMARY KEY, consecutive_failures INTEGER NOT NULL DEFAULT 0,
