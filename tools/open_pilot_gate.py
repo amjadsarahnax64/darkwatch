@@ -9,6 +9,7 @@ claude (acquired here if free); SITE_REAL_BASE_URL set; the reply preflight (too
 (core/site_guard.py): creating the file by hand opens nothing."""
 import argparse
 import hashlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -73,8 +74,13 @@ def check_reply_preflight(data_dir, db_path=None):
     return (not bad, "reply preflight green" if not bad else "reply preflight: " + "; ".join(bad[:3]))
 
 
+def check_env_clean():
+    bad = [k for k in ("DARKWATCH_DISCORD_MODE", "DARKWATCH_LINK_WRAPPER", "DARKWATCH_DISCORD_DRYRUN_FILE") if os.environ.get(k)]
+    return (not bad), ("test/rehearsal switches are unset" if not bad else "unset these before opening the gate: " + ", ".join(bad))
+
+
 def run_checks(data_dir, runner=run, db_path=None, acquire_lock=False):
-    return [("tags", *check_tags(runner)), ("flags", *check_flags(data_dir)), ("real_url", *check_real_url()),
+    return [("env", *check_env_clean()), ("tags", *check_tags(runner)), ("flags", *check_flags(data_dir)), ("real_url", *check_real_url()),
             ("reply_preflight", *check_reply_preflight(data_dir, db_path)), ("acceptance", *check_acceptance(runner)),
             ("site_lock", *check_site_lock(runner, acquire_lock))]
 

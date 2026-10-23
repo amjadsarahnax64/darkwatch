@@ -230,3 +230,59 @@ def test_dashboard_overview_shows_waiting_and_degraded(conn, tmp_path):
     with RunningDashboard(path, str(tmp_path)) as d:
         body = urllib.request.urlopen(d.url + "/").read().decode()
     assert "waiting for analysis" in body and "degraded label" in body
+
+
+def test_audit_M2_a_lower_primary_answer_keeps_the_label_but_does_not_clear_the_review_mark(conn, health):
+    leak_analyzer.run_preliminary(conn, call=analyzer_call(Script({P: http(429), U: http(503), L: GOOD}), health))
+    low = json.dumps({**json.loads(GOOD), "palestine_confidence": 0.05, "israel_signal_flag": False})
+    leak_analyzer.reanalyze_degraded(conn, call=analyzer_call(Script({P: low}), ModelHealth(conn.execute("PRAGMA database_list").fetchone()[2] + ".h7")))
+    assert {r[0] for r in conn.execute("SELECT needs_reanalysis FROM leak_analysis")} == {2}              # kept, NOT confirmed
+    assert leak_analyzer.degraded_rows(conn) == []                                                         # not re-asked in a loop
+
+
+def test_audit_M1_the_degraded_mark_is_cleared_in_the_same_transaction_as_the_new_row(conn, health, monkeypatch):
+    leak_analyzer.run_preliminary(conn, call=analyzer_call(Script({P: http(429), U: http(503), L: GOOD}), health))
+    real = leak_analyzer.palestine_pipeline.run_pipeline
+
+    def boom(*a, **k):
+        raise RuntimeError("crash after the insert")
+    monkeypatch.setattr(leak_analyzer.palestine_pipeline, "run_pipeline", boom)
+    leak_analyzer.reanalyze_degraded(conn, call=analyzer_call(Script({P: GOOD}), ModelHealth(conn.execute("PRAGMA database_list").fetchone()[2] + ".h8")))
+    rows = conn.execute("SELECT model_used, needs_reanalysis FROM leak_analysis ORDER BY id").fetchall()
+    assert all(not (m == L and n == 0 and not any(x[0] == P for x in rows)) for m, n in rows)            # the old row is only unflagged together with a primary row
+    assert any(m == P and n == 0 for m, n in rows) or all(n == 1 for m, n in rows if m == L)
+
+
+def test_audit_M4_dryrun_never_swallows_an_alert_while_the_gate_is_open(tmp_path, monkeypatch):
+    from core import discord_notify, site_guard
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    monkeypatch.setenv("DARKWATCH_DISCORD_MODE", "dryrun")
+    monkeypatch.setenv("DARKWATCH_DISCORD_DRYRUN_FILE", str(tmp_path / "d.txt"))
+    assert discord_notify.send_alert_status("x") == (False, "dry-run refused: gate open") and not (tmp_path / "d.txt").exists()
+
+
+def test_audit_M5_wrapper_refused_while_the_gate_is_open_and_the_gate_check_rejects_the_switches(tmp_path, monkeypatch):
+    from core import agent_runner, site_guard
+    from tools import open_pilot_gate
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    monkeypatch.setenv("DARKWATCH_LINK_WRAPPER", "unshare -rn")
+    with pytest.raises(agent_runner.AgentRunnerError):
+        agent_runner.run_worker("link", str(tmp_path / "d.db"), data_dir=tmp_path, runner=lambda *a, **k: None)
+    ok, text = open_pilot_gate.check_env_clean()
+    assert not ok and "DARKWATCH_LINK_WRAPPER" in text
+    monkeypatch.delenv("DARKWATCH_LINK_WRAPPER")
+    assert open_pilot_gate.check_env_clean()[0]
+
+
+def test_audit_M5_link_sandbox_refuses_outside_an_empty_network_namespace(tmp_path):
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "tools/link_sandbox.py", "--hosts", str(tmp_path / "h"), "--", "true"], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 2 and "empty network namespace" in r.stderr
+
+
+def test_audit_L1_a_validator_returning_none_is_an_unusable_answer(health):
+    s = Script({P: "x", U: "y"})
+    out = call(s, health, validator=lambda t: None if t == "x" else True)
+    assert out.model_used == U

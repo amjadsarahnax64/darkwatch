@@ -171,8 +171,9 @@ class Relay(BaseHTTPRequestHandler):
             asked = None
         t0 = time.time()
         rec = {"n": len(cls.calls), "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "asked": asked}
+        path = self.path if self.path.startswith("/v1/") else "/v1/chat/completions"        # never let a request path change the host (audit L3)
         try:
-            r = requests.post(cls.target + self.path, data=raw, headers={"Content-Type": "application/json"}, timeout=150, allow_redirects=False)
+            r = requests.post(cls.target + path, data=raw, headers={"Content-Type": "application/json"}, timeout=150, allow_redirects=False)
             code, data = r.status_code, r.content
             try:
                 j = json.loads(data)
@@ -603,6 +604,7 @@ def part_link(real, out):
     wrapper = f"unshare -rnm {PY} {ROOT / 'tools/link_sandbox.py'} --hosts {hosts} --log {tlog} --"
     env = {"DARKWATCH_DATA_DIR": str(D), "DARKWATCH_LINK_WRAPPER": wrapper}
     p1, s1 = run_cli(["tools/run_agents.py", "--db", dbp, "--data-dir", str(D), "--agent", "image", "--once", "--external-vision"], {"DARKWATCH_DATA_DIR": str(D)})
+    (D / site_guard.GATE_FLAG).unlink(missing_ok=True)         # the link wrapper (fakes) is refused while a gate is open: the gate is closed before the link stage
     check("links in an image: the image worker + image_results queued them for the LinkAgent", conn.execute("SELECT COUNT(*) FROM leak_links WHERE url LIKE '%fromimage%'").fetchone()[0] == 2, p1.stdout[-200:])
     cmd = ["tools/run_agents.py", "--db", dbp, "--data-dir", str(D), "--agent", "link", "--once", "--allow-tier2", "--timeout", "1500"]
     p, secs = run_cli(cmd, env, timeout=1700)
@@ -775,9 +777,12 @@ def part_rehearsal(real, out):
         im = Image.open(row[0])
         STATE["sigs"].setdefault(im.size, []).append((_sig(im), {"key": f"mock{tid}", "scenario": "ok", "truth": list(VARIANTS[tid % 8][2]), "conf": 0.95}))
     wrapper = f"unshare -rnm {PY} {ROOT / 'tools/link_sandbox.py'} --hosts {hosts} --log {work / 'tier2_provider_log.jsonl'} --"
-    p, secs = run_cli(["tools/run_agents.py", "--db", dbp, "--data-dir", str(D), "--agent", "both", "--once", "--external-vision", "--allow-tier2", "--timeout", "1500"], {**env, "DARKWATCH_DATA_DIR": str(D), "DARKWATCH_LINK_WRAPPER": wrapper}, timeout=1700)
-    REPORT["rehearsal_run_agents"] = {"exit": p.returncode, "seconds": secs, "tail": p.stdout.strip().splitlines()[-4:]}
-    check("rehearsal: tools/run_agents.py --agent both ran image + link workers + review (exit 0)", p.returncode == 0, p.stdout[-300:] + p.stderr[-200:])
+    p0, s0 = run_cli(["tools/run_agents.py", "--db", dbp, "--data-dir", str(D), "--agent", "image", "--once", "--external-vision", "--timeout", "1500"], {**env, "DARKWATCH_DATA_DIR": str(D)}, timeout=1700)
+    (D / site_guard.GATE_FLAG).unlink(missing_ok=True)         # image stage done: close the throw-away gate; only then may the sandbox wrapper run the link stage
+    p, secs = run_cli(["tools/run_agents.py", "--db", dbp, "--data-dir", str(D), "--agent", "link", "--once", "--allow-tier2", "--timeout", "1500"], {**env, "DARKWATCH_DATA_DIR": str(D), "DARKWATCH_LINK_WRAPPER": wrapper}, timeout=1700)
+    p = subprocess.CompletedProcess(p.args, max(p0.returncode, p.returncode), p0.stdout + p.stdout, p0.stderr + p.stderr)
+    REPORT["rehearsal_run_agents"] = {"exit": p.returncode, "seconds": s0 + secs, "tail": p.stdout.strip().splitlines()[-4:]}
+    check("rehearsal: tools/run_agents.py ran the image stage (gate open) and then the link stage (sandbox, gate closed) + review (exit 0)", p.returncode == 0, p.stdout[-300:] + p.stderr[-200:])
     imgs = [dict(r) for r in conn.execute("SELECT i.id, i.status, i.classification, i.transcript_model, r.status AS review FROM leak_images i LEFT JOIN image_review r ON r.image_id = i.id")]
     check("rehearsal: all 6 images analysed and reviewed", len(imgs) == 6 and all(x["status"] == "success" and x["review"] == "analysed" for x in imgs), imgs)
     check("rehearsal: links (text + image) judged by the fake Tier2 and none is benign without two providers", conn.execute("SELECT COUNT(*) FROM leak_links WHERE status IS NULL OR status = 'in_progress'").fetchone()[0] == 0 and

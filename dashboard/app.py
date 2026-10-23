@@ -115,7 +115,7 @@ def create_app(db_path=None, data_dir=None, port=None):
                 "attention": one("SELECT COUNT(*) FROM leaks WHERE needs_manual_attention = 1"),
                 "ambiguous": one("SELECT COUNT(*) FROM geo_ambiguous_log"),
                 "awaiting_analysis": one("SELECT COUNT(*) FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM leak_analysis a WHERE a.leak_id = l.id)"),
-                "degraded_labels": one("SELECT COUNT(*) FROM leak_analysis a WHERE a.needs_reanalysis = 1 AND a.id = (SELECT MAX(b.id) FROM leak_analysis b WHERE b.leak_id = a.leak_id AND b.pass_type = a.pass_type)"),
+                "degraded_labels": one("SELECT COUNT(*) FROM leak_analysis a WHERE a.needs_reanalysis >= 1 AND a.id = (SELECT MAX(b.id) FROM leak_analysis b WHERE b.leak_id = a.leak_id AND b.pass_type = a.pass_type)"),
             }
             alert_counts = {r["state"]: r["n"] for r in c.execute("SELECT state, COUNT(*) AS n FROM alerts WHERE alert_type = 'palestine_leak' GROUP BY state")}
             system_open = one("SELECT COUNT(*) FROM alerts WHERE alert_type != 'palestine_leak' AND state = 'new'")

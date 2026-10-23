@@ -191,6 +191,8 @@ def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None,
     root = agent_root(agent)
     cmd = [worker_python(), "tools/worker.py", "--db", str(db_path), *args]
     wrapper = os.environ.get("DARKWATCH_LINK_WRAPPER", "").strip() if agent == "link" else ""
+    if wrapper and site_guard.gate_open(data_dir):     # an operator wrapper (sandbox / test fakes) is never allowed while the pilot gate is open (audit M5)
+        raise AgentRunnerError("DARKWATCH_LINK_WRAPPER is set while the pilot gate is open: unset it (it could replace the real Tier2 providers)")
     if wrapper:                                  # e.g. `unshare -rn` (no network at all) or tools/link_sandbox.py: a command PREFIX for the link worker only
         import shlex
         cmd = [*shlex.split(wrapper), *cmd]

@@ -72,9 +72,14 @@ def main():
         claim("11. LINK: no duplicate link row", one(lnk, "SELECT COUNT(*) FROM (SELECT 1 FROM leak_links GROUP BY leak_id, found_in, url HAVING COUNT(*) > 1)") == 0)
     plog = jsonl("link/tier2_provider_log.jsonl") or jsonl("tier2_provider_log.jsonl")
     if plog is not None and lnk is not None:
-        bad_hosts = {r[0] for r in lnk.execute("SELECT url FROM leak_links WHERE quarantine_ok = 0 OR needs_manual_review = 1")}
-        sent = {e["host"] for e in plog}
-        claim("12. LINK: credentials never reached a provider; internal/darknet hosts were never submitted", not any(e.get("has_userinfo") for e in plog) and not any(h in " ".join(bad_hosts) for h in sent if h and h.startswith(("192.168", "127.", "169.254"))), f"{len(plog)} provider calls")
+        import re
+
+        def host_of(u):
+            m = re.match(r"[a-z][a-z0-9+.-]*://(?:[^@/]*@)?\[?([^/:?#\]]+)", u or "")
+            return m.group(1).lower() if m else None
+        bad_hosts = {host_of(r[0]) for r in lnk.execute("SELECT url FROM leak_links WHERE quarantine_ok = 0 OR needs_manual_review = 1")} - {None}
+        sent = {(e["host"] or "").lower() for e in plog}
+        claim("12. LINK: credentials never reached a provider; no rejected / darknet host was ever submitted", not any(e.get("has_userinfo") for e in plog) and not (bad_hosts & sent), f"{len(plog)} provider calls, {len(bad_hosts)} rejected/darknet hosts")
     if reh is not None:
         rows = reh.execute("SELECT model_used, needs_reanalysis FROM leak_analysis").fetchall()
         claim("13. REHEARSAL: every label stores a model of the chain; non-primary labels are degraded (needs_reanalysis=1), primary ones are not", bool(rows) and all(m in CHAIN and (n == 1) == (m != PRIMARY) for m, n in rows), f"{len(rows)} labels")
@@ -82,7 +87,7 @@ def main():
     tc = jsonl("text_chain_real_calls.jsonl")
     ic_v, ic_t = jsonl("real_image_vision_calls.jsonl"), jsonl("real_image_text_calls.jsonl")
     if tc is not None:
-        claim("15. REAL text chain (8080): primary answered 429, a later model answered with its own name; names are exact chain names", any(c["asked"] == PRIMARY and c["http"] == 429 for c in tc) and {c["returned"] for c in tc if c["http"] == 200} <= CHAIN - {PRIMARY} | {PRIMARY}, f"{len(tc)} calls")
+        claim("15. REAL text chain (8080): primary answered 429, a later model answered with its own name; names are exact chain names", any(c["asked"] == PRIMARY and c["http"] == 429 for c in tc) and all(c["asked"] in CHAIN and c["returned"] == c["asked"] for c in tc if c["http"] == 200), f"{len(tc)} calls")
     n8080 = (len(tc or []) + len(ic_t or []))
     claim("16. REAL 8080 calls in total <= 40 (text chain run + image text classification)", n8080 <= 40, f"{n8080}")
     if ic_v is not None:

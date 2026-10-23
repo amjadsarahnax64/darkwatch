@@ -39,6 +39,10 @@ def send_alert_status(message, *, sender=None, webhook_url=None):
     """Send `message` as is. Returns (ok, detail); detail is 'HTTP <code>' or an exception class name.
     DARKWATCH_DISCORD_MODE=dryrun (rehearsals): the message is appended to DARKWATCH_DISCORD_DRYRUN_FILE (if set) and NOTHING is sent; .env is not even read."""
     if os.environ.get("DARKWATCH_DISCORD_MODE", "").strip().lower() == "dryrun" and sender is None and webhook_url is None:
+        from core import site_guard
+        if site_guard.gate_open(None):        # a dry-run left in the environment must never swallow a REAL alert while the pilot gate is open (audit M4)
+            log.warning("DARKWATCH_DISCORD_MODE=dryrun is set while the pilot gate is open: the alert was NOT delivered")
+            return False, "dry-run refused: gate open"
         target = os.environ.get("DARKWATCH_DISCORD_DRYRUN_FILE")
         if target:
             with open(target, "a", encoding="utf-8") as fh:

@@ -206,7 +206,7 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
                         ok = validator(text)
                     except Exception:  # noqa: BLE001 - any validator exception = unusable answer
                         ok = False
-                    if ok is False:
+                    if not ok:
                         errors.append(f"{name}: invalid_reply")
                         break                                      # next model; a content problem is not an outage (no health charge)
                 health.record_success(name)

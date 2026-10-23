@@ -145,9 +145,11 @@ def _parse_analysis(reply):
         "summary": str(data.get("summary", ""))[:1000], "evidence": str(data.get("evidence", ""))[:500]}
 
 
-def _insert_analysis(conn, leak_pk, f, pass_type="preliminary"):
+def _insert_analysis(conn, leak_pk, f, pass_type="preliminary", supersedes=None):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     with conn:
+        if supersedes is not None:        # same transaction as the new row: a crash can never leave a degraded label unflagged AND unreplaced (audit M1)
+            conn.execute("UPDATE leak_analysis SET needs_reanalysis = 0 WHERE id = ?", (supersedes,))
         cur = conn.execute(
             "INSERT INTO leak_analysis (leak_id, pass_type, category, severity_score, sector_tag, palestine_flag, "
             "palestine_confidence, palestine_reasoning, israel_signal_flag, israel_signal_confidence, geo_ambiguous, "
@@ -210,13 +212,11 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         old_rank = LABEL_RANK.get(reanalysis_of["geo_classification"], 0)
         if LABEL_RANK.get(label, 0) < old_rank:       # upgrade-only: never lower a label
             with conn:
-                conn.execute("UPDATE leak_analysis SET needs_reanalysis = 0 WHERE id = ?", (reanalysis_of["id"],))
+                conn.execute("UPDATE leak_analysis SET needs_reanalysis = 2 WHERE id = ?", (reanalysis_of["id"],))        # 2 = the primary disagreed with a LOWER label: kept, NOT confirmed, owner review (audit M2)
                 conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = ? WHERE id = ?",
                              (f"primary model re-check gives a LOWER label ({label} < {reanalysis_of['geo_classification']}): the higher label was kept, please review", leak["id"]))
             return Outcome("analyzed", leak["id"], reanalysis_of["geo_classification"], None, "kept_higher_label")
-        with conn:
-            conn.execute("UPDATE leak_analysis SET needs_reanalysis = 0 WHERE id = ?", (reanalysis_of["id"],))
-    _insert_analysis(conn, leak["id"], data, pass_type)
+    _insert_analysis(conn, leak["id"], data, pass_type, supersedes=reanalysis_of["id"] if reanalysis_of is not None else None)
     pipeline = None
     if label != geo.PALESTINE and (match.confirmed or match.context.strong_signals):
         # L2-05 deterministic floor: the model's number comes from text an attacker writes. When the CODE sees a confirmed watchlist

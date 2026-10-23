@@ -127,6 +127,10 @@ def main():
     a = ap.parse_args()
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
     LOG["path"], LOG["delay"] = a.log, a.delay
+    ifaces = [line.split(":")[0].strip() for line in open("/proc/net/dev").read().splitlines()[2:] if ":" in line]
+    if ifaces != ["lo"]:                      # audit M5: refuse to run (and to bind-mount over /etc/hosts) outside an EMPTY network namespace
+        print("link_sandbox: refused: not inside an empty network namespace (interfaces: %s); run it via `unshare -rnm`" % ",".join(ifaces), file=sys.stderr)
+        return 2
     loopback_up()
     subprocess.run(["mount", "--bind", a.hosts, "/etc/hosts"], check=True)          # private mount namespace: the real /etc/hosts of the machine is untouched
     ua, ha = ThreadingHTTPServer(("127.0.0.1", 0), Urlscan), ThreadingHTTPServer(("127.0.0.1", 0), Hybrid)
