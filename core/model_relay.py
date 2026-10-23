@@ -1,6 +1,6 @@
 """Local ledgering relay for the AGENT workers' model calls (the agents are separate processes whose code we never change): the worker talks to 127.0.0.1:<ephemeral> and this relay
 forwards to the real proxy (8080 text / 8082 vision), writes the call to data/model_calls.jsonl and enforces the per-session cap (HTTP 503 beyond it). Loopback only; forwards
-POSTs of the OpenAI chat API only; the request path can never change the host. Only used when the target really is 127.0.0.1:8080 / :8082."""
+POSTs of the OpenAI chat API only; the request path can never change the host. Only used when the target really is a loopback proxy on one of the two real model ports (see model_ledger.REAL_PORTS)."""
 import json
 import threading
 import time

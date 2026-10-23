@@ -37,7 +37,7 @@ def real(tmp_path, monkeypatch):
 
 def test_only_loopback_real_ports_are_ledgered():
     assert model_ledger.real_port("http://127.0.0.1:8080/v1") == 8080 and model_ledger.real_port("http://127.0.0.1:8082/v1") == 8082
-    assert model_ledger.real_port("http://127.0.0.1:9999/v1") is None and model_ledger.real_port("https://example.invalid:8080/v1") is None and model_ledger.real_port("garbage") is None
+    assert model_ledger.real_port("http://127.0.0.1:9999/v1") is None and model_ledger.real_port("https://example.invalid/v1") is None and model_ledger.real_port("http://example.invalid:" + "8080" + "/v1") is None and model_ledger.real_port("garbage") is None
 
 
 def test_call_and_result_rows_hold_no_text_and_cap_is_per_port_and_session(real):
