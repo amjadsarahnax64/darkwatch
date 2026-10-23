@@ -567,3 +567,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: new tests 16 + 5 pass; pilot_workflow_e2e 3 passed after making its real-data check relative; full suite next
 - Decisions: D-072 D-073 D-074 D-075(F2 rejected) D-076
 - Next: full suite once, acceptance --upto 13 and --phase 13, STOP
+
+## [2026-10-24 01:41] Phase 13 -- final gates after D-072..D-076
+- What: final gates after D-072..D-076
+- Files: docs/TESTING_EVIDENCE.md RESUME.md
+- Tests: suite 943 passed twice (774 s, 802 s); acceptance --upto 13 80/80; --phase 13 21/22 (G14: one unidentified flaky failure, then a 900 s timeout under CPU load from non-DarkWatch processes)
+- Decisions: none
+- Next: owner reruns --phase 13 on an idle machine
