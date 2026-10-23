@@ -560,3 +560,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: full suite 922 passed in 435.90s; acceptance --upto 13 80/80; --phase 13 22/22; make_evidence.sh ALL CHECKS PASS; gate dry run all [OK]
 - Decisions: D-069 D-070 D-071
 - Next: STOP: owner reviews (Arabic report)
+
+## [2026-10-24 00:34] Phase 13 -- D-072..D-076 after the first pilot forensics: resource_type in ledger,
+- What: D-072..D-076 after the first pilot forensics: resource_type in ledger, doc/sub-resource counting + tripwires, blocked types test, interrupted model calls + interrupted leaks, F2 rejected, wording
+- Files: core/fetch.py core/site_guard.py core/request_budget.py core/config.py core/model_ledger.py core/llm_client.py core/leak_analyzer.py tools/preflight_window.py tools/run_monitor.py tools/run_pilot.py tools/pilot_workflow_e2e.py docs/PILOT_CHECKLIST.md tests/test_resource_accounting.py tests/test_interrupted_stop.py evidence/pilot_forensics_2026-10-24.md
+- Tests: new tests 16 + 5 pass; pilot_workflow_e2e 3 passed after making its real-data check relative; full suite next
+- Decisions: D-072 D-073 D-074 D-075(F2 rejected) D-076
+- Next: full suite once, acceptance --upto 13 and --phase 13, STOP

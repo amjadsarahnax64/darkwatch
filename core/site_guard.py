@@ -268,7 +268,7 @@ def ledger_total(data_dir=None):
     return len(req), sum(1 for r in req if r.get("historical")), (max((r.get("ts") or "" for r in req), default=None) or None)
 
 
-def note_real_request(url, data_dir=None, method="GET", purpose="page read"):
+def note_real_request(url, data_dir=None, method="GET", purpose="page read", resource_type=None):
     """Count a request that is about to go to a NON-loopback host, in the budget DB AND in the append-only ledger (host only: never a URL, body or
     text). Written BEFORE the request leaves; if the ledger cannot be written the request is refused. Returns the record id (None for loopback)."""
     from core import request_budget
@@ -277,9 +277,25 @@ def note_real_request(url, data_dir=None, method="GET", purpose="page read"):
         return None
     rid = secrets.token_hex(6)
     ledger_append(data_dir, {"event": "request", "id": rid, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "phase": os.environ.get("DARKWATCH_LEDGER_PHASE", "live"),
-                             "purpose": purpose, "method": method, "host": (host or "")[:100], "historical": False})
-    request_budget.record_real(data_dir)
+                             "purpose": purpose, "method": method, "host": (host or "")[:100], "historical": False,
+                             "resource_type": str(resource_type or "unknown")[:20]})                      # D-072: the TYPE only (document / stylesheet / script / xhr ...), never a URL or query
+    request_budget.record_real(data_dir, resource_type=str(resource_type or "unknown")[:20])
     return rid
+
+
+def ledger_breakdown(data_dir=None):
+    """D-072/D-073: {'documents': n, 'subresources': n, 'unknown_type': n (rows written before the type was recorded), 'by_type': {...}, 'tripwires': n}.
+    A DOCUMENT read is the unit of the pilot / hourly / daily caps; the other types are only guarded by the tripwires."""
+    rows = ledger_read(data_dir)
+    by_type = {}
+    for r in rows:
+        if r.get("event") == "request":
+            t = r.get("resource_type") or "unknown"
+            by_type[t] = by_type.get(t, 0) + 1
+    docs = by_type.get("document", 0)
+    unknown = by_type.get("unknown", 0)
+    return {"documents": docs, "subresources": sum(by_type.values()) - docs - unknown, "unknown_type": unknown, "by_type": by_type,
+            "tripwires": sum(1 for r in rows if r.get("event") == "tripwire")}
 
 
 def note_real_response(data_dir, rid, status):

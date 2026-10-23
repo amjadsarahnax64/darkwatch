@@ -220,6 +220,7 @@ from PIL import Image  # noqa: E402
 
 from adapters.darkforums.thread_scraper import ThreadData  # noqa: E402
 from core import agent_db, agent_runner, config, db, dedup, image_fetch, model_ledger, request_budget, site_guard  # noqa: E402
+REAL_DATA_BEFORE = request_budget.count_real(ROOT / "data")[0]   # D-076: the real pilot ran on 2026-10-23, so the claim is "this run changed nothing", not "zero"
 from tools import e2e_dataset as ds  # noqa: E402
 
 RESULTS, CHECKS, REPORT = [], [], {"work": str(WORK)}
@@ -658,7 +659,7 @@ def part_link(real, out):
     check("benign needs two complete providers + an unredacted URL: every benign row has tier2_status complete and both providers saw the host",
           all(r["tier2_status"] == "complete" and submitted.get(re.match(r"[a-z]+://([^/:?#]+)", r["url"]).group(1), set()) == {"urlscan", "hybrid"} for r in rows.values() if r["final_verdict"] == "benign"), sum(1 for r in rows.values() if r["final_verdict"] == "benign"))
     check("credentials never reach a provider (submitted URLs carried no userinfo)", not any(e.get("has_userinfo") for e in log), len(log))
-    check("nothing real fetched: the only network was the fake providers inside the namespace; real-host counter 0", request_budget.count_real(D)[0] == 0 and request_budget.count_real(ROOT / "data")[0] == 0)
+    check("nothing real fetched: the only network was the fake providers inside the namespace; real-host counter unchanged", request_budget.count_real(D)[0] == 0 and request_budget.count_real(ROOT / "data")[0] == REAL_DATA_BEFORE)
     # requeue is bounded
     attempts = []
     for _ in range(5):
@@ -826,7 +827,7 @@ def part_rehearsal(real, out):
                 if n in t:
                     hits.append((pth.name, n))
     check("logs/alerts hold no leak text, URLs or secrets (rehearsal tree)", not hits, hits[:5])
-    check("real-host request counter stays 0 (rehearsal + real data/)", request_budget.count_real(D)[0] == 0 and request_budget.count_real(ROOT / "data")[0] == 0)
+    check("real-host request counter unchanged by this run (rehearsal + real data/)", request_budget.count_real(D)[0] == 0 and request_budget.count_real(ROOT / "data")[0] == REAL_DATA_BEFORE)
     mock.stop()
     return conn
 

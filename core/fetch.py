@@ -12,7 +12,9 @@ aborted (leak images and links are never fetched by the browser). External non-d
 sub-resources are aborted silently; a navigation to a refused host raises RealSiteRefused.
 """
 import json
+import logging
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
@@ -20,9 +22,10 @@ from urllib.parse import urljoin, urlparse
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
-from core import block_detector, config, rate_limiter, site_guard
+from core import block_detector, config, rate_limiter, request_budget, site_guard
 from core.site_guard import RealSiteRefused
 
+log = logging.getLogger(__name__)
 MAX_REDIRECT_HOPS = 5
 ABORTED_RESOURCE_TYPES = {"image", "media", "font", "ping", "websocket", "eventsource", "manifest", "texttrack"}
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
@@ -86,18 +89,64 @@ class BrowserSession:
         return target
 
 
+def _is_main_document(request, is_nav):
+    """True for the top-level page navigation (and its redirects); an iframe or any other resource type is a sub-resource."""
+    if request.resource_type != "document" or not is_nav:
+        return False
+    frame = getattr(request, "frame", None)
+    return getattr(frame, "parent_frame", None) is None
+
+
+def _tripwire(state, data_dir):
+    """D-073: None while the request may go out, else the reason it must be aborted. `state` belongs to ONE document (one fetch_page): more than
+    SUBRESOURCE_MAX_PER_DOCUMENT sub-resources for it, or more than SUBRESOURCE_MAX_PER_HOUR per rolling hour (all documents), and the rest are aborted."""
+    state["sub"] += 1
+    if state["sub"] > config.SUBRESOURCE_MAX_PER_DOCUMENT:
+        return "per_document"
+    try:
+        request_budget.charge(data_dir, "subresource", hour_cap=config.SUBRESOURCE_MAX_PER_HOUR, day_cap=10**9)
+    except request_budget.BudgetExhausted:
+        return "per_hour"
+    return None
+
+
+def _log_tripwire(state, reason, data_dir):
+    state["aborted"] += 1
+    try:
+        request_budget.bump_total(data_dir, "subresource_aborted")
+    except Exception:  # noqa: BLE001 - a counter problem never changes the decision (the request is aborted anyway)
+        pass
+    if reason in state["logged"]:
+        return
+    state["logged"].add(reason)
+    limit = config.SUBRESOURCE_MAX_PER_DOCUMENT if reason == "per_document" else config.SUBRESOURCE_MAX_PER_HOUR
+    log.warning("sub-resource tripwire (%s, limit %s): the rest are aborted", reason, limit)
+    site_guard.ledger_append(data_dir, {"event": "tripwire", "kind": reason, "limit": limit, "sub_requests_seen": state["sub"],
+                                        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+
+
 def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
+    state = {"sub": 0, "aborted": 0, "logged": set()}     # one document = one fetch_page = one handler
+
     def handler(route):
         request = route.request
         url, method = request.url, request.method
-        if request.resource_type in ABORTED_RESOURCE_TYPES:
+        if request.resource_type in ABORTED_RESOURCE_TYPES:     # images / media / fonts ...: aborted BEFORE anything is checked, logged or sent
             route.abort()
             return
         is_nav = request.is_navigation_request()
+        main = _is_main_document(request, is_nav)
         try:
             site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
                                          allow_login_post=allow_login_post)
-            rid = site_guard.note_real_request(url, data_dir, method, "sample capture" if sample_mode else "page read")
+            if not main and not site_guard.is_loopback_host(urlparse(url).hostname):
+                reason = _tripwire(state, data_dir)
+                if reason:
+                    _log_tripwire(state, reason, data_dir)
+                    route.abort()
+                    return
+            rtype = "document" if main else ("subdocument" if request.resource_type == "document" else request.resource_type)
+            rid = site_guard.note_real_request(url, data_dir, method, "sample capture" if sample_mode else "page read", rtype)
             headers = {**request.headers, "accept-encoding": "identity"}  # no compression: the size on the wire is the real size
             response = route.fetch(max_redirects=0, headers=headers, timeout=NAV_TIMEOUT_MS)
             site_guard.note_real_response(data_dir, rid, response.status)
@@ -134,7 +183,7 @@ def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post,
     for _ in range(MAX_REDIRECT_HOPS + 1):
         site_guard.check_url_allowed(current, method, data_dir=data_dir, sample_mode=sample_mode,
                                      allow_login_post=allow_login_post, write_ok=write_ok)
-        rid = site_guard.note_real_request(current, data_dir, method, "login/reply POST" if method == "POST" else "page read")
+        rid = site_guard.note_real_request(current, data_dir, method, "login/reply POST" if method == "POST" else "page read", "api")
         if method == "POST":
             response = session.context.request.post(current, form=form, max_redirects=0, headers={"accept-encoding": "identity"})
         else:
@@ -240,7 +289,7 @@ def fetch_image_bytes(url, *, session=None, session_path=None, data_dir=None, mo
     if own:
         session.__enter__()
     try:
-        rid = site_guard.note_real_request(url, data_dir, "GET", "image fetch")
+        rid = site_guard.note_real_request(url, data_dir, "GET", "image fetch", "image")
         try:
             response = session.context.request.get(url, max_redirects=0, headers={"accept-encoding": "identity"})
         except PlaywrightError as exc:

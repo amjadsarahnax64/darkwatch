@@ -61,8 +61,13 @@ def _call_interruptible(transport, args, deadline, sensitive=True):
         worker.join(0.5)
         if not worker.is_alive():
             break
-        _interrupt(sensitive)
+        try:
+            _interrupt(sensitive)
+        except BaseException:
+            model_ledger.interrupt_open("interrupted")     # D-074: the call in flight is recorded as interrupted before the stop propagates
+            raise
         if time.monotonic() > deadline:
+            model_ledger.interrupt_open("timeout")
             raise requests.Timeout("LLM attempt exceeded its total time limit")
     if "error" in box:
         raise box["error"]

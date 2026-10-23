@@ -54,6 +54,15 @@ def refusals(args, data_dir):
     return out
 
 
+def breakdown_lines(data_dir):
+    """The ledger counts every request a browser makes (about 15 per document read); the pilot budget counts documents only (D-072)."""
+    try:
+        b = site_guard.ledger_breakdown(data_dir)
+    except site_guard.LedgerError:
+        return []
+    return [f"سطور الـledger: {b['documents']} document + {b['subresources']} طلب فرعي (css/js...) + {b['unknown_type']} بدون نوع (قديمة)؛ السقف بيعدّ الـdocument فقط (حوالي 15 سطر لكل قراءة صفحة)"]
+
+
 def summary(args, data_dir, reason, exit_code):
     leaks = reads = alerts = 0
     kinds = {}
@@ -86,6 +95,7 @@ def summary(args, data_dir, reason, exit_code):
         odd.append("في تنبيه حظر/كابتشا/جلسة: راجع التنبيهات")
     lines = [f"تسريبات انقرأت: {leaks}/{config.PILOT_MAX_LEAKS}", f"طلبات مستخدمة: {reads}/{config.PILOT_MAX_REQUESTS}",
              f"تنبيهات: {alerts}" + (f" ({', '.join(f'{k}={v}' for k, v in kinds.items())})" if kinds else ""),
+             *breakdown_lines(data_dir),
              "الردود: مقفلة (البايلوت الأول قراءة وتحليل فقط)", "البوابة: انسكّرت (PILOT_DONE.flag)",
              "أشياء غير عادية: " + ("; ".join(odd) if odd else "ما في")]
     return "\n".join(lines)

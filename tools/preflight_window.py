@@ -47,7 +47,11 @@ def run_checks(db_path, data_dir):
     except site_guard.LedgerError as exc:
         add("FAIL", f"{exc}: run tools/backfill_real_site_ledger.py (the pilot refuses without the ledger)")
     n, _ = request_budget.count_real(data_dir)
-    add("OK" if n == 0 else "WARN", f"pilot budget used: {n} (the 6 historical contacts of phase 6 are counted by the ledger line above, not here)")
+    docs_used = request_budget.total_used(data_dir, "pilot")
+    add("OK" if n == 0 else "WARN", f"pilot budget used: {docs_used} DOCUMENT reads (the unit of every cap: pilot {config.PILOT_MAX_REQUESTS}, {config.READ_MAX_PER_HOUR}/h, {config.READ_MAX_PER_DAY}/day). "
+        f"Ledger lines are NOT reads: a browser loads css/js with each page, about 15 lines per document read (first pilot: 5 documents = 74 lines). Real-host requests recorded since the "
+        f"per-request counter began: {n}; sub-resources are guarded apart (max {config.SUBRESOURCE_MAX_PER_DOCUMENT} per document, {config.SUBRESOURCE_MAX_PER_HOUR}/h). "
+        "The 6 historical contacts of phase 6 are counted by the ledger line above, not here")
     done = (Path(data_dir) / site_guard.DONE_FLAG).exists()
     gate = site_guard.gate_open(data_dir)
     add("FAIL" if done else "OK", "PILOT_DONE.flag exists: the gate is closed for good" if done else

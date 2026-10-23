@@ -16,7 +16,33 @@ from core import block_detector, checkpoints, config, geo, llm_client, palestine
 from core.live_monitor import MonitorStop
 from core.llm_client import LLMContentError, LLMUnavailableError
 
-_STOP = (block_detector.BlockedError, MonitorStop)  # a stop request / block is never an item failure (L4-07)
+_STOP = (block_detector.BlockedError, MonitorStop, KeyboardInterrupt)  # a stop request / block is never an item failure (L4-07)
+
+INTERRUPTED_NOTE = "analysis interrupted by a stop request: the leak stays queued for re-analysis"
+
+
+def _mark_interrupted(conn, leak_id):
+    """D-074: the leak whose analysis was cut by a stop stays un-analysed (so every later run picks it up again) AND is listed in Needs attention."""
+    try:
+        with conn:
+            conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = CASE WHEN reply_note IS NOT NULL AND reply_note != '' AND instr(reply_note, ?) = 0 "
+                         "THEN substr(reply_note || ' | ' || ?, 1, 400) WHEN reply_note IS NULL OR reply_note = '' THEN ? ELSE reply_note END WHERE id = ?",
+                         (INTERRUPTED_NOTE, INTERRUPTED_NOTE, INTERRUPTED_NOTE, int(leak_id)))
+    except Exception:  # noqa: BLE001 - never hides the stop itself
+        pass
+
+
+def _clear_interrupted(conn, leak_id):
+    """After a successful analysis the interruption note (and the attention flag it set) goes away; other notes stay."""
+    try:
+        with conn:
+            row = conn.execute("SELECT reply_note FROM leaks WHERE id = ?", (int(leak_id),)).fetchone()
+            note = (row[0] or "") if row else ""
+            if INTERRUPTED_NOTE in note:
+                rest = " | ".join(p for p in note.split(" | ") if p and p != INTERRUPTED_NOTE)
+                conn.execute("UPDATE leaks SET reply_note = ?, needs_manual_attention = ? WHERE id = ?", (rest or None, 1 if rest else 0, int(leak_id)))
+    except Exception:  # noqa: BLE001
+        pass
 
 MAX_TEXT_CHARS = 6000
 MAX_MATCH_CHARS = 20000  # watchlist/context matching never runs on more than this (cost grows with length)
@@ -282,6 +308,7 @@ def reanalyze_degraded(conn, entries=None, *, limit=None, call=None, data_dir=No
         except Exception as exc:  # noqa: BLE001
             outcome = Outcome("failed", leak["id"], reason=type(exc).__name__)
         if outcome.status == "analyzed":
+            _clear_interrupted(conn, leak["id"])
             outages = 0
             result.analyzed += 1
         elif outcome.status == "unavailable":
@@ -325,10 +352,12 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None, da
         try:
             outcome = analyze_leak(conn, leak, entries, call=call, model=model)
         except _STOP:
+            _mark_interrupted(conn, leak["id"])
             raise
         except Exception as exc:  # noqa: BLE001 - defensive: nothing may stop the batch
             outcome = Outcome("failed", leak["id"], reason=type(exc).__name__)
         if outcome.status == "analyzed":
+            _clear_interrupted(conn, leak["id"])
             outages = 0
             result.analyzed += 1
             result.queued += outcome.decision.status == reply_filter.QUEUED
@@ -365,10 +394,12 @@ def run_full(conn, entries=None, *, limit=None, call=None, model=None, data_dir=
         try:
             outcome = analyze_leak(conn, leak, entries, call=call, model=model, pass_type="full")
         except _STOP:
+            _mark_interrupted(conn, leak["id"])
             raise
         except Exception as exc:  # noqa: BLE001
             outcome = Outcome("failed", leak["id"], reason=type(exc).__name__)
         if outcome.status == "analyzed":
+            _clear_interrupted(conn, leak["id"])
             outages = 0
             result.analyzed += 1
         elif outcome.status == "unavailable":

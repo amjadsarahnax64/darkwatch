@@ -137,6 +137,10 @@ BACKFILL_SLICE_REQUESTS = 40  # at most this many requests per backfill slice be
 PILOT_GATE_TTL_S = 6 * 3600     # D-061: a signed gate / reply flag older than this is NOT open (auto-expiry)
 PILOT_MAX_LEAKS = 3  # at most this many leaks stored during the whole pilot
 PILOT_MAX_REQUESTS = 25  # lifetime cap of site reads for the whole pilot (session checks + list pages + threads)
+# D-073: the caps above (and READ_MAX_PER_HOUR / DAY) count DOCUMENT reads (one fetch_page = one read). The sub-resources a browser loads with a page
+# (css / js / xhr...) are counted separately and only guarded by tripwires: more than this many for ONE document, or this many per rolling hour, and the rest are aborted.
+SUBRESOURCE_MAX_PER_DOCUMENT = 60
+SUBRESOURCE_MAX_PER_HOUR = 3000
 PILOT_MAX_PAGES = 1  # the pilot reads only the newest list page: it never walks back and never backfills
 
 # --- images of REAL leaks (owner decision 5, D-040): hard caps, every analysis logged ----------------------------------------------

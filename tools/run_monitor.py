@@ -75,6 +75,9 @@ def cmd_status(args):
         real_n, real_last = request_budget.count_real(data_dir)
         print(f"requests to a REAL (non-loopback) host recorded by the site layer: {real_n}"
               + (" - must be 0 before the pilot gate is opened" if real_n else " (none)"))
+        by_type = request_budget.count_real_by_type(data_dir)
+        if by_type:
+            print(f"  by resource type: {by_type} (document reads are the unit of the caps; the rest are sub-resources a browser loads with a page)")
     flag = scheduler.scan_flags(data_dir)
     if flag:
         print("STOP FLAG PRESENT:", flag)

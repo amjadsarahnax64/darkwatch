@@ -4,10 +4,12 @@ HTTP status, latency. NEVER a prompt, a response text, an image or a URL.
 
 cap: DARKWATCH_MODEL_CALL_CAP (default 40) calls per PORT per SESSION; the session is DARKWATCH_SESSION_ID or, by default, the UTC date. Raised only by that owner env var.
 Only loopback calls to ports 8080 / 8082 are real; fakes on other ports are never ledgered."""
+import atexit
 import fcntl
 import json
 import os
 import secrets
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -108,23 +110,57 @@ def end(call_id, port, returned, status, latency_s, data_dir=None, outcome=None)
         pass
 
 
+_OPEN = {}            # call id -> tracked: calls with a `call` line and no `result` line yet (D-074)
+_OPEN_LOCK = threading.Lock()
+
+
 class tracked:
-    """with tracked(base_url, purpose, model) as t: ... t.returned = name; t.status = 200   (no-op for fakes / non-real ports)."""
+    """with tracked(base_url, purpose, model) as t: ... t.returned = name; t.status = 200   (no-op for fakes / non-real ports).
+    D-074: a call that was started and then cut by a stop request / kill flag / total deadline gets a `result` with outcome `interrupted` (see interrupt_open),
+    written by the thread that decides to stop - the worker thread that made the HTTP call may never come back (the process exits)."""
     def __init__(self, base_url, purpose, requested, data_dir=None):
         self.port, self.purpose, self.requested, self.data_dir = real_port(base_url), purpose, requested, data_dir
         self.returned, self.status, self.id, self.outcome = None, "error", None, None
+        self.done = False
 
     def __enter__(self):
         self.t0 = time.time()
         if self.port:
             self.id = begin(self.port, self.purpose, self.requested, self.data_dir)
+            with _OPEN_LOCK:
+                _OPEN[self.id] = self
         return self
 
+    def finish(self, outcome=None, status=None):
+        """Write the `result` line once (the first caller wins)."""
+        with _OPEN_LOCK:
+            if self.done or not (self.port and self.id):
+                return False
+            self.done = True
+            _OPEN.pop(self.id, None)
+        end(self.id, self.port, self.returned, self.status if status is None else status, time.time() - self.t0, self.data_dir,
+            self.outcome if outcome is None else outcome)
+        return True
+
     def __exit__(self, exc_type, exc, tb):
-        if self.port and self.id:
-            status = self.status if exc_type is None or self.status != "error" else self.status
-            end(self.id, self.port, self.returned, status, time.time() - self.t0, self.data_dir, self.outcome)
+        self.finish()
         return False
+
+
+def interrupt_open(outcome="interrupted"):
+    """Close every call that was started and has no `result` yet with the given outcome (default `interrupted`). Returns how many. Never raises."""
+    with _OPEN_LOCK:
+        items = list(_OPEN.values())
+    n = 0
+    for t in items:
+        try:
+            n += bool(t.finish(outcome, outcome))
+        except Exception:  # noqa: BLE001 - the ledger is evidence, never a reason to fail a stop
+            pass
+    return n
+
+
+atexit.register(interrupt_open)       # a clean exit (or a second Ctrl-C) with a call still in flight: the ledger says `interrupted`, not nothing
 
 
 def totals(data_dir=None):

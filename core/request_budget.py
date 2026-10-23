@@ -146,13 +146,15 @@ def reset_total(data_dir, kind):
 def _real_conn(data_dir):
     conn = _connect(data_dir)
     conn.execute("CREATE TABLE IF NOT EXISTS real_host_requests (ts REAL NOT NULL)")
+    if "resource_type" not in {r[1] for r in conn.execute("PRAGMA table_info(real_host_requests)")}:
+        conn.execute("ALTER TABLE real_host_requests ADD COLUMN resource_type TEXT")   # D-072: older rows stay NULL = unknown
     return conn
 
 
-def record_real(data_dir=None, now=time.time):
+def record_real(data_dir=None, now=time.time, resource_type=None):
     conn = _real_conn(data_dir)
     try:
-        conn.execute("INSERT INTO real_host_requests (ts) VALUES (?)", (now(),))
+        conn.execute("INSERT INTO real_host_requests (ts, resource_type) VALUES (?, ?)", (now(), resource_type))
     finally:
         conn.close()
 
@@ -167,5 +169,22 @@ def count_real(data_dir=None):
         return conn.execute("SELECT COUNT(*), MAX(ts) FROM real_host_requests").fetchone()
     except sqlite3.OperationalError:
         return 0, None
+    finally:
+        conn.close()
+
+
+def count_real_by_type(data_dir=None):
+    """{resource_type or 'unknown': n} of the requests recorded to non-loopback hosts. Read only."""
+    path = path_for(data_dir)
+    if not path.is_file():
+        return {}
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    try:
+        out = {}
+        for k, n in conn.execute("SELECT resource_type, COUNT(*) FROM real_host_requests GROUP BY 1"):
+            out[k or "unknown"] = out.get(k or "unknown", 0) + n
+        return out
+    except sqlite3.OperationalError:
+        return {}
     finally:
         conn.close()
