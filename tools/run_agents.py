@@ -57,6 +57,13 @@ def main(argv=None):
                 except sqlite3.Error as exc:               # a DB error in our layer is reported, never a traceback; rows stay unreviewed and are retried next run
                     print(json.dumps({"image_review_error": type(exc).__name__}))
                     code = max(code, 1)
+            if agent == "link" and not (args.stats or args.requeue):
+                from core import link_review            # D-067: shorteners / redirect-looking links are never benign
+                try:
+                    print(json.dumps({"link_review": link_review.process_links(conn)}))
+                except sqlite3.Error as exc:
+                    print(json.dumps({"link_review_error": type(exc).__name__}))
+                    code = max(code, 1)
             print(json.dumps({"agent": agent, "exit": result.exit_code, "summary": result.summary, "alerts": kinds}, ensure_ascii=False))
             code = max(code, 1 if kinds and result.exit_code else 0)
     except block_detector.BlockedError as exc:

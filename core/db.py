@@ -135,6 +135,11 @@ CREATE TABLE IF NOT EXISTS image_review (
   source_analyzed_at REAL, reviewed_at DATETIME
 );
 CREATE INDEX IF NOT EXISTS idx_image_review_leak ON image_review(leak_id);
+-- D-067: shorteners / redirect-looking links are NEVER benign. This table is OUR review of such links (the agent's row is never rewritten): effective verdict + why.
+CREATE TABLE IF NOT EXISTS link_review (
+  link_id INTEGER PRIMARY KEY, leak_id INTEGER, reason TEXT NOT NULL, agent_verdict TEXT, effective_verdict TEXT NOT NULL CHECK (effective_verdict IN ('suspicious','malicious')),
+  needs_manual_review INTEGER NOT NULL DEFAULT 1, source_analyzed_at REAL, reviewed_at DATETIME
+);
 CREATE TABLE IF NOT EXISTS checkpoints (key TEXT PRIMARY KEY, value TEXT, updated_at DATETIME);
 CREATE TABLE IF NOT EXISTS model_health (
   model TEXT PRIMARY KEY, consecutive_failures INTEGER NOT NULL DEFAULT 0,

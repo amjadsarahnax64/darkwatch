@@ -21,8 +21,11 @@ def image_numbers_verified(row):
 
 
 def link_is_safe(row):
-    """unknown is NOT safe. benign only with a complete Tier2, two providers, an unmodified URL and no manual-review flag."""
+    """unknown is NOT safe. benign only with a complete Tier2, two providers, an unmodified URL and no manual-review flag. A shortener / redirect-looking URL is NEVER safe (D-067)."""
+    from core import link_policy
     if row["final_verdict"] != "benign":
+        return False
+    if "url" in row.keys() and link_policy.is_shortener_or_redirect(row["url"]):
         return False
     if row["tier2_status"] != "complete" or row["needs_manual_review"]:
         return False
@@ -34,4 +37,4 @@ def link_is_safe(row):
 
 def manual_review_links(conn):
     """The human queue: darknet links (onion/i2p/loki) and anything flagged needs_manual_review. Never fetched, never benign."""
-    return conn.execute("SELECT id, leak_id, url, quarantine_kind, reason FROM leak_links WHERE needs_manual_review = 1 ORDER BY id").fetchall()
+    return conn.execute("SELECT id, leak_id, url, quarantine_kind, reason FROM leak_links WHERE needs_manual_review = 1 OR id IN (SELECT link_id FROM link_review) ORDER BY id").fetchall()

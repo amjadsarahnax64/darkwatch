@@ -207,7 +207,8 @@ def create_app(db_path=None, data_dir=None, port=None):
             analyses = c.execute("SELECT * FROM leak_analysis WHERE leak_id = ? ORDER BY analyzed_at DESC, id DESC", (leak_id,)).fetchall()
             deep = c.execute("SELECT * FROM palestine_deep_analysis WHERE leak_id = ?", (leak_id,)).fetchone()
             alerts_ = c.execute("SELECT * FROM alerts WHERE leak_id = ? ORDER BY id DESC", (leak_id,)).fetchall()
-            links = c.execute("SELECT url, found_in FROM leak_links WHERE leak_id = ? ORDER BY id", (str(leak_id),)).fetchall()
+            links = c.execute("SELECT l.url, l.found_in, COALESCE(r.effective_verdict, l.final_verdict) AS verdict, r.reason AS review_reason FROM leak_links l LEFT JOIN link_review r ON r.link_id = l.id "
+                              "WHERE l.leak_id = ? ORDER BY l.id", (str(leak_id),)).fetchall()
             interactions = c.execute("SELECT * FROM site_interactions WHERE leak_id = ? ORDER BY id", (leak_id,)).fetchall()
             ambiguous = c.execute("SELECT * FROM geo_ambiguous_log WHERE leak_id = ? ORDER BY id", (leak_id,)).fetchall()
         entities, evidence = [], ""
@@ -239,9 +240,9 @@ def create_app(db_path=None, data_dir=None, port=None):
             except sqlite3.OperationalError:
                 images, images_total = [], 0
             try:  # D-063: darknet / odd links the LinkAgent cannot judge need a human (found by tools/agents_full_e2e.py: they were on no page)
-                links = c.execute("SELECT id, leak_id, quarantine_kind, final_verdict, substr(url, 1, 120) AS url FROM leak_links WHERE needs_manual_review = 1 "
+                links = c.execute("SELECT id, leak_id, quarantine_kind, COALESCE((SELECT effective_verdict FROM link_review WHERE link_id = leak_links.id), final_verdict) AS final_verdict, substr(url, 1, 120) AS url FROM leak_links WHERE needs_manual_review = 1 OR id IN (SELECT link_id FROM link_review) "
                                   f"ORDER BY id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
-                links_total = c.execute("SELECT COUNT(*) FROM leak_links WHERE needs_manual_review = 1").fetchone()[0]
+                links_total = c.execute("SELECT COUNT(*) FROM leak_links WHERE needs_manual_review = 1 OR id IN (SELECT link_id FROM link_review)").fetchone()[0]
             except sqlite3.OperationalError:
                 links, links_total = [], 0
         return render_template("attention.html", rows=rows, pg=pager(max(total, images_total, links_total), page), images=images, images_total=images_total, links=links, links_total=links_total,

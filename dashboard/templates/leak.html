@@ -14,7 +14,7 @@
 <h3>Text</h3><pre dir="auto">{{ leak.description }}</pre>
 {% if raw and raw.hidden_body_text_raw %}<h3>Hidden content (revealed)</h3><pre dir="auto">{{ raw.hidden_body_text_raw }}</pre>{% endif %}
 <h3>Links found (quarantined, plain text only)</h3>
-{% if links %}<ul>{% for l in links %}<li dir="ltr"><code>{{ l.url }}</code> ({{ l.found_in }})</li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
+{% if links %}<ul>{% for l in links %}<li dir="ltr"><code>{{ l.url }}</code> ({{ l.found_in }}{% if l.verdict %}, verdict: {{ l.verdict }}{% endif %}{% if l.review_reason %}, {{ l.review_reason }}: never benign, manual review{% endif %})</li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
 <h3>Images found (URLs as text, never fetched)</h3>
 {% if images %}<ul>{% for i in images %}<li dir="ltr"><code>{{ i }}</code></li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
 <h3>Analyses</h3>
