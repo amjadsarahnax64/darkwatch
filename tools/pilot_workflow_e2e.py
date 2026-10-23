@@ -672,20 +672,22 @@ def part_link(real, out):
     def killer(c, **kw):
         pr = subprocess.Popen(c, cwd=kw.get("cwd"), env=kw.get("env"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         try:
-            o, e = pr.communicate(timeout=1.5)
+            o, e = pr.communicate(timeout=5)
         except subprocess.TimeoutExpired:
             os.killpg(pr.pid, signal.SIGKILL)
             o, e = pr.communicate()
             killed["yes"] = True
         return subprocess.CompletedProcess(c, pr.returncode, o, e)
-    os.environ["DARKWATCH_LINK_WRAPPER"] = wrapper
+    os.environ["DARKWATCH_LINK_WRAPPER"] = wrapper.replace(" --log ", " --delay 0.4 --log ")           # slow providers: the 160 links take ~30 s, so the kill lands mid-run
     agent_runner.run_worker("link", dbp, data_dir=D, runner=killer, allow_tier2=True)
     mid = dict(conn.execute("SELECT COALESCE(status,'queued'), COUNT(*) FROM leak_links WHERE url LIKE '%benign-k%' GROUP BY 1").fetchall())
     time.sleep(2)
     agent_runner.run_worker("link", dbp, args=("--once", "--stale-seconds", "1"), data_dir=D, timeout=1500, allow_tier2=True)
     final = conn.execute("SELECT status, COUNT(*), COUNT(DISTINCT url), MAX(attempts) FROM leak_links WHERE url LIKE '%benign-k%' GROUP BY 1").fetchall()
     os.environ.pop("DARKWATCH_LINK_WRAPPER", None)
-    check("SIGKILL mid-run then restart: every one of the 160 rows finished exactly once", bool(killed) and len(final) == 1 and final[0][0] == "success" and final[0][1] == final[0][2] == 160, (mid, [tuple(x) for x in final]))
+    REPORT["link_kill"] = {"after_kill": mid, "final": [tuple(x) for x in final]}
+    check("SIGKILL mid-run then restart: every one of the 160 rows finished exactly once (and the kill really landed mid-run: some rows were not yet done)",
+          bool(killed) and len(mid) > 1 and mid.get("success", 0) < 160 and len(final) == 1 and final[0][0] == "success" and final[0][1] == final[0][2] == 160, (mid, [tuple(x) for x in final]))
     check("PRAGMA integrity_check (link DB)", conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok")
     REPORT["link_dashboard"] = dashboard_probe(dbp, D, conn)
     d = REPORT["link_dashboard"]

@@ -24,7 +24,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-LOG = {"path": None}
+LOG = {"path": None, "delay": 0.0}
 JOBS = {}
 
 
@@ -52,6 +52,7 @@ class Urlscan(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        time.sleep(LOG["delay"])
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         b = behaviour(body.get("url", ""))
         log({"provider": "urlscan", "op": "submit", "behaviour": b, "host": urlparse(body.get("url", "")).hostname, "path_len": len(urlparse(body.get("url", "")).path), "has_userinfo": "@" in (urlparse(body.get("url", "")).netloc)})
@@ -83,6 +84,7 @@ class Hybrid(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        time.sleep(LOG["delay"])
         form = parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())
         url = (form.get("url") or [""])[0]
         b = behaviour(url)
@@ -120,10 +122,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hosts", required=True)
     ap.add_argument("--log")
+    ap.add_argument("--delay", type=float, default=0.0, help="seconds each provider call takes (lets a test kill the worker mid-run)")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args()
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
-    LOG["path"] = a.log
+    LOG["path"], LOG["delay"] = a.log, a.delay
     loopback_up()
     subprocess.run(["mount", "--bind", a.hosts, "/etc/hosts"], check=True)          # private mount namespace: the real /etc/hosts of the machine is untouched
     ua, ha = ThreadingHTTPServer(("127.0.0.1", 0), Urlscan), ThreadingHTTPServer(("127.0.0.1", 0), Hybrid)
