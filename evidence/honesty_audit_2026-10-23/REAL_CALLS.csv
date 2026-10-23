@@ -1,0 +1,197 @@
+utc_timestamp,port,purpose,requested_model,returned_model,http_status,latency_s,tokens,source_file,source_line,backed_by,count,note
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5,MiMo-V2.5,200,8.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,1,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5,MiMo-V2.5,200,15.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,2,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5,MiMo-V2.5,200,11.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,3,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5,MiMo-V2.5,200,11.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,4,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5,MiMo-V2.5,200,5.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,5,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5,MiMo-V2.5,200,9.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,6,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5,MiMo-V2.5,200,25.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,7,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5-Pro,MiMo-V2.5-Pro,200,10.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,8,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5-Pro,MiMo-V2.5-Pro,200,7.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,9,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5-Pro,MiMo-V2.5-Pro,200,13.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,10,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5-Pro,MiMo-V2.5-Pro,200,11.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,11,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5-Pro,MiMo-V2.5-Pro,200,12.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,12,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5-Pro,MiMo-V2.5-Pro,200,32.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,13,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5-Pro,MiMo-V2.5-Pro,200,4.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,14,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,19.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,15,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,9.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,16,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,12.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,17,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,5.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,18,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,6.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,19,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,3.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,20,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,13.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,21,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Flash,MiMo-V2.6-Flash,200,22.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,22,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Flash,MiMo-V2.6-Flash,200,6.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,23,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Flash,MiMo-V2.6-Flash,200,7.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,24,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Flash,MiMo-V2.6-Flash,200,4.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,25,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Flash,MiMo-V2.6-Flash,200,11.2,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,26,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Flash,MiMo-V2.6-Flash,200,3.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,27,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Flash,MiMo-V2.6-Flash,200,3.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,28,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.2,GLM-5.2,200,31.8,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,29,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.2,GLM-5.2,200,7.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,30,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.2,GLM-5.2,200,4.8,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,31,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.2,GLM-5.2,200,23.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,32,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.2,GLM-5.2,200,10.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,33,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.2,GLM-5.2,200,4.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,34,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.2,GLM-5.2,200,18.2,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,35,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3,GLM-5.3,200,9.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,36,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3,GLM-5.3,200,57.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,37,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3,GLM-5.3,200,7.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,38,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3,GLM-5.3,200,13.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,39,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3,GLM-5.3,200,34.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,40,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3,GLM-5.3,200,4.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,41,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3,GLM-5.3,200,6.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,42,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3-Flash,GLM-5.3-Flash,200,8.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,43,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3-Flash,GLM-5.3-Flash,200,5.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,44,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3-Flash,GLM-5.3-Flash,200,11.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,45,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3-Flash,GLM-5.3-Flash,200,10.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,46,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3-Flash,GLM-5.3-Flash,200,7.2,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,47,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3-Flash,GLM-5.3-Flash,200,3.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,48,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3-Flash,GLM-5.3-Flash,200,7.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,49,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Qwen-3.8-Max,Qwen-3.8-Max,200,4.8,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,50,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Qwen-3.8-Max,Qwen-3.8-Max,200,6.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,51,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Qwen-3.8-Max,Qwen-3.8-Max,200,5.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,52,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Qwen-3.8-Max,Qwen-3.8-Max,200,10.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,53,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Qwen-3.8-Max,Qwen-3.8-Max,200,8.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,54,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Qwen-3.8-Max,Qwen-3.8-Max,200,8.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,55,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Qwen-3.8-Max,Qwen-3.8-Max,200,6.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,56,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M3,MiniMax-M3,200,11.2,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,57,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M3,MiniMax-M3,200,13.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,58,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M3,MiniMax-M3,200,7.0,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,59,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M3,MiniMax-M3,200,49.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,60,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M3,MiniMax-M3,200,23.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,61,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M3,MiniMax-M3,200,4.0,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,62,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M3,MiniMax-M3,200,4.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,63,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M2.7,MiniMax-M2.7,200,11.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,64,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M2.7,MiniMax-M2.7,200,89.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,65,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M2.7,MiniMax-M2.7,200,23.8,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,66,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M2.7,MiniMax-M2.7,200,44.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,67,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M2.7,MiniMax-M2.7,200,7.2,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,68,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M2.7,MiniMax-M2.7,200,39.8,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,69,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M2.7,MiniMax-M2.7,200,19.2,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,70,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.6,Kimi-K2.6,200,7.8,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,71,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.6,Kimi-K2.6,200,39.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,72,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.6,Kimi-K2.6,200,17.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,73,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.6,Kimi-K2.6,200,17.8,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,74,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.6,Kimi-K2.6,200,5.8,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,75,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.6,Kimi-K2.6,200,3.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,76,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.6,Kimi-K2.6,200,43.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,77,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.7-Code,Kimi-K2.7-Code,200,18.2,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,78,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.7-Code,Kimi-K2.7-Code,200,70.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,79,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.7-Code,Kimi-K2.7-Code,200,12.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,80,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.7-Code,Kimi-K2.7-Code,200,15.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,81,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.7-Code,Kimi-K2.7-Code,200,54.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,82,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.7-Code,Kimi-K2.7-Code,200,11.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,83,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.7-Code,Kimi-K2.7-Code,200,13.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,84,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Step-5-Preview,Step-5-Preview,200,21.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,85,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Step-5-Preview,Step-5-Preview,200,22.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,86,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Step-5-Preview,Step-5-Preview,200,9.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,87,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Step-5-Preview,Step-5-Preview,200,39.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,88,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Step-5-Preview,Step-5-Preview,200,26.7,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,89,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Step-5-Preview,Step-5-Preview,200,31.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,90,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Step-5-Preview,Step-5-Preview,200,13.6,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,91,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5,MiMo-V2.5,200,24.9,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,92,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.5-Pro,MiMo-V2.5-Pro,200,34.0,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,93,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,30.0,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,94,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiMo-V2.6-Flash,MiMo-V2.6-Flash,200,14.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,95,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.2,GLM-5.2,200,10.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,96,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3,GLM-5.3,200,23.5,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,97,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,GLM-5.3-Flash,GLM-5.3-Flash,200,13.2,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,98,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Qwen-3.8-Max,Qwen-3.8-Max,200,8.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,99,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M3,MiniMax-M3,200,28.2,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,100,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,MiniMax-M2.7,MiniMax-M2.7,200,13.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,101,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.6,Kimi-K2.6,200,9.4,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,102,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Kimi-K2.7-Code,Kimi-K2.7-Code,200,9.3,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,103,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T02:17Z),8082,probe,Step-5-Preview,Step-5-Preview,200,12.1,NOT LOGGED,supervisor/vision_probe/run2_synthetic.jsonl,104,FILE,1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,"e2e sample (FAILED: my relay forwarded the wrong path, 404)",chain MiMo-V2.6-Pro>GLM-5.3-Flash>Kimi-K2.6,none,404 per the item reason text; per-call NOT LOGGED,NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_run.json (real.items[kind=blank]),-,FILE (aggregate only),3,relay counted 6 calls in total
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,"e2e sample (FAILED: my relay forwarded the wrong path, 404)",chain MiMo-V2.6-Pro>GLM-5.3-Flash>Kimi-K2.6,none,404 per the item reason text; per-call NOT LOGGED,NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_run.json (real.items[kind=blurred]),-,FILE (aggregate only),3,relay counted 6 calls in total
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=8]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=7]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=3]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=24]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=21]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=1]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=0]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=4]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=2]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=9]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=10]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=17]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=5]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=26]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=57]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=20]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=12]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=19]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=30]),-,FILE (aggregate only),1,
+NOT LOGGED (file mtime 2026-10-22T22:43Z),8082,e2e sample,MiMo-V2.6-Pro (first of the chain),MiMo-V2.6-Pro,not logged (item status=success),NOT LOGGED,NOT LOGGED,supervisor/agents_full_e2e_real_sample.json (real.items[id=11]),-,FILE (aggregate only),1,
+2026-10-23T00:11:49Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,3.58,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,1,FILE,1,outcome=answered
+2026-10-23T00:12:04Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,13.56,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,2,FILE,1,outcome=answered
+2026-10-23T00:12:08Z,8082,e2e sample (evidence run),GLM-5.3-Flash,GLM-5.3-Flash,200,4.68,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,3,FILE,1,outcome=answered
+2026-10-23T00:12:15Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,5.44,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,4,FILE,1,outcome=answered
+2026-10-23T00:12:33Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,16.28,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,5,FILE,1,outcome=answered
+2026-10-23T00:12:45Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,10.79,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,6,FILE,1,outcome=answered
+2026-10-23T00:12:52Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,5.38,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,7,FILE,1,outcome=answered
+2026-10-23T00:13:02Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,9.61,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,8,FILE,1,outcome=answered
+2026-10-23T00:13:11Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,7.57,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,9,FILE,1,outcome=answered
+2026-10-23T00:13:16Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,4.69,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,10,FILE,1,outcome=answered
+2026-10-23T00:13:23Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,5.2,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,11,FILE,1,outcome=answered
+2026-10-23T00:13:28Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,4.63,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,12,FILE,1,outcome=answered
+2026-10-23T00:13:39Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,9.97,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,13,FILE,1,outcome=answered
+2026-10-23T00:13:49Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,8.92,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,14,FILE,1,outcome=answered
+2026-10-23T00:14:18Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,27.02,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,15,FILE,1,outcome=answered
+2026-10-23T00:14:33Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,13.33,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,16,FILE,1,outcome=answered
+2026-10-23T00:14:42Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,8.4,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,17,FILE,1,outcome=answered
+2026-10-23T00:14:58Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,14.48,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,18,FILE,1,outcome=refusal_phrase
+2026-10-23T00:15:02Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,4.38,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,19,FILE,1,outcome=answered
+2026-10-23T00:15:08Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,5.17,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,20,FILE,1,outcome=answered
+2026-10-23T00:15:17Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,7.41,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,21,FILE,1,outcome=answered
+2026-10-23T00:15:23Z,8082,e2e sample (evidence run),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,5.34,NOT LOGGED,evidence/agents_full_e2e_2026-10-23/real_sample_calls.jsonl,22,FILE,1,outcome=answered
+2026-10-23T00:47:25Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-super-120b-a12b,,429,8.11,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,1,FILE,1,http_429
+2026-10-23T00:47:34Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-super-120b-a12b,,429,7.61,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,2,FILE,1,http_429
+2026-10-23T00:47:44Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-super-120b-a12b,,429,7.55,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,3,FILE,1,http_429
+2026-10-23T00:47:51Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,9.97,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,4,FILE,1,answered
+2026-10-23T00:48:02Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,44.65,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,5,FILE,1,answered
+2026-10-23T00:48:47Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,11.09,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,6,FILE,1,answered
+2026-10-23T00:48:58Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-super-120b-a12b,,429,7.72,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,7,FILE,1,http_429
+2026-10-23T00:49:07Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-super-120b-a12b,,429,8.65,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,8,FILE,1,http_429
+2026-10-23T00:49:19Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-super-120b-a12b,,429,7.61,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,9,FILE,1,http_429
+2026-10-23T00:49:27Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,9.92,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,10,FILE,1,answered
+2026-10-23T00:49:37Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,20.91,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,11,FILE,1,answered
+2026-10-23T00:49:57Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,17.73,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,12,FILE,1,answered
+2026-10-23T00:50:15Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,18.4,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,13,FILE,1,answered
+2026-10-23T00:50:34Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-super-120b-a12b,,429,7.8,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,14,FILE,1,http_429
+2026-10-23T00:50:43Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-super-120b-a12b,,429,7.52,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,15,FILE,1,http_429
+2026-10-23T00:50:54Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-super-120b-a12b,,429,7.63,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,16,FILE,1,http_429
+2026-10-23T00:51:01Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,13.5,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,17,FILE,1,answered
+2026-10-23T00:51:15Z,8080,chain test (tools/text_chain_e2e.py),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,22.62,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/text_chain_real_calls.jsonl,18,FILE,1,answered
+2026-10-23T01:39:46Z,8080,e2e sample (image agent text classification),nvidia/nemotron-3-super-120b-a12b,,429,7.7,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_text_calls.jsonl,1,FILE,1,
+2026-10-23T01:39:54Z,8080,e2e sample (image agent text classification),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,23.07,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_text_calls.jsonl,2,FILE,1,
+2026-10-23T01:40:46Z,8080,e2e sample (image agent text classification),nvidia/nemotron-3-super-120b-a12b,,429,7.56,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_text_calls.jsonl,3,FILE,1,
+2026-10-23T01:40:53Z,8080,e2e sample (image agent text classification),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,10.62,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_text_calls.jsonl,4,FILE,1,
+2026-10-23T01:41:20Z,8080,e2e sample (image agent text classification),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,26.2,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_text_calls.jsonl,5,FILE,1,
+2026-10-23T01:42:16Z,8080,e2e sample (image agent text classification),nvidia/nemotron-3-super-120b-a12b,,429,7.79,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_text_calls.jsonl,6,FILE,1,
+2026-10-23T01:42:24Z,8080,e2e sample (image agent text classification),nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,15.88,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_text_calls.jsonl,7,FILE,1,
+2026-10-23T01:39:39Z,8082,e2e sample (image agent vision),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,7.2,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_vision_calls.jsonl,1,FILE,1,
+2026-10-23T01:40:18Z,8082,e2e sample (image agent vision),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,28.01,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_vision_calls.jsonl,2,FILE,1,
+2026-10-23T01:41:04Z,8082,e2e sample (image agent vision),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,15.85,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_vision_calls.jsonl,3,FILE,1,
+2026-10-23T01:41:47Z,8082,e2e sample (image agent vision),MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,28.87,NOT LOGGED,build_claude/evidence/pilot_workflow_2026-10-23/real_image_vision_calls.jsonl,4,FILE,1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8080,"e2e sample (FIRST pilot-workflow run, folder deleted)",nvidia/nemotron-3-super-120b-a12b,,429,8.31,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8080,"e2e sample (FIRST pilot-workflow run, folder deleted)",nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,21.96,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8080,"e2e sample (FIRST pilot-workflow run, folder deleted)",nvidia/nemotron-3-super-120b-a12b,,429,7.57,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8080,"e2e sample (FIRST pilot-workflow run, folder deleted)",nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,14.88,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8080,"e2e sample (FIRST pilot-workflow run, folder deleted)",nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,6.56,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8080,"e2e sample (FIRST pilot-workflow run, folder deleted)",nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-ultra-550b-a55b,200,32.57,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8082,"e2e sample (FIRST pilot-workflow run, folder deleted)",MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,7.25,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8082,"e2e sample (FIRST pilot-workflow run, folder deleted)",MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,5.26,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8082,"e2e sample (FIRST pilot-workflow run, folder deleted)",MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,11.26,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+"NOT LOGGED (run 2026-10-23, ~04:2x local)",8082,"e2e sample (FIRST pilot-workflow run, folder deleted)",MiMo-V2.6-Pro,MiMo-V2.6-Pro,200,19.87,NOT LOGGED,session transcript 1dcb6567-eb19-43aa-a96f-df7aa8fd6c09.jsonl,14258,TRANSCRIPT (tool output),1,
+NOT LOGGED,8082,refusal test,MiMo-V2.6-Pro,n/a,http 0 (timeouts after 120 s) x2,n/a,NOT LOGGED,"session transcript lines ~11344-11350 (the jsonl it wrote, /tmp/vision_refusal.jsonl, no longer exists)",-,TRANSCRIPT/NOT BACKED BY A FILE for per-call,2,AGGREGATE ROW: not one row per call
+NOT LOGGED,8082,"e2e sample (tools/image_agent_e2e3.py --part real, 3 models x 12 images)",MiMo-V2.6-Pro/GLM-5.3-Flash/Kimi-K2.6,n/a,per-image outcome only,n/a,NOT LOGGED,supervisor/IMAGE_AGENT_E2E_V3.md addendum table; report json /tmp/e2e3_real.json no longer exists,-,NOT BACKED BY A PER-CALL FILE (report text only),36,AGGREGATE ROW: not one row per call
+NOT LOGGED,8080,e2e sample: the SAME e2e3 run also sent each readable image's transcript to the REAL text proxy (the tool did not redirect it),chain/primary,n/a,n/a,n/a,NOT LOGGED,inferred from tools/image_agent_e2e3.py (no LLM_PROXY_URL override) and the 27 'full' rows in IMAGE_AGENT_E2E_V3.md,-,NOT BACKED BY A FILE (inference),INFERRED >= 27 (one per successful image),AGGREGATE ROW: not one row per call
+NOT LOGGED,8082,"e2e sample (tools/image_agent_e2e2.py --part real, 18 images x 1-2 models)","MiMo-V2.6-Pro, Kimi-K2.6",n/a,n/a,n/a,NOT LOGGED,supervisor/IMAGE_AGENT_E2E_V2.md section B,-,NOT BACKED BY A PER-CALL FILE (report text only),18-36,AGGREGATE ROW: not one row per call
+NOT LOGGED,8082,"probe v1 / list calls (GET /v1/models, earlier probe attempts)",-,n/a,n/a,n/a,NOT LOGGED,session transcript lines ~9920+ (probe_vision_models.py invocations),-,NOT BACKED BY A FILE,not counted,AGGREGATE ROW: not one row per call
+NOT LOGGED,8082,"replay of one image (2 runs, one vision call each) to look at a short reply",MiMo-V2.6-Pro,n/a,200 x2,n/a,NOT LOGGED,session transcript lines 13524 and 13530,-,TRANSCRIPT,2,AGGREGATE ROW: not one row per call
+NOT LOGGED,8080,"replay of the same image: the agent's text classification went DIRECT to 8080 (no relay), both times 429 on the primary",chain,n/a,429 shown in the row reason,n/a,NOT LOGGED,session transcript line 13530,-,NOT BACKED BY A FILE,"UNKNOWN (>= 2, more if the agent walked the chain)",AGGREGATE ROW: not one row per call
+NOT LOGGED,8080,ACCIDENT: I ran the agent's own test test_review_2026_10_05.py with the DEFAULT proxy URLs (webui /analyze with a white synthetic image) - it timed out after 120 s,chain/vision fallback,n/a,timeout,n/a,NOT LOGGED,session transcript lines 12506-12507,-,NOT BACKED BY A FILE,UNKNOWN (>= 1),AGGREGATE ROW: not one row per call
+NOT LOGGED,8080,"phase 4/8/10 era: tools/test_models, compare_models (5 prompts x 2 models), run_analysis --demo on invented leaks, real call_llm checks","super-120b, gpt-oss-20b",n/a,200s per PROGRESS.md,n/a,NOT LOGGED,"PROGRESS.md lines 126, 266, 329; session transcript lines 551-834, 2512-3297",-,NOT BACKED BY A PER-CALL FILE,several tens (not counted),AGGREGATE ROW: not one row per call

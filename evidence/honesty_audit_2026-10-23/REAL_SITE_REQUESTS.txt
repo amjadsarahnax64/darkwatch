@@ -1,0 +1,77 @@
+REAL_SITE_REQUESTS - requests to the real forum (darkforums.as) ever made by this code
+Generated 2026-10-23T02:57:30Z from files that exist on disk. NOTHING here is from memory.
+
+ANSWER: NOT ZERO. The count is 6, ALL made on 2026-10-17 during phase 6 (the owner-authorised sample capture, OWNER_DECISIONS 12 and 14, then 'GO' D-022/D-024). No later real-site request is RECORDED anywhere. That is weaker than 'none happened': the only counter that could record one (request_budget.db real_host_requests) does not exist in data/. What supports 'none since': data/ holds no PILOT_GATE_OPEN.flag and no PILOT_DONE.flag (listing below), the code refuses non-loopback hosts without the signed gate, and I never ran capture_samples.py again (git log shows its last change on 2026-10-17).
+My phrases 'real site NOT contacted' / 'real-host counter stays 0' in later reports referred to the PILOT / to the throw-away data dirs; they did NOT cover this phase-6 capture. See CORRECTIONS.md.
+
+=== 1. The counter file written by tools/capture_samples.py (data/capture_request_count.txt), raw content ===
+--- ls -la ---
+-rw-r--r-- 1 Tesla Tesla 1 2026-10-17 19:45:17.105776978 +0300 data/capture_request_count.txt
+--- cat (raw) ---
+6
+(the tool's own code: COUNT_FILE = config.DATA_DIR / 'capture_request_count.txt'  # total real requests across capture runs (cap MAX_PAGES); tools/capture_samples.py:127)
+
+=== 2. What the 6 requests were (DECISIONS_LOCAL.md D-023 and D-024, verbatim lines) ===
+### D-023 [2026-10-17] Phase 6 -- real sample capture done (owner GO, D-022)
+- Result: 4 real pages + 1 login POST (5 requests, cap 6), no 403/429/CAPTCHA/Cloudflare challenge, no BLOCKED.flag, lock released. Real login worked (no 2FA). Files (sanitised, UNTRACKED via .git/info/exclude): tests/fixtures/real_html/{login_page,list_page_anonymous,list_page,thread_before_reply}.html + SANITIZATION_REPORT.txt; raw in data/raw_html/ (700/600, gitignored) kept until the owner reviews. Session saved to SESSION_STORAGE_PATH (600).
+- First pass of the sanitizer kept slug words repeated in many thread URLs (company-like words); fixed (URL words now only fixed structural vocabulary or query keys) and the fixtures were rebuilt offline from the raw files with `capture_samples.py --resanitize` (no extra request).
+- Spec reference: owner decisions 12/14, D-022
+### D-024 [2026-10-17] Phase 6 -- extra thread capture (request 6 of 6), owner GO
+- Owner answers: do not commit tests/fixtures/real_html/ until told; fetch ONE more regular leak thread (request 6 of 6), no reply, no link, no download, strict stop-at-first-block, raw only in data/raw_html/, no titles/text in console or report (structure only); keep the date format dd-mm-yy, hh:mm AM/PM as is (parser + test); then write the parsers against the REAL structure and update the mock to match it, old mock tests must keep passing; show the phase 6 manual checklist before finishing.
+- Finding: the first thread captured earlier (an admin archive thread) was NOT a list row: the first-thread-link rule picked a link from outside the rows. The real list has 20 regular `tr.inline_row` rows (no sticky rows on that page). New rule: first `tr.inline_row` that carries `.rf_tprefix`, link in `span[id^=tid_] a`.
+- Total real-request cap is now persisted (data/capture_request_count.txt, gitignored): 5 used, this run is the 6th; further requests are refused by the tool.
+- Spec reference: owner message 2026-10-17, D-022/D-023
+
+=== 3. PROGRESS.md entries (verbatim) ===
+## [2026-10-17 19:38] Phase 6 -- Real sample capture executed (5 requests, no block), sanitised fixture
+- What: Real sample capture executed (5 requests, no block), sanitised fixtures untracked, report prepared
+- Files: tools/capture_samples.py tools/sanitize_html.py DECISIONS_LOCAL.md RESUME.md (fixtures untracked)
+- Tests: pytest tests/test_capture.py 11 passed; real capture exit 0; resanitize offline
+- Decisions: D-023
+- Next: owner reviews fixtures; then parsers
+
+## [2026-10-17 19:45] Phase 6 -- Extra-thread capture mode with persistent request cap
+- What: Extra-thread capture mode with persistent request cap
+- Files: tools/capture_samples.py tests/test_capture.py DECISIONS_LOCAL.md
+- Tests: pytest tests/test_capture.py 12 passed
+- Decisions: D-024
+- Next: acquire lock, run --go --extra-thread (request 6 of 6)
+
+
+=== 4. Side effects of those requests that still exist on disk (names/sizes/times only; contents NOT read, they are secrets/raw pages) ===
+-rw-------  1 Tesla Tesla   1087 2026-10-17 19:37:07.720919075 +0300 <session file: login cookies>
+-rw-r--r--  1 Tesla Tesla   8192 2026-10-18 04:46:35.620541913 +0300 rate_limiter.db
+drwx------  2 Tesla Tesla   4096 2026-10-17 21:33:13.007850844 +0300 raw_html
+total 244
+drwxr-xr-x 2 Tesla Tesla  4096 Oct 17 19:45 .
+drwxr-xr-x 4 Tesla Tesla  4096 Oct 17 19:47 ..
+-rw-r--r-- 1 Tesla Tesla  5558 Oct 17 19:53 SANITIZATION_REPORT.txt
+-rw-r--r-- 1 Tesla Tesla 62441 Oct 17 19:53 list_page.html
+-rw-r--r-- 1 Tesla Tesla 59839 Oct 17 19:53 list_page_anonymous.html
+-rw-r--r-- 1 Tesla Tesla 11907 Oct 17 19:53 login_page.html
+-rw-r--r-- 1 Tesla Tesla 63773 Oct 17 19:53 thread_before_reply.html
+-rw-r--r-- 1 Tesla Tesla 27760 Oct 17 19:53 thread_leak_unlock.html
+
+=== 5. WHY my later 'real-host counter = 0' checks could not have caught this ===
+core/request_budget.py count_real(data_dir) reads <data_dir>/request_budget.db table real_host_requests and returns (0, None) when the file or the table does not exist (core/request_budget.py:160-170).
+build_claude/data/ contains NO request_budget.db (listing above shows only rate_limiter.db), so count_real(ROOT/'data') returned 0 BECAUSE THERE IS NO COUNTER THERE, not because it had counted zero requests.
+Every other request_budget.db found on disk has no real_host_requests table at all (query result, read-only):
+   build_claude/data/demo/request_budget.db -> no such table: real_host_requests
+   evidence/2026-10-23/dw_full_e2e_8h9uiyps/caps/request_budget.db -> no such table: real_host_requests
+   evidence/2026-10-23/dw_full_e2e_at7rf1ls/caps/request_budget.db -> no such table: real_host_requests
+   evidence/2026-10-23/dw_full_e2e_gcnf5wij/caps/request_budget.db -> no such table: real_host_requests
+   evidence/2026-10-23/dw_full_e2e_q1byvt2z/caps/request_budget.db -> no such table: real_host_requests
+   evidence/agents_full_e2e_2026-10-23/caps/request_budget.db -> no such table: real_host_requests
+   evidence/pilot_workflow_2026-10-23/data/request_budget.db -> no such table: real_host_requests
+   evidence/pilot_workflow_2026-10-23/image/data/request_budget.db -> no such table: real_host_requests
+   evidence/pilot_workflow_2026-10-23/rehearsal/data/request_budget.db -> no such table: real_host_requests
+
+=== 6. Other code paths that could reach the real host ===
+fetch_page/fetch_image_bytes refuse any non-loopback host unless data/PILOT_GATE_OPEN.flag (signed) is valid or the phase-6 capture mode is on (core/site_guard.py check_url_allowed). The gate was NEVER opened by me; the capture mode ran once (phase 6).
+git log lines about it:
+c151135 phase 6: extra thread capture mode (D-024)
+422cb46 phase 6: capture done, sanitizer URL fix, resanitize mode (D-023)
+22c2755 phase 6: sample capture tool and sanitizer, waiting for go (D-021)
+
+=== 7. Gate flags in data/ right now (ls) ===
+(none: no gate, pilot, blocked or kill flag file present)

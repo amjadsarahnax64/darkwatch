@@ -1,0 +1,33 @@
+--- ls zips
+222079625 /home/Tesla/DarkWebProject/evidence/agents_full_e2e_2026-10-23.zip
+551569 /home/Tesla/DarkWebProject/evidence/agents_full_e2e_2026-10-23_review.zip
+--- du small bundle
+184K
+--- chain tests collected
+30 tests collected in 0.16s
+--- config chain
+38:# Known text models in the ORIGINAL chain order of 04_LLM_MODELS.md (ultra, super, lightning, gpt-oss),
+41:    "nvidia/nemotron-3-ultra-550b-a55b",
+42:    "nvidia/nemotron-3-super-120b-a12b",
+43:    "nvidia/nemotron-3.5-lightning-30b-a3b",
+44:    "openai/gpt-oss-20b",
+52:LLM_PRIMARY = "nvidia/nemotron-3-super-120b-a12b"
+55:    "nvidia/nemotron-3-ultra-550b-a55b",
+56:    "nvidia/nemotron-3.5-lightning-30b-a3b",
+--- 8080 models listed
+{'models': [{'id': 'nvidia/nemotron-3-super-120b-a12b'}]}
+--- primary calls in chain log
+Counter({('nemotron-3-super-120b-a12b', 429): 9, ('nemotron-3-ultra-550b-a55b', 200): 9})
+--- discord dry-run lines
+3
+--- rehearsal rounds
+[(0, 3, 6, True, False), (1, 6, 5, True, False)]
+--- audit sections
+216:## Phase III audit (2026-10-22, auditor, read-only; run_pilot / open_pilot_gate / site_guard TTL / 2 test files)
+228:## Full-E2E task audit (2026-10-23, d387363..HEAD, read-only; no network/model calls)
+239:## Pre-pilot workflow task audit (2026-10-23, auditor, read-only, no network)
+--- scan report (evidence pack)
+{'scan_verdict': 'REVIEW', 'non_synthetic_hosts': ['di3cazmfhnrmckswjenj5innk5dfzu47'], 'emails_outside_synthetic_domains': ['alquds.edu.ps', 'birzeit.edu.ps', 'najah.edu.ps']}
+--- git state
+7669d50 RESUME: pre-pilot workflow task complete
+phase-1-done phase-10-done phase-11-done phase-12-done phase-12-hardened phase-12-hardened-2 phase-13-done phase-2-done phase-3-done phase-4-done phase-5-done phase-6-done phase-7-done phase-8-done phase-9-done 

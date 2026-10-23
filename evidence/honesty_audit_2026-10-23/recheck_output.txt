@@ -1,0 +1,30 @@
+== agents_full_e2e evidence (the 300-leak run) ==
+images: [(204,)]
+links total/retryable=1/rejected(q_ok=0,retryable=0)/darknet(q_kind onion,i2p)/benign: [(705, 325, 291, 89, 0)]
+link status/verdict: [('success', 'unknown', 705)]
+image_review: [('analysed', 183), ('rejected', 14), ('unreadable', 7)]
+integrity: [('ok',)]
+results.csv rows: 1229 Counter({'PASS': 1226, 'FAIL': 3})
+mismatches.csv: [('image:68', 'palestine_false_positive'), ('image:96', 'palestine_false_positive'), ('real:2', 'accuracy<0.97 (RTL column/separator order differs; content read correctly)')]
+palestine_signal: {'tp': 62, 'fp': 2, 'fn': 0, 'tn': 82, 'precision': 0.9688, 'recall': 1.0}
+caps: {'enqueued_total': 9, 'max_per_leak': 3, 'refused_logged': 91, 'used_before': 0, 'log_has_url': False}
+kill: {'killed_image_worker': True, 'after_kill_image_states': {'in_progress': 2, 'queued': 20, 'success': 8}, 'final_image_states': {'success': 30}, 'max_image_attempts': 2, 'image_rows': 30, 'link_rows': 1500, 'link_unfinished': 0, 'link_distinct': 1500}
+idempotency before==after: True
+real_sample: {'calls': 22, 'budget': 60, 'items': 20, 'outcomes': {'refusal_phrase': 1, 'answered': 21}, 'returned_names': ['GLM-5.3-Flash', 'MiMo-V2.6-Pro'], 'max_latency_s': 27.02}
+real_sample_calls.jsonl: 22 Counter({'answered': 21, 'refusal_phrase': 1}) call n=18: [{'n': 18, 'ts': '2026-10-23T03:14:58', 'asked_model': 'MiMo-V2.6-Pro', 'returned_model': 'MiMo-V2.6-Pro', 'http': 200, 'latency_s': 14.48, 'outcome': 'refusal_phrase', 'reply_chars': 23}]
+real:12 row: [('success', 'MiMo-V2.6-Pro', 1, 'purpose_preamble_used:MiMo-V2.6-Pro')]
+== pilot_workflow evidence ==
+results.csv rows: 48 Counter({('link', 'PASS'): 24, ('image', 'PASS'): 16, ('rehearsal', 'PASS'): 6, ('link', 'DEVIATION(explained)'): 2})
+mismatches.csv rows: 2
+checks: 33 all ok: True
+text_chain_real: {'calls': 18, 'outcomes': {'answered': 9, 'http_429': 9}, 'answered_by': ['nvidia/nemotron-3-ultra-550b-a55b'], 'max_latency_s': 44.65, 'pending_leaks': 0, 'degraded': 6}
+real_image: {'vision_calls': 4, 'text_calls': 7}
+link_kill: {'after_kill': {'in_progress': 9, 'queued': 140, 'success': 11}, 'final': [['success', 160, 160, 1]]}
+labels: [('nemotron-3-ultra-550b-a55b', 1, 'palestine'), ('nemotron-3-ultra-550b-a55b', 1, 'palestine'), ('nemotron-3-ultra-550b-a55b', 1, 'not_applicable'), ('nemotron-3-ultra-550b-a55b', 1, 'israel_only'), ('nemotron-3-ultra-550b-a55b', 1, 'not_applicable'), ('nemotron-3-ultra-550b-a55b', 1, 'palestine')]
+rehearsal labels: [('nvidia/nemotron-3-ultra-550b-a55b', 1, 'israel_only'), ('nvidia/nemotron-3-ultra-550b-a55b', 1, 'not_applicable'), ('nvidia/nemotron-3-ultra-550b-a55b', 1, 'palestine'), ('nvidia/nemotron-3-ultra-550b-a55b', 1, 'palestine'), ('nvidia/nemotron-3-ultra-550b-a55b', 1, 'palestine'), ('nvidia/nemotron-3-ultra-550b-a55b', 1, 'not_applicable')]
+rehearsal alerts: [(3,)]
+link db: benign/total, tier2: [(163, 186)] [('complete', 171), ('failed', 2), ('not_attempted', 10), ('partial', 3)]
+image db: kinds of status: [('failed', 0, 4), ('failed', 1, 1), ('success', 0, 11)]
+== fresh verify scripts ==
+ALL 20 CLAIMS PASS (exit 0 )
+ALL 20 CLAIMS PASS (exit 0 )
