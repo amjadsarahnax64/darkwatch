@@ -33,4 +33,8 @@
 - موديلات النص الاحتياطية: lightning (رد فاضي) وgpt-oss (timeout 90 ث) فشلوا بالتجربة الحقيقية الوحيدة، والأساسي رجّع 429 بكل المرات المسجلة؛ يعني اللي اشتغل فعلياً هو الـultra فقط (E8).
 
 ## 3. آخر نتائج الفحص الكامل (2026-10-23)
-تُملأ بعد التشغيل النهائي؛ انظر آخر مدخل بـ`PROGRESS.md` والتقرير النهائي.
+- الاختبارات الكاملة: **922 passed in 435.90s** (تشغيل واحد، `nice -n 10`).
+- `acceptance --upto 13`: **AUTO/HOOK 80 pass, 0 fail, 0 warn, 0 skip of 80**، MANUAL pending 37.
+- `acceptance --phase 13`: **22 pass, 0 fail, 0 warn, 0 skip of 22**، MANUAL pending 5.
+- `open_pilot_gate.py` جاف: كل الفحوص `[OK]`، ما انكتب شي.
+- `bash tools/make_evidence.sh`: ALL CHECKS PASS (20 + 20 + 19 ادعاء).

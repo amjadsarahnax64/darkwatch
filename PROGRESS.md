@@ -553,3 +553,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: tests/test_evaluate.py 7 passed; run on the synthetic evidence DB prints SYNTHETIC banner
 - Decisions: D-070 (phase 14 NOT started: preparation only, owner confirmation pending)
 - Next: docs/TESTING_EVIDENCE.md, PROFESSOR_UPDATE_NOTES.md
+
+## [2026-10-23 16:49] Phase 13 -- Owner-away order finished: D-069 login fix, D-070 evaluation prep, D-0
+- What: Owner-away order finished: D-069 login fix, D-070 evaluation prep, D-071 evidence index + professor notes; final gates
+- Files: docs/TESTING_EVIDENCE.md docs/PROFESSOR_UPDATE_NOTES.md docs/EVALUATION_PLAN.md tools/make_evidence.sh tools/evaluate.py RESUME.md
+- Tests: full suite 922 passed in 435.90s; acceptance --upto 13 80/80; --phase 13 22/22; make_evidence.sh ALL CHECKS PASS; gate dry run all [OK]
+- Decisions: D-069 D-070 D-071
+- Next: STOP: owner reviews (Arabic report)
