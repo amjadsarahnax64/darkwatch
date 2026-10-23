@@ -41,6 +41,11 @@ def run_checks(db_path, data_dir):
     flag = scheduler.scan_flags(data_dir)
     add("FAIL" if flag else "OK", f"stop flag: {flag}" if flag else "no BLOCKED.flag / KILL_*.flag")
     add("FAIL" if scheduler.lock_held(data_dir) else "OK", "a monitor is already running" if scheduler.lock_held(data_dir) else "no monitor running")
+    try:
+        total, historical, last = site_guard.ledger_total(data_dir)
+        add("OK", f"real-site request ledger readable: {total} contacts ever ({historical} historical, phase 6 on 2026-10-17); last: {last}")
+    except site_guard.LedgerError as exc:
+        add("FAIL", f"{exc}: run tools/backfill_real_site_ledger.py (the pilot refuses without the ledger)")
     n, _ = request_budget.count_real(data_dir)
     add("OK" if n == 0 else "WARN", f"requests to a real host so far: {n}")
     done = (Path(data_dir) / site_guard.DONE_FLAG).exists()

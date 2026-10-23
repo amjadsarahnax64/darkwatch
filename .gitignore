@@ -23,3 +23,9 @@ logs/
 # database backups (pre-migration copies) and the synthetic demo database
 data/backups/
 data/demo/
+
+data/real_site_requests.jsonl
+data/model_calls.jsonl
+data/*.jsonl
+data/image_review.lock
+data/capture_request_count.txt

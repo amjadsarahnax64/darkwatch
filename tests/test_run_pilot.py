@@ -93,6 +93,9 @@ def test_gate_is_closed_on_every_abnormal_exit(tmp_path, capsys):
 
 def test_real_mode_always_writes_pilot_done_even_if_the_gate_expired_mid_run(tmp_path, monkeypatch):
     site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    (tmp_path / "capture_request_count.txt").write_text("6")
+    from tools import backfill_real_site_ledger
+    backfill_real_site_ledger.main(["--data-dir", str(tmp_path)])             # real mode needs the ledger
     monkeypatch.setattr(run_pilot.preflight_window, "run_checks", lambda *a: [])
     fake = Fake()
     run_pilot.main(args(tmp_path), runner=fake)

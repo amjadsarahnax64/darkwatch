@@ -97,9 +97,10 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
         try:
             site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
                                          allow_login_post=allow_login_post)
-            site_guard.note_real_request(url, data_dir)
+            rid = site_guard.note_real_request(url, data_dir, method, "sample capture" if sample_mode else "page read")
             headers = {**request.headers, "accept-encoding": "identity"}  # no compression: the size on the wire is the real size
             response = route.fetch(max_redirects=0, headers=headers, timeout=NAV_TIMEOUT_MS)
+            site_guard.note_real_response(data_dir, rid, response.status)
             try:
                 _check_size(response)  # headers first (a compressed bomb is refused before its body is touched)
                 _check_size(response, response.body())  # chunked answers declare no length: judge the bytes in hand too
@@ -113,7 +114,7 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
                 site_guard.check_url_allowed(urljoin(url, location), "GET", data_dir=data_dir,
                                              sample_mode=sample_mode, allow_login_post=allow_login_post)
             route.fulfill(response=response)
-        except RealSiteRefused as exc:
+        except (RealSiteRefused, site_guard.LedgerError) as exc:
             if is_nav:
                 session.violations.append(str(exc))
             route.abort()
@@ -133,11 +134,12 @@ def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
     for _ in range(MAX_REDIRECT_HOPS + 1):
         site_guard.check_url_allowed(current, method, data_dir=data_dir, sample_mode=sample_mode,
                                      allow_login_post=allow_login_post)
-        site_guard.note_real_request(current, data_dir)
+        rid = site_guard.note_real_request(current, data_dir, method, "login/reply POST" if method == "POST" else "page read")
         if method == "POST":
             response = session.context.request.post(current, form=form, max_redirects=0, headers={"accept-encoding": "identity"})
         else:
             response = session.context.request.get(current, max_redirects=0, headers={"accept-encoding": "identity"})
+        site_guard.note_real_response(data_dir, rid, response.status)
         location = response.headers.get("location")
         if response.status in (307, 308) and method == "POST":
             if location:  # a hostile target is still reported as a guard refusal first
@@ -238,11 +240,13 @@ def fetch_image_bytes(url, *, session=None, session_path=None, data_dir=None, mo
     if own:
         session.__enter__()
     try:
-        site_guard.note_real_request(url, data_dir)
+        rid = site_guard.note_real_request(url, data_dir, "GET", "image fetch")
         try:
             response = session.context.request.get(url, max_redirects=0, headers={"accept-encoding": "identity"})
         except PlaywrightError as exc:
+            site_guard.note_real_response(data_dir, rid, None)
             raise SiteRequestError(_safe_error_text(exc)) from None
+        site_guard.note_real_response(data_dir, rid, response.status)
         monitor.check({"status": response.status, "url": url, "final_url": url, "html": "", "logged_in": logged_in})
         if response.status >= 400 or response.status in REDIRECT_STATUSES:
             raise HttpStatusError(f"HTTP {response.status}")

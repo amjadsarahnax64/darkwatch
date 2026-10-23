@@ -219,8 +219,71 @@ def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, al
     raise RealSiteRefused(f"non-loopback host {host!r} refused (no {GATE_FLAG}, no sample-capture mode)")
 
 
-def note_real_request(url, data_dir=None):
-    """Count a request that is about to go to a NON-loopback host (the owner can see the counter: it must be 0 before the pilot)."""
+LEDGER_NAME = "real_site_requests.jsonl"
+
+
+class LedgerError(RuntimeError):
+    """The real-site request ledger is missing / unreadable / not writable."""
+
+
+def ledger_path(data_dir=None):
+    return _base(data_dir) / LEDGER_NAME
+
+
+def ledger_append(data_dir, record):
+    """Append ONE json line (flock + fsync). Raises LedgerError if it cannot be written (callers then refuse the request: fail closed)."""
+    import fcntl
+    path = ledger_path(data_dir)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            fh.write(json.dumps(record, sort_keys=True) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(path, 0o600)
+    except OSError as exc:
+        raise LedgerError(f"real-site ledger not writable: {type(exc).__name__}") from None
+
+
+def ledger_read(data_dir=None):
+    """All records of the ledger. Raises LedgerError when the file is missing or any line is unreadable."""
+    path = ledger_path(data_dir)
+    if not path.is_file():
+        raise LedgerError(f"real-site ledger missing: {path.name}")
+    try:
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except (OSError, ValueError) as exc:
+        raise LedgerError(f"real-site ledger unreadable: {type(exc).__name__}") from None
+
+
+def ledger_total(data_dir=None):
+    """(total contacts, historical contacts, last request ts or None). A contact = one `request` record (historical ones included)."""
+    rows = ledger_read(data_dir)
+    req = [r for r in rows if r.get("event") == "request"]
+    return len(req), sum(1 for r in req if r.get("historical")), (max((r.get("ts") or "" for r in req), default=None) or None)
+
+
+def note_real_request(url, data_dir=None, method="GET", purpose="page read"):
+    """Count a request that is about to go to a NON-loopback host, in the budget DB AND in the append-only ledger (host only: never a URL, body or
+    text). Written BEFORE the request leaves; if the ledger cannot be written the request is refused. Returns the record id (None for loopback)."""
     from core import request_budget
-    if not is_loopback_host(urlparse(url or "").hostname):
-        request_budget.record_real(data_dir)
+    host = urlparse(url or "").hostname
+    if is_loopback_host(host):
+        return None
+    rid = secrets.token_hex(6)
+    ledger_append(data_dir, {"event": "request", "id": rid, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "phase": os.environ.get("DARKWATCH_LEDGER_PHASE", "live"),
+                             "purpose": purpose, "method": method, "host": (host or "")[:100], "historical": False})
+    request_budget.record_real(data_dir)
+    return rid
+
+
+def note_real_response(data_dir, rid, status):
+    """Second line of the ledger for a contact: the status CLASS only (2xx / 3xx / 4xx / 5xx / error)."""
+    if rid is None:
+        return
+    cls = f"{int(status) // 100}xx" if isinstance(status, int) and 100 <= status < 600 else "error"
+    try:
+        ledger_append(data_dir, {"event": "response", "id": rid, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "status_class": cls})
+    except LedgerError:
+        pass            # the REQUEST line already exists; a missing status class never blocks anything

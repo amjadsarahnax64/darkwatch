@@ -32,6 +32,14 @@ def refusals(args, data_dir):
         out.append("--rehearsal only works against a loopback (mock) base url")
     if args.rehearsal and site_guard.gate_open(data_dir) and data_dir == config.DATA_DIR.resolve():
         out.append("--rehearsal refused: the REAL gate is open in this data dir (a rehearsal would close it); use a temp --data-dir")
+    try:
+        total, historical, last = site_guard.ledger_total(data_dir)
+        print(f"real-site request ledger: {total} contacts so far ({historical} historical from phase 6, 2026-10-17); last: {last}")
+    except site_guard.LedgerError as exc:
+        if real:
+            out.append(f"{exc} - run tools/backfill_real_site_ledger.py first")
+        else:
+            print(f"(rehearsal) {exc}")
     if real and not site_guard.gate_open(data_dir):
         out.append("the pilot gate is not open (or expired after 6 h): the owner opens it with tools/open_pilot_gate.py --open")
     if (data_dir / site_guard.DONE_FLAG).exists():
