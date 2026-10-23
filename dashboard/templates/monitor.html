@@ -16,7 +16,10 @@
 <tr><td>Interval</td><td>{{ interval }} s +- {{ jitter }}% (random each cycle)</td></tr>
 <tr><td>Backfill checkpoint (last page)</td><td>{{ backfill_page }}</td></tr>
 <tr><td>Backfill progress / ETA</td><td dir="auto">{{ eta }}</td></tr>
-<tr><td>Requests to a real (non-loopback) host</td><td>{{ real_n }}{% if real_n %} - must be 0 before the pilot gate is opened{% endif %}</td></tr>
+{% if real.available %}<tr><td>Real-site contacts, historical</td><td>{{ real.historical }} (phase 6, 2026-10-17)</td></tr>
+<tr><td>Pilot document reads (the unit of the caps)</td><td>{{ real.pilot_documents }} / {{ real.pilot_cap }}{% if real.pilot_done %} - pilot finished (PILOT_DONE.flag){% endif %}</td></tr>
+<tr><td>Ledger request lines since then</td><td>{{ real.requests }} = {{ real.documents }} document(s) + {{ real.subresources }} sub-resource request(s) (css / js a browser loads with each page, about 15 per page){% if real.inferred %}; the type is recorded from D-072 on, so this split is inferred{% endif %}{% if real.tripwires %}; {{ real.tripwires }} tripwire(s) fired{% endif %}</td></tr>
+{% else %}<tr><td>Requests to a real (non-loopback) host</td><td>{{ real_n }} (ledger unavailable)</td></tr>{% endif %}
 </table>
 <h3>Last cycle result</h3>
 {% if last %}<table class="kv">{% for key, value in last.items() %}<tr><td dir="ltr">{{ key }}</td><td dir="auto">{{ value }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No cycle yet.</p>{% endif %}

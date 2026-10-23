@@ -5,6 +5,7 @@ Three tiers: raw_leaks (immutable scraped values) -> leaks + leak_analysis (+ su
 creates them (loaded BY PATH under unique module names, never imported normally).
 """
 import importlib.util
+import logging
 import os
 import sqlite3
 import tempfile
@@ -12,6 +13,8 @@ import time
 from pathlib import Path
 
 from core import config
+
+log = logging.getLogger(__name__)
 
 DB_PATH = config.DATA_DIR / "darkwatch.db"
 BUSY_TIMEOUT_MS = 30000
@@ -181,13 +184,62 @@ WHERE a.id = (SELECT id FROM leak_analysis WHERE leak_id = l.id ORDER BY analyze
 """
 
 
+_WARNED_PERMS = set()
+
+
+def _side_files(path):
+    return [Path(path), Path(str(path) + "-wal"), Path(str(path) + "-shm")]
+
+
+def permission_report(db_path=None):
+    """[(file name, octal mode)] of the database file and its -wal / -shm that are broader than 0600 (D-078: they hold real leak text)."""
+    out = []
+    for f in _side_files(db_path or DB_PATH):
+        try:
+            mode = f.stat().st_mode & 0o777
+        except OSError:
+            continue
+        if mode & 0o177:
+            out.append((f.name, oct(mode)))
+    return out
+
+
+def _secure_files(path):
+    """Create the database (and its -wal) with mode 0600 BEFORE sqlite does, and tighten anything broader, warning once per path per process."""
+    path = Path(path)
+    for f in (path, Path(str(path) + "-wal")):
+        if not f.exists():
+            try:
+                os.close(os.open(f, os.O_CREAT | os.O_RDWR, 0o600))
+            except OSError:
+                pass
+    broader = permission_report(path)
+    if broader:
+        failed = []
+        for f in _side_files(path):
+            try:
+                if f.exists():
+                    os.chmod(f, 0o600)
+            except OSError:
+                failed.append(f.name)
+        if str(path) not in _WARNED_PERMS:
+            _WARNED_PERMS.add(str(path))
+            log.warning("database files were broader than 0600 (%s): %s", ", ".join(f"{n} {m}" for n, m in broader),
+                        "could not tighten " + ", ".join(failed) if failed else "tightened to 0600")
+
+
 def connect(db_path=None):
-    """Open a connection with WAL, busy_timeout and foreign keys."""
-    conn = sqlite3.connect(str(db_path or DB_PATH), timeout=BUSY_TIMEOUT_MS / 1000)
+    """Open a connection with WAL, busy_timeout and foreign keys. The database files are 0600 (created so; tightened with a warning when found broader)."""
+    target = str(db_path or DB_PATH)
+    if target != ":memory:" and not target.startswith("file:"):
+        _secure_files(target)
+    conn = sqlite3.connect(target, timeout=BUSY_TIMEOUT_MS / 1000)
     conn.row_factory = sqlite3.Row
     conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    if target != ":memory:" and not target.startswith("file:"):
+        _secure_files(target)          # the -shm exists now
     return conn
 
 
@@ -312,6 +364,7 @@ def migrate_if_needed(db_path=None, backup_dir=None):
     folder = Path(backup_dir) if backup_dir else path.parent / "backups"
     folder.mkdir(parents=True, exist_ok=True)
     backup = folder / f"{path.stem}-premigration-{time.strftime('%Y%m%d-%H%M%S')}.db"
+    os.close(os.open(backup, os.O_CREAT | os.O_RDWR, 0o600))      # created 0600, never briefly world-readable
     src, dst = sqlite3.connect(f"file:{path}?mode=ro", uri=True), sqlite3.connect(str(backup))
     try:
         src.backup(dst)  # consistent copy even while another process has the database open

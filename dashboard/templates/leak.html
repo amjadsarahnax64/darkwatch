@@ -6,7 +6,7 @@
 <tr><td>author</td><td dir="auto">{{ leak.actor }}</td></tr>
 <tr><td>published</td><td>{{ leak.published_at }}</td></tr>
 <tr><td>origin</td><td>{{ leak.origin }}</td></tr>
-<tr><td>reply status</td><td>{{ leak.hidden_content_status }} {% if leak.reply_layer %}(layer: {{ leak.reply_layer }}){% endif %}</td></tr>
+<tr><td>reply status</td><td>{{ leak.hidden_content_status }} {% if leak.reply_layer %}(layer: {{ leak.reply_layer }}){% endif %}{% if hidden_ph(leak.description, leak.hidden_content_status) %} <strong>hidden content (needs reply to reveal)</strong>: the site shows only a notice; nothing was analysed by a model{% endif %}</td></tr>
 <tr><td>source page (plain text, not a link)</td><td dir="ltr"><code>{{ leak.raw_url }}</code></td></tr>
 <tr><td>download link (plain text, never opened)</td><td dir="ltr"><code>{{ leak.download_link }}</code></td></tr>
 {% if leak.needs_manual_attention %}<tr><td>needs attention</td><td dir="auto">{{ leak.reply_note }}</td></tr>{% endif %}

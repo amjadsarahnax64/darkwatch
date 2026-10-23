@@ -59,6 +59,8 @@ def run_checks(db_path, data_dir):
     if Path(db_path).is_file():
         gaps = db.schema_gaps(db_path)
         add("FAIL" if gaps else "OK", f"database schema gaps: {gaps}" if gaps else "database schema is current")
+        broad = db.permission_report(db_path)
+        add("WARN" if broad else "OK", f"database files broader than 0600 (they hold real leak text): {broad}; opening them with the project code tightens them" if broad else "database files are 0600")
     else:
         add("WARN", f"database {db_path} does not exist yet (created at the first start)")
     used = request_budget.total_used(data_dir, "pilot")

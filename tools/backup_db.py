@@ -24,6 +24,7 @@ NAMES = {"darkwatch": "darkwatch.db", "request_budget": "request_budget.db"}
 
 def _copy(src, dst):
     source = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=60)
+    os.close(os.open(dst, os.O_CREAT | os.O_RDWR, 0o600))      # created 0600, never briefly world-readable (D-078)
     target = sqlite3.connect(str(dst))
     try:
         source.backup(target)
@@ -76,7 +77,8 @@ def restore(backup, target_dir):
     dst = target_dir / NAMES[prefix]
     if dst.exists():
         raise FileExistsError(f"{dst} exists: restore goes to an empty folder")
-    shutil.copy2(backup, dst)
+    os.close(os.open(dst, os.O_CREAT | os.O_RDWR, 0o600))
+    shutil.copyfile(backup, dst)
     os.chmod(dst, 0o600)
     check = sqlite3.connect(str(dst))
     try:

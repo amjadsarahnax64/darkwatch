@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from core import block_detector, checkpoints, config, geo, llm_client, palestine_pipeline, reply_filter, watchlist
+from core import hidden_placeholder, block_detector, checkpoints, config, geo, llm_client, palestine_pipeline, reply_filter, watchlist
 from core.live_monitor import MonitorStop
 from core.llm_client import LLMContentError, LLMUnavailableError
 
@@ -206,13 +206,16 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
     pass_type 'full' = the FULL text of a revealed leak (visible + hidden part): evidence required, no reply decision.
     reanalysis_of = the degraded analysis row (D-064): ONLY the primary model is asked, and the result is UPGRADE-ONLY (a lower label is never stored)."""
     call = call or llm_client.call_llm
-    match = watchlist.match(f"{leak['title'] or ''}\n{leak['description'] or ''}"[:MAX_MATCH_CHARS], entries)
-    messages = build_messages(leak["title"] or "", leak["description"] or "", match)
+    if pass_type == "preliminary" and reanalysis_of is None and hidden_placeholder.only_placeholder(leak["title"], leak["description"]):
+        return analyze_placeholder_only(conn, leak, entries)      # D-077: the post is the site's "hidden content" notice: nothing to analyse, no model call
+    body = hidden_placeholder.strip(leak["description"] or "")    # the placeholder is never sent to a model as if it were content
+    match = watchlist.match(f"{leak['title'] or ''}\n{body}"[:MAX_MATCH_CHARS], entries)
+    messages = build_messages(leak["title"] or "", body, match)
     if pass_type == "full":
         messages[0] = {"role": "system", "content": SYSTEM_PROMPT + " This is the FULL pass over the complete text including the part revealed by a "
                                                                  "reply: re-check the Israel signal too. `evidence` is MANDATORY: a short VERBATIM quote from the post."}
     chosen = model or config.llm_text_chain()[0]
-    full_text = f"{leak['title'] or ''}\n{leak['description'] or ''}" if pass_type == "full" else None
+    full_text = f"{leak['title'] or ''}\n{body}" if pass_type == "full" else None
     try:
         # real leak text: allow-listed models only (D-017); an unusable (invalid JSON / fields) answer moves on to the next model of the chain (D-064)
         extra = {"chain": [chosen]} if reanalysis_of is not None else {}
@@ -226,7 +229,7 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
     except Exception as exc:  # noqa: BLE001
         return Outcome("failed", leak["id"], reason=type(exc).__name__)
     try:
-        data = parse_analysis(reply, text=f"{leak['title'] or ''}\n{leak['description'] or ''}" if pass_type == "full" else None)
+        data = parse_analysis(reply, text=f"{leak['title'] or ''}\n{body}" if pass_type == "full" else None)
     except AnalysisFailed as exc:
         return Outcome("failed", leak["id"], reason=str(exc))
     israel_flag = data["israel_signal_flag"] or bool(match.context.israel_signals)  # an explicit mention in the text counts
@@ -258,7 +261,7 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
     if label == geo.PALESTINE:  # automatic, no manual condition (preliminary or full); other labels end silently
         try:
             pcall = (lambda m, *x, **k: call(m, *x, **{**k, "chain": [m]})) if reanalysis_of is not None else call      # a re-check asks ONLY the primary, deep part included
-            pipeline = palestine_pipeline.run_pipeline(conn, leak, f"{leak['title'] or ''}\n\n{leak['description'] or ''}",
+            pipeline = palestine_pipeline.run_pipeline(conn, leak, f"{leak['title'] or ''}\n\n{body}",
                                                        severity_score=data.get("severity_score"), call=pcall, model=model or (config.llm_primary() if reanalysis_of is not None else None))
         except _STOP:
             raise
@@ -280,6 +283,27 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
     if reanalysis_of is None or (leak["hidden_content_status"] in ("pending", reply_filter.ARCHIVED) and decision.status == reply_filter.QUEUED):    # re-analysis may only upgrade
         reply_filter.apply_decision(conn, leak["id"], decision)
     return Outcome("analyzed", leak["id"], label, decision, pipeline["deep"] if pipeline else "")
+
+
+def analyze_placeholder_only(conn, leak, entries):
+    """D-077: a post that is only the site's hidden-content placeholder (plus a title). NO model is called: the title and the little visible text are judged by CODE
+    (watchlist + strong Palestinian signals), the analysis row says so (category 'hidden content only', model NULL, needs_reanalysis 0), and the usual reply decision
+    is taken (a confirmed watchlist name or a hint queues it; otherwise it is archived). A code-only judgement never labels a leak `palestine`: the label is `ambiguous`
+    when a strong Palestinian signal is present (fail toward caution, logged for review) and `not_applicable` otherwise. Idempotent: a leak that already has a
+    preliminary analysis is left alone."""
+    if conn.execute("SELECT 1 FROM leak_analysis WHERE leak_id = ? AND pass_type = 'preliminary' LIMIT 1", (leak["id"],)).fetchone():
+        return Outcome("analyzed", leak["id"], None, None, "already analysed")
+    visible = hidden_placeholder.remainder(leak["title"], leak["description"])
+    match = watchlist.match(f"{leak['title'] or ''}\n{visible}"[:MAX_MATCH_CHARS], entries)
+    label = geo.AMBIGUOUS if (match.confirmed or match.context.strong_signals) else geo.NOT_APPLICABLE
+    data = {"category": "hidden content only", "palestine_confidence": 0.0, "israel_signal_flag": False, "israel_signal_confidence": None, "geo": label,
+            "matched": match.confirmed, "model": None,
+            "summary": "only the site's hidden-content notice was posted: nothing to analyse, the model was NOT called; title judged by code only",
+            "evidence": ", ".join(match.confirmed[:5] + match.context.strong_signals[:5]) or None}
+    _insert_analysis(conn, leak["id"], data, "preliminary")
+    decision = reply_filter.decide(match, label, "low")
+    reply_filter.apply_decision(conn, leak["id"], decision)
+    return Outcome("analyzed", leak["id"], label, decision, "hidden content only")
 
 
 LABEL_RANK = {geo.NOT_APPLICABLE: 0, geo.ISRAEL_ONLY: 1, geo.AMBIGUOUS: 2, geo.PALESTINE: 3}

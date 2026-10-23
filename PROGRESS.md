@@ -574,3 +574,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: suite 943 passed twice (774 s, 802 s); acceptance --upto 13 80/80; --phase 13 21/22 (G14: one unidentified flaky failure, then a 900 s timeout under CPU load from non-DarkWatch processes)
 - Decisions: none
 - Next: owner reruns --phase 13 on an idle machine
+
+## [2026-10-24 01:46] Phase 13 -- D-077..D-079: hidden-content placeholder (text), Monitor wording, 0600
+- What: D-077..D-079: hidden-content placeholder (text), Monitor wording, 0600 database files, PILOT_RESULT.md
+- Files: core/hidden_placeholder.py core/leak_analyzer.py core/db.py core/site_guard.py dashboard/ tools/reevaluate_hidden.py tools/backup_db.py tools/preflight_window.py docs/PILOT_RESULT.md tests/test_hidden_and_perms.py
+- Tests: tests/test_hidden_and_perms.py 26 passed; full suite next
+- Decisions: D-077 D-078 D-079
+- Next: full suite once, acceptance --upto 13 and --phase 13, STOP

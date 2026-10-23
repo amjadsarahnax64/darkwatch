@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from core import alert_states, backfill_eta, block_detector, checkpoints, config, db, request_budget, reply_variants, scheduler, site_guard
+from core import alert_states, backfill_eta, block_detector, checkpoints, config, db, hidden_placeholder, request_budget, reply_variants, scheduler, site_guard
 from adapters.darkforums import reply, selectors
 
 PAGE_SIZE = 50
@@ -38,6 +38,7 @@ def create_app(db_path=None, data_dir=None, port=None):
     app.config["CSRF_SECRET"] = secrets.token_bytes(32)
     app.config["EXPECTED_PORT"] = port
     app.jinja_env.autoescape = True
+    app.jinja_env.globals["hidden_ph"] = lambda text, status: status != "revealed" and hidden_placeholder.detect(text)    # D-077: the site's placeholder is still the only text
     app.jinja_env.finalize = lambda value: value.replace("\x00", "") if isinstance(value, str) else value  # no raw NUL bytes in the HTML
 
     @contextmanager
@@ -191,7 +192,7 @@ def create_app(db_path=None, data_dir=None, port=None):
         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         with read() as c:
             total = c.execute(f"SELECT COUNT(*) FROM leaks l {where}", args).fetchone()[0]
-            rows = c.execute(f"SELECT l.id, l.title, l.actor, l.published_at, l.origin, l.hidden_content_status, l.needs_manual_attention, "
+            rows = c.execute(f"SELECT l.id, l.title, l.actor, l.published_at, l.origin, l.hidden_content_status, l.needs_manual_attention, l.description, "
                              f"(SELECT geo_classification FROM leak_analysis a WHERE a.leak_id = l.id ORDER BY a.analyzed_at DESC, a.id DESC LIMIT 1) AS geo "
                              f"FROM leaks l {where} ORDER BY l.id DESC LIMIT ? OFFSET ?", [*args, PAGE_SIZE, offset]).fetchall()
         return render_template("leaks.html", rows=rows, total=total, page=page, pages=max(1, -(-total // PAGE_SIZE)),
@@ -285,7 +286,8 @@ def create_app(db_path=None, data_dir=None, port=None):
                 last = {"result": str(last)[:300]}
         used_hour, used_day = request_budget.usage(app.config["DATA_DIR"])
         real_n, real_last = request_budget.count_real(app.config["DATA_DIR"])
-        return render_template("monitor.html", s=state, last=last, backfill_page=backfill_page, eta=eta, real_n=real_n, used_hour=used_hour, used_day=used_day,
+        real = site_guard.real_site_summary(app.config["DATA_DIR"])
+        return render_template("monitor.html", s=state, last=last, backfill_page=backfill_page, eta=eta, real_n=real_n, real=real, used_hour=used_hour, used_day=used_day,
                                caps={"hour": config.READ_MAX_PER_HOUR, "day": config.READ_MAX_PER_DAY},
                                interval=config.LIVE_INTERVAL_SECONDS, jitter=int(config.LIVE_JITTER * 100))
 

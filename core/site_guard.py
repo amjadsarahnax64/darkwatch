@@ -298,6 +298,28 @@ def ledger_breakdown(data_dir=None):
             "tripwires": sum(1 for r in rows if r.get("event") == "tripwire")}
 
 
+def real_site_summary(data_dir=None):
+    """D-077 (Monitor page): the real-site contact numbers, each named for what it is. Never raises (a missing ledger gives available=False).
+    historical = the phase-6 contacts of 2026-10-17; requests = every other ledger request line; documents = the pilot's DOCUMENT reads (the counter the caps use);
+    subresources = typed non-document lines when the type was recorded (D-072 on), otherwise requests - documents (inferred: css / js a browser loads with a page)."""
+    from core import request_budget
+    try:
+        total, historical, last = ledger_total(data_dir)
+        b = ledger_breakdown(data_dir)
+    except LedgerError:
+        return {"available": False}
+    requests = total - historical
+    pilot_docs = request_budget.total_used(data_dir, "pilot")
+    typed_other = sum(n for t, n in b["by_type"].items() if t not in ("document", "unknown"))
+    if b["documents"] or typed_other:
+        documents, subs, inferred = b["documents"], typed_other, False
+    else:
+        documents, subs, inferred = pilot_docs, max(0, requests - pilot_docs), True
+    return {"available": True, "historical": historical, "requests": requests, "documents": documents, "subresources": subs, "inferred": inferred,
+            "pilot_documents": pilot_docs, "pilot_cap": config.PILOT_MAX_REQUESTS, "tripwires": b["tripwires"], "last": last,
+            "pilot_done": (_base(data_dir) / DONE_FLAG).exists()}
+
+
 def note_real_response(data_dir, rid, status):
     """Second line of the ledger for a contact: the status CLASS only (2xx / 3xx / 4xx / 5xx / error)."""
     if rid is None:
