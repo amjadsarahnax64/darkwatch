@@ -29,7 +29,7 @@ class LLMUnavailableError(Exception):
     """Every model in the chain failed (3 attempts each) or was skipped as unhealthy."""
 
 
-NO_RETRY_KINDS = ('not_found', 'payment')
+NO_RETRY_KINDS = ('not_found', 'payment', 'rate_limit')     # a 429 is not retried on the same model (its cooldown starts, the chain moves on at once)
 
 
 INTERRUPT = None  # set by the monitor: a callable that raises MonitorStop / BlockedError when a stop was requested (L4-07)

@@ -58,9 +58,9 @@ def test_first_model_answers(health):
 
 
 @pytest.mark.parametrize("down,answers,expected_order", [
-    ({P: http(429)}, U, [P, P, P, U]),
-    ({P: http(429), U: http(503)}, L, [P, P, P, U, U, U, L]),
-    ({P: http(429), U: http(503), L: requests.Timeout("t")}, G, [P] * 3 + [U] * 3 + [L] * 3 + [G]),
+    ({P: http(429)}, U, [P, U]),                       # D-066: a 429 is never retried on the same model
+    ({P: http(429), U: http(503)}, L, [P, U, U, U, L]),
+    ({P: http(429), U: http(503), L: requests.Timeout("t")}, G, [P] + [U] * 3 + [L] * 3 + [G]),
 ])
 def test_fallback_walks_the_chain_in_order_without_skipping(health, down, answers, expected_order):
     s = Script({**down, answers: "reply"})

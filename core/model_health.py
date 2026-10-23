@@ -6,7 +6,7 @@ Thresholds are PROPOSED (spec OPEN-8, not confirmed by the owner), modelled on t
   kind        strikes  cooldown
   not_found     2      30 min   (404)
   payment       3      30 min   (402)
-  rate_limit    2      60 s     (429)
+  rate_limit    1      30, 60, 120, then 180 s MAX (429; progressive, D-066; reset by the first success)
   server        3      2 min    (5xx)
   timeout       3      2 min
   connection    3      2 min
@@ -20,8 +20,10 @@ from core import db
 
 log = logging.getLogger(__name__)
 
+RATE_LIMIT_STEPS = (30, 60, 120, 180)      # D-066 (owner): progressive cooldown after a 429, CAPPED AT 3 MINUTES, reset by the first success
+
 POLICY = {  # kind: (strikes, cooldown seconds)
-    "not_found": (2, 1800), "payment": (3, 1800), "rate_limit": (2, 60),
+    "not_found": (2, 1800), "payment": (3, 1800), "rate_limit": (1, 30),
     "server": (3, 120), "timeout": (3, 120), "connection": (3, 120), "other": (5, 300),
 }
 
@@ -60,6 +62,8 @@ class ModelHealth:
 
         def update(row):
             failures = (row["consecutive_failures"] if row else 0) + 1
+            if kind == "rate_limit":              # the n-th consecutive failure waits RATE_LIMIT_STEPS[n-1], never more than the last step (180 s)
+                return failures, "unhealthy", self.now() + RATE_LIMIT_STEPS[min(failures, len(RATE_LIMIT_STEPS)) - 1], error[:200]
             if failures >= strikes:
                 return failures, "unhealthy", self.now() + cooldown, error[:200]
             return failures, "healthy", 0.0, error[:200]
