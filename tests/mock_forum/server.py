@@ -41,25 +41,61 @@ def render_list(page, total_pages, per_page=THREADS_PER_PAGE, offset=0):
             f"<table>{''.join(rows)}</table></body></html>")
 
 
-def render_thread(tid, locked=False, revealed=False):
+# Content variants (opt-in with /__mock/control {"variants": true}): 8 SYNTHETIC posts, Arabic / English / mixed, Palestinian and not. Each has an image with matching text and links.
+VARIANTS = [
+    ("Ramallah telecom customers", "Leak of subscribers of a Ramallah telecom company. Fields: name, phone, e-mail, city.", ["Layla Haddad | 0599555101 | Ramallah", "Omar Nassar | 0568555202 | Ramallah"],
+     ["https://docs.example-host.invalid/guide.html", "https://bit.ly/3Ram001"]),
+    ("قاعدة بيانات عملاء بنك في نابلس", "تسريب بيانات عملاء بنك في نابلس: الاسم، الهاتف، الايبان.", ["IBAN PS92PALS000000000400123456780 | 0569876543 | نابلس"],
+     ["http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion/dump", "https://files.example-host.invalid/bank.zip"]),
+    ("Texas online shop dump", "Fresh dump of an online shop in Austin Texas: 80k rows, emails, hashed passwords.", ["John Doe | john@example-mail.test | Austin Texas", "order 4821 | card 4000 0012 3456 7899"],
+     ["https://shop.example-host.invalid/p?id=7&utm_source=x"]),
+    ("Employees list - قائمة موظفين", "Employees with salaries - قائمة الموظفين. Phones 052-1234567 and 054-7654321, Tel Aviv.", ["Dana Levi | 052-1234567 | Tel Aviv", "Moti Cohen | 054-7654321 | Haifa"],
+     ["http://192.168.1.10/router", "https://example-host.invalid/redirect?url=http://evil.example-host.invalid/"]),
+    ("بيانات فندق في الرياض", "سجلات حجوزات فندق في الرياض: جوازات، ايميلات، مبالغ.", ["محمد العتيبي | 0501234567 | الرياض"], ["https://hotel.example-host.invalid/records"]),
+    ("جامعة بيرزيت - بيانات طلاب / students", "بيانات طلاب جامعة بيرزيت: الاسم، البريد student1@birzeit.edu.ps، الكلية.", ["Rana Odeh | student1@birzeit.edu.ps | Birzeit"],
+     ["https://mirror.example-host.invalid/students.csv", "http://xn--pple-43d.example-host.invalid/login"]),
+    ("Gaza clinic patients", "Patient records of a clinic in Gaza with ID numbers and phones 0599123456.", ["Sami Qasem | 0599123456 | Gaza", "Hala Taha | 0568001122 | Rafah"], ["https://paste.example-host.invalid/abc"]),
+    ("Dubai hotel group", "Booking records from a hotel group in Dubai: passports, e-mails, nights.", ["Karim Odeh | karim@example-mail.test | Dubai"], ["https://hotel2.example-host.invalid/b"]),
+]
+
+
+def variant_png(tid):
+    import io
+    from PIL import Image, ImageDraw, ImageFont
+    title, _body, lines, _links = VARIANTS[int(tid) % len(VARIANTS)]
+    arabic = any("\u0600" <= ch <= "\u06ff" for ch in "".join(lines))
+    font = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf" if arabic else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 30)
+    img = Image.new("RGB", (1000, 60 + 55 * len(lines)), "white")
+    d = ImageDraw.Draw(img)
+    for i, line in enumerate(lines):
+        d.text((30, 30 + i * 55), line, fill="black", font=font)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def render_thread(tid, locked=False, revealed=False, variants=False):
     extra = ""
     if locked and not revealed:
         extra = "<div class='hidden-lock'>Reply to this thread to see the hidden content.</div>"
     elif revealed:
         extra = (f"<div class='hidden-content'><span>Hidden part: credentials sample</span> <a href='http://example.invalid/hidden/{tid}.zip'>mirror</a> "
                  f"<img class='mycode_img' src='/hidden_{tid}.png'> see http://example.invalid/hidden-more</div>")
+    v_title, v_body, v_links = (None, None, None)
+    if variants and str(tid).isdigit():
+        v_title, v_body, _lines, v_links = VARIANTS[int(tid) % len(VARIANTS)]
     return (
         "<html><head><title>Synthetic thread</title></head><body>"
         "<div class='thread-info__thread'><span class='thread-info__name rounded'><strong>"
-        f"<span class='rf_tprefix'>DATABASE</span>Synthetic thread {tid}</strong></span></div>"
+        f"<span class='rf_tprefix'>DATABASE</span>{v_title or 'Synthetic thread ' + str(tid)}</strong></span></div>"
         f"<div class='post classic' id='post_{tid}1'><div class='post_author'><div class='post_user-profile'>"
         f"<a href='User-synth-{tid}'><span class='memrpc'>synth{tid}</span></a></div></div>"
         "<div class='post_content'><div class='post_head'><span class='post_date'>"
         "<span title='14-10-26, 02:12 AM'>8 minutes ago</span></span></div>"
         f"<div class='post_body scaleimages' id='pid_{tid}1'><img class='mycode_img' src='/leak_{tid}.png' width='500'>"
-        f"<br><span class='mycode_b'>Records: 1200</span><br>"
+        f"<br><span class='mycode_b'>Records: 1200</span><br>" + (f"<div>{escape(v_body)}</div>" + "".join(f"<a href='{escape(u)}'>link</a> " for u in v_links) if v_body else "") +
         "<div class='codeblock'><div class='title'>Sample</div><div class='body'><code>id,name,phone\n1,alice,0599000000</code></div></div>"
-        "<a href='http://example.invalid/dl/file.zip'>download</a> see http://example.invalid/more</div>" + extra + "</div></div>"
+        + ("<a href='http://example.invalid/dl/file.zip'>download</a> see http://example.invalid/more" if not v_body else "") + "</div>" + extra + "</div></div>"
         f"<form action='newreply.php?tid={tid}&processed=1' method='post'><input type='hidden' name='my_post_key' value='tok-abc123'>"
         f"<input type='hidden' name='tid' value='{tid}'><textarea name='message'></textarea><input type='submit'></form>"
         "</body></html>")
@@ -159,7 +195,7 @@ def create_app(username="mockuser", credential="mock-credential-1"):
     @protected
     def real_thread(tid):
         locked = tid.isdigit() and int(tid) % 5 == 0  # every 5th thread hides content until the visitor replies
-        return render_thread(tid, locked=locked, revealed=locked and (request.cookies.get("mock_sid"), tid) in state["replied"])
+        return render_thread(tid, locked=locked, revealed=locked and (request.cookies.get("mock_sid"), tid) in state["replied"], variants=state.get("variants", False))
 
     @app.post("/newreply.php")
     @protected
@@ -185,13 +221,15 @@ def create_app(username="mockuser", credential="mock-credential-1"):
 
     @app.get("/leak_<name>.png")
     def image(name):
+        if state.get("variants") and name.isdigit():
+            return make_response(variant_png(name), 200, {"Content-Type": "image/png"})
         return make_response(b"\x89PNG", 200, {"Content-Type": "image/png"})
 
     # ---- test-only control -------------------------------------------------------------------
     @app.post("/__mock/control")
     def control():
         data = request.get_json(force=True)
-        for key in ("mode", "total_pages", "offset"):
+        for key in ("mode", "total_pages", "offset", "variants"):
             if key in data:
                 state[key] = data[key]
         if data.get("expire_sessions"):

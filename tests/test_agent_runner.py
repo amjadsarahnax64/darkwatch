@@ -318,3 +318,23 @@ def test_a_leak_id_that_is_a_synthetic_leaks_external_id_is_not_real_but_an_unkn
     conn.execute("INSERT INTO leak_images (leak_id, found_in, image_path, discovered_at) VALUES ('NOPE', 'visible', ?, 1.0)", (str(png),))
     conn.commit()
     assert agent_runner.real_images_pending(str(tmp_path / "darkwatch.db")) == 1
+
+
+def test_link_wrapper_prefixes_only_the_link_worker_command(conn, tmp_path, monkeypatch):
+    seen = {}
+    fake = lambda cmd, **k: seen.setdefault(len(seen), cmd) and __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
+    monkeypatch.setenv("DARKWATCH_LINK_WRAPPER", "unshare -rn")
+    agent_runner.run_worker("link", str(tmp_path / "d.db"), data_dir=tmp_path, runner=fake)
+    agent_runner.stats("image", str(tmp_path / "d.db"), data_dir=tmp_path, runner=fake)
+    assert seen[0][:2] == ["unshare", "-rn"] and "python" in seen[0][2] and "tools/worker.py" in seen[0]
+    assert seen[1][0] != "unshare"
+
+
+def test_discord_dryrun_sends_nothing_and_does_not_read_dotenv(tmp_path, monkeypatch):
+    from core import discord_notify
+    f = tmp_path / "d.txt"
+    monkeypatch.setenv("DARKWATCH_DISCORD_MODE", "dryrun")
+    monkeypatch.setenv("DARKWATCH_DISCORD_DRYRUN_FILE", str(f))
+    monkeypatch.setattr(discord_notify.requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+    monkeypatch.setattr(discord_notify, "load_dotenv", lambda *a, **k: (_ for _ in ()).throw(AssertionError(".env read")))
+    assert discord_notify.send_alert_status("hello") == (True, "dry-run") and f.read_text().strip() == "hello"

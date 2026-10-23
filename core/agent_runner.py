@@ -190,6 +190,10 @@ def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None,
         strict = _guard_real_images(agent, db_path, args, data_dir)
     root = agent_root(agent)
     cmd = [worker_python(), "tools/worker.py", "--db", str(db_path), *args]
+    wrapper = os.environ.get("DARKWATCH_LINK_WRAPPER", "").strip() if agent == "link" else ""
+    if wrapper:                                  # e.g. `unshare -rn` (no network at all) or tools/link_sandbox.py: a command PREFIX for the link worker only
+        import shlex
+        cmd = [*shlex.split(wrapper), *cmd]
     proc = runner(cmd, cwd=str(root), env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=(strict == "strict"), local_only=(strict == "local_only")), capture_output=True, text=True,
                   timeout=timeout)
     items, summary = _parse(proc.stdout)

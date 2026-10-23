@@ -36,7 +36,14 @@ def _default_sender(url, content):
 
 
 def send_alert_status(message, *, sender=None, webhook_url=None):
-    """Send `message` as is. Returns (ok, detail); detail is 'HTTP <code>' or an exception class name."""
+    """Send `message` as is. Returns (ok, detail); detail is 'HTTP <code>' or an exception class name.
+    DARKWATCH_DISCORD_MODE=dryrun (rehearsals): the message is appended to DARKWATCH_DISCORD_DRYRUN_FILE (if set) and NOTHING is sent; .env is not even read."""
+    if os.environ.get("DARKWATCH_DISCORD_MODE", "").strip().lower() == "dryrun" and sender is None and webhook_url is None:
+        target = os.environ.get("DARKWATCH_DISCORD_DRYRUN_FILE")
+        if target:
+            with open(target, "a", encoding="utf-8") as fh:
+                fh.write(message + "\n")
+        return True, "dry-run"
     load_dotenv(config.ROOT / ".env")
     url = webhook_url or os.environ.get(WEBHOOK_ENV, "").strip()
     if not url and sender is None:
