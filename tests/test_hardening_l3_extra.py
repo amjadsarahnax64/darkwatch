@@ -32,7 +32,7 @@ def test_no_allow_listed_model_is_a_clear_error_and_nothing_is_sent():
     # LC03
     sent = []
     with pytest.raises(llm_client.LLMUnavailableError, match="no allow-listed model"):
-        llm_client.call_llm("openai/gpt-oss-20b", [], chain=["openai/gpt-oss-20b"], transport=lambda *a: sent.append(a) or "x")
+        llm_client.call_llm("other/not-allowed-model", [], chain=["other/not-allowed-model"], transport=lambda *a: sent.append(a) or "x")
     assert sent == []
 
 

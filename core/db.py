@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS leak_analysis (
   israel_signal_flag BOOLEAN, israel_signal_confidence FLOAT, geo_ambiguous BOOLEAN,
   geo_classification TEXT CHECK (geo_classification IN ('palestine','israel_only','ambiguous','not_applicable')),
   related_leak_ids TEXT, countries TEXT, companies_mentioned TEXT, data_types TEXT,
-  matched_watchlist_terms TEXT, summary TEXT, evidence TEXT, model_used TEXT, analyzed_at DATETIME
+  matched_watchlist_terms TEXT, summary TEXT, evidence TEXT, model_used TEXT, analyzed_at DATETIME,
+  needs_reanalysis BOOLEAN NOT NULL DEFAULT 0   -- D-064: 1 = produced by a non-primary model of the text chain; tools/requeue_degraded.py re-checks it with the primary
 );
 CREATE INDEX IF NOT EXISTS idx_leak_analysis_leak_id ON leak_analysis(leak_id);
 CREATE INDEX IF NOT EXISTS idx_leak_analysis_geo ON leak_analysis(geo_classification);
@@ -219,6 +220,9 @@ def _migrate(conn):
         conn.execute("ALTER TABLE leaks ADD COLUMN origin TEXT NOT NULL DEFAULT 'live'")
     if "reply_layer" not in leak_cols:
         conn.execute("ALTER TABLE leaks ADD COLUMN reply_layer TEXT")
+    analysis_cols = {r[1] for r in conn.execute("PRAGMA table_info(leak_analysis)")}
+    if analysis_cols and "needs_reanalysis" not in analysis_cols:
+        conn.execute("ALTER TABLE leak_analysis ADD COLUMN needs_reanalysis BOOLEAN NOT NULL DEFAULT 0")
     alert_cols = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
     for column, ddl in (("state", "TEXT NOT NULL DEFAULT 'new'"), ("state_updated_at", "DATETIME"), ("state_note", "TEXT")):
         if column not in alert_cols:  # migration note: older databases get the alert-state columns here (D-040)

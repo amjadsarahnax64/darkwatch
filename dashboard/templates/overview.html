@@ -4,6 +4,8 @@
 <section class="cards">
 <div class="card"><b>{{ counts.leaks }}</b> leaks ({{ counts.backfill }} from backfill)</div>
 <div class="card"><b>{{ counts.analysed }}</b> analysed</div>
+<div class="card{% if counts.awaiting_analysis %} warn{% endif %}"><b>{{ counts.awaiting_analysis }}</b> waiting for analysis (text models busy/down: kept, retried, no label)</div>
+<div class="card{% if counts.degraded_labels %} warn{% endif %}"><b>{{ counts.degraded_labels }}</b> degraded label(s) (non-primary model; tools/requeue_degraded.py)</div>
 <div class="card"><b>{{ counts.queued }}</b> queued for reply</div>
 <div class="card"><b>{{ counts.revealed }}</b> revealed</div>
 <div class="card"><b>{{ counts.urgent_palestine }}</b> Palestine (urgent)</div>

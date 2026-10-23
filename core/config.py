@@ -47,8 +47,13 @@ LLM_KNOWN_MODELS = (
 # ACTIVE chain, first = primary (owner decision 2026-10-17, D-015: only models that answered 200 in the
 # owner's live test). Every other known model is STANDBY: re-enable it, or change order/primary,
 # with env DARKWATCH_LLM_CHAIN (comma separated, no code change).
+# D-064 (owner, 2026-10-23, amends D-015/D-017): the active chain AND the sensitive allow-list are these four, in this order; the primary is
+# first. A label produced by any other model is DEGRADED (needs_reanalysis) until the primary re-confirms it.
+LLM_PRIMARY = "nvidia/nemotron-3-super-120b-a12b"
 LLM_ACTIVE_CHAIN_DEFAULT = (
-    "nvidia/nemotron-3-super-120b-a12b",
+    LLM_PRIMARY,
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
     "openai/gpt-oss-20b",
 )
 
@@ -60,6 +65,11 @@ def llm_text_chain():
     return names or LLM_ACTIVE_CHAIN_DEFAULT
 
 
+def llm_primary():
+    """The first model of the active chain: its labels are the reference; anything else is degraded (D-064)."""
+    return llm_text_chain()[0]
+
+
 def llm_standby_models():
     """Known models that are not in the active chain (disabled until re-enabled by config/env)."""
     active = set(llm_text_chain())
@@ -68,11 +78,13 @@ def llm_standby_models():
 
 # D-017 (owner): REAL leak text may go ONLY to models on this allow-list. Others (e.g. gpt-oss-20b) get
 # synthetic / non-sensitive text only. Override with DARKWATCH_LLM_SENSITIVE_ALLOW (comma separated).
-LLM_SENSITIVE_ALLOWLIST_DEFAULT = ("nvidia/nemotron-3-super-120b-a12b",)
+LLM_SENSITIVE_ALLOWLIST_DEFAULT = LLM_ACTIVE_CHAIN_DEFAULT      # D-064: exact names, same order as the chain
 
 
 def llm_sensitive_allowlist():
     raw = os.environ.get("DARKWATCH_LLM_SENSITIVE_ALLOW", "")
+    if raw.strip().lower() in ("none", "-"):      # explicit EMPTY list = no model may ever see real leak text (refuse), like the vision allow-list
+        return ()
     names = tuple(n.strip() for n in raw.split(",") if n.strip())
     return names or LLM_SENSITIVE_ALLOWLIST_DEFAULT
 

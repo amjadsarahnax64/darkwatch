@@ -321,7 +321,7 @@ def test_only_an_explicit_false_makes_a_call_non_sensitive(tmp_path):
     seen = []
     for flag in (0, None, ""):
         with pytest.raises(LLMUnavailableError):
-            llm_client.call_llm("openai/gpt-oss-20b", [], sensitive=flag, chain=["openai/gpt-oss-20b"],
+            llm_client.call_llm("other/not-allowed-model", [], sensitive=flag, chain=["other/not-allowed-model"],
                                 transport=lambda *a: seen.append(a) or "x", health=ModelHealth(tmp_path / "h.db"))
     assert not seen
 

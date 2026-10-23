@@ -94,7 +94,7 @@ def run_pipeline(conn, leak, text, *, severity_score=None, call=None, model=None
     messages = [{"role": "system", "content": DEEP_PROMPT},
                 {"role": "user", "content": "<<<POST\n" + _window(text).replace("POST>>>", "POST>> >") + "\nPOST>>>"}]
     try:
-        reply = call(model or config.llm_text_chain()[0], messages, 1500, sensitive=True)
+        reply = call(model or config.llm_text_chain()[0], messages, 1500, sensitive=True, validator=lambda t: bool(_parse_deep(t, text)))   # D-064: unusable JSON -> next model
     except LLMContentError:
         result["deep"] = "failed"
         return result

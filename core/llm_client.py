@@ -19,6 +19,11 @@ from core.model_health import ModelHealth
 log = logging.getLogger(__name__)
 
 
+class LLMText(str):
+    """The reply text; `.model_used` names the model that REALLY answered (D-064: every label stores which model produced it). Behaves as a plain str."""
+    model_used = None
+
+
 class LLMUnavailableError(Exception):
     """Every model in the chain failed (3 attempts each) or was skipped as unhealthy."""
 
@@ -142,10 +147,12 @@ def _classify(exc):
 
 
 def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, transport=None, sleep=time.sleep,
-             health=None, base_url=None, attempts=None, timeout=None):
+             health=None, base_url=None, attempts=None, timeout=None, validator=None):
     """Return the reply text. `model` is required and is tried first, then the rest of the chain in order.
 
-    sensitive=True (the default: fail toward caution) marks real leak text: only allow-listed models are used."""
+    sensitive=True (the default: fail toward caution) marks real leak text: only allow-listed models are used.
+    validator(text) -> truthy/raises: an unusable answer (e.g. invalid JSON) moves on to the NEXT model of the chain (D-064), not charged to health.
+    The returned str carries `.model_used`."""
     if not model:
         raise ValueError("call_llm: model must be named explicitly")
     chain = list(chain or config.llm_text_chain())
@@ -186,14 +193,26 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
                                              min(total_deadline, time.monotonic() + timeout + 5), sensitive is not False)
                 text, returned = result if isinstance(result, tuple) else (result, None)
                 # L6-12: for real leak text the answer must NAME an allow-listed model; a missing / empty / non-string `model` proves nothing
-                if sensitive is not False and (not isinstance(returned, str) or returned.strip().lower() not in {m.lower() for m in config.llm_sensitive_allowlist()}):
+                # D-064: the answer must name the model that was ASKED (and it must be allow-listed): a different name, even an allow-listed one, fails closed
+                if sensitive is not False and (not isinstance(returned, str) or returned.strip().lower() != name.lower()
+                                               or returned.strip().lower() not in {m.lower() for m in config.llm_sensitive_allowlist()}):
                     _raise_mismatch_flag(name, returned)
                     # the proxy answered with another model than the one asked: discard the answer, never retry
                     # or fall back (the caller re-queues the item). Names only in the log, never any text.
                     log.warning("model mismatch for real leak text: asked %s, proxy returned %s; result discarded", name, returned)
                     raise ModelMismatchError(f"proxy returned {returned!r} for {name!r}; result discarded")
+                if validator is not None:
+                    try:
+                        ok = validator(text)
+                    except Exception:  # noqa: BLE001 - any validator exception = unusable answer
+                        ok = False
+                    if ok is False:
+                        errors.append(f"{name}: invalid_reply")
+                        break                                      # next model; a content problem is not an outage (no health charge)
                 health.record_success(name)
-                return text
+                out = LLMText(text)
+                out.model_used = name
+                return out
             except EmptyReply as exc:  # not an outage: no health charge, no point retrying quickly
                 errors.append(f"{name}: {exc}")
                 break

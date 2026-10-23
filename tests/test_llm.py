@@ -22,10 +22,9 @@ def make_health(tmp_path, clock=None):
 
 def test_active_chain_default_and_standby(monkeypatch):
     monkeypatch.delenv("DARKWATCH_LLM_CHAIN", raising=False)
-    assert config.llm_text_chain() == ("nvidia/nemotron-3-super-120b-a12b", "openai/gpt-oss-20b")
-    assert set(config.llm_standby_models()) == {"nvidia/nemotron-3-ultra-550b-a55b",
-                                                "nvidia/nemotron-3.5-lightning-30b-a3b",
-                                                "nvidia/nemotron-3.5-super-vl-120b-a12b"}
+    assert config.llm_text_chain() == ("nvidia/nemotron-3-super-120b-a12b", "nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b", "openai/gpt-oss-20b")   # D-064
+    assert config.llm_primary() == "nvidia/nemotron-3-super-120b-a12b" and config.llm_sensitive_allowlist() == config.llm_text_chain()
+    assert set(config.llm_standby_models()) == {"nvidia/nemotron-3.5-super-vl-120b-a12b"}
 
 
 def test_known_models_keep_original_order():
@@ -171,9 +170,9 @@ def test_sensitive_text_never_reaches_a_model_outside_the_allow_list(tmp_path, m
             raise requests.ConnectionError("allow-listed model is down")
         return "reply from a non-allow-listed model"
     with pytest.raises(LLMUnavailableError):
-        llm_client.call_llm(ALLOWED, [], chain=[ALLOWED, "openai/gpt-oss-20b"], transport=transport,
+        llm_client.call_llm(ALLOWED, [], chain=[ALLOWED, "other/not-allowed-model"], transport=transport,
                             sleep=lambda s: None, health=make_health(tmp_path))
-    assert set(seen) == {ALLOWED}  # three attempts on the allowed model, gpt-oss-20b never contacted
+    assert set(seen) == {ALLOWED}  # three attempts on the allowed model, the model outside the list is never contacted
 
 
 def test_sensitive_is_the_default_and_synthetic_text_may_use_the_whole_chain(tmp_path, monkeypatch):
@@ -193,7 +192,7 @@ def test_sensitive_is_the_default_and_synthetic_text_may_use_the_whole_chain(tmp
 def test_sensitive_without_any_allow_listed_model_in_chain_fails_without_calls(tmp_path):
     calls = []
     with pytest.raises(LLMUnavailableError):
-        llm_client.call_llm("openai/gpt-oss-20b", [], chain=["openai/gpt-oss-20b"],
+        llm_client.call_llm("other/not-allowed-model", [], chain=["other/not-allowed-model"],
                             transport=lambda *a: calls.append(a) or "x", health=make_health(tmp_path))
     assert not calls
 

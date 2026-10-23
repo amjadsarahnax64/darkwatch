@@ -152,12 +152,12 @@ def _insert_analysis(conn, leak_pk, f, pass_type="preliminary"):
             "INSERT INTO leak_analysis (leak_id, pass_type, category, severity_score, sector_tag, palestine_flag, "
             "palestine_confidence, palestine_reasoning, israel_signal_flag, israel_signal_confidence, geo_ambiguous, "
             "geo_classification, countries, companies_mentioned, data_types, matched_watchlist_terms, summary, evidence, "
-            "model_used, analyzed_at) VALUES (?, ?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "model_used, analyzed_at, needs_reanalysis) VALUES (?, ?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (leak_pk, pass_type, f.get("category"), f.get("severity_score"), f.get("sector_tag"), int(f["palestine_confidence"] >= geo.PALESTINE_MIN_CONFIDENCE),
              f["palestine_confidence"], f.get("palestine_reasoning"), int(f["israel_signal_flag"]), f.get("israel_signal_confidence"),
              int(f["geo"] == geo.AMBIGUOUS), f["geo"], json.dumps(f.get("countries", []), ensure_ascii=False),
              json.dumps(f.get("companies_mentioned", []), ensure_ascii=False), json.dumps(f.get("data_types", []), ensure_ascii=False),
-             json.dumps(f.get("matched", []), ensure_ascii=False), f.get("summary"), f.get("evidence"), f.get("model"), now))
+             json.dumps(f.get("matched", []), ensure_ascii=False), f.get("summary"), f.get("evidence"), f.get("model"), now, int(bool(f.get("model")) and f.get("model") != config.llm_primary())))
         if f["geo"] == geo.AMBIGUOUS:  # silent negative log: not an alert, never blocks anything
             conn.execute("INSERT INTO geo_ambiguous_log (leak_id, created_at, source, palestine_confidence, israel_signal_confidence, evidence) "
                          "VALUES (?, ?, 'classification', ?, ?, ?)",
@@ -173,9 +173,10 @@ def save_geo_result(conn, leak_pk, palestine_confidence, israel_signal):
     return label
 
 
-def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preliminary"):
+def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preliminary", reanalysis_of=None):
     """Analyse one stored leak (a Row with id, title, description). Returns an Outcome; the run_* batches also guard it.
-    pass_type 'full' = the FULL text of a revealed leak (visible + hidden part): evidence required, no reply decision."""
+    pass_type 'full' = the FULL text of a revealed leak (visible + hidden part): evidence required, no reply decision.
+    reanalysis_of = the degraded analysis row (D-064): ONLY the primary model is asked, and the result is UPGRADE-ONLY (a lower label is never stored)."""
     call = call or llm_client.call_llm
     match = watchlist.match(f"{leak['title'] or ''}\n{leak['description'] or ''}"[:MAX_MATCH_CHARS], entries)
     messages = build_messages(leak["title"] or "", leak["description"] or "", match)
@@ -183,8 +184,11 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         messages[0] = {"role": "system", "content": SYSTEM_PROMPT + " This is the FULL pass over the complete text including the part revealed by a "
                                                                  "reply: re-check the Israel signal too. `evidence` is MANDATORY: a short VERBATIM quote from the post."}
     chosen = model or config.llm_text_chain()[0]
+    full_text = f"{leak['title'] or ''}\n{leak['description'] or ''}" if pass_type == "full" else None
     try:
-        reply = call(chosen, messages, 1500, sensitive=True)  # real leak text: allow-listed models only (D-017)
+        # real leak text: allow-listed models only (D-017); an unusable (invalid JSON / fields) answer moves on to the next model of the chain (D-064)
+        extra = {"chain": [chosen]} if reanalysis_of is not None else {}
+        reply = call(chosen, messages, 1500, sensitive=True, validator=lambda t: bool(parse_analysis(t, text=full_text)), **extra)
     except LLMContentError as exc:  # the proxy works but gave nothing usable for THIS leak: an item failure, counted and capped (L4-03)
         return Outcome("failed", leak["id"], reason=str(exc)[:200])
     except LLMUnavailableError as exc:
@@ -199,9 +203,19 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         return Outcome("failed", leak["id"], reason=str(exc))
     israel_flag = data["israel_signal_flag"] or bool(match.context.israel_signals)  # an explicit mention in the text counts
     label = geo.classify_geo(data["palestine_confidence"], israel_flag)
-    data.update(geo=label, israel_signal_flag=israel_flag, matched=match.confirmed, model=chosen)
+    data.update(geo=label, israel_signal_flag=israel_flag, matched=match.confirmed, model=getattr(reply, "model_used", None) or chosen)   # the model that REALLY answered
     if israel_flag and not data["israel_signal_confidence"]:
         data["israel_signal_confidence"] = 1.0
+    if reanalysis_of is not None:
+        old_rank = LABEL_RANK.get(reanalysis_of["geo_classification"], 0)
+        if LABEL_RANK.get(label, 0) < old_rank:       # upgrade-only: never lower a label
+            with conn:
+                conn.execute("UPDATE leak_analysis SET needs_reanalysis = 0 WHERE id = ?", (reanalysis_of["id"],))
+                conn.execute("UPDATE leaks SET needs_manual_attention = 1, reply_note = ? WHERE id = ?",
+                             (f"primary model re-check gives a LOWER label ({label} < {reanalysis_of['geo_classification']}): the higher label was kept, please review", leak["id"]))
+            return Outcome("analyzed", leak["id"], reanalysis_of["geo_classification"], None, "kept_higher_label")
+        with conn:
+            conn.execute("UPDATE leak_analysis SET needs_reanalysis = 0 WHERE id = ?", (reanalysis_of["id"],))
     _insert_analysis(conn, leak["id"], data, pass_type)
     pipeline = None
     if label != geo.PALESTINE and (match.confirmed or match.context.strong_signals):
@@ -217,8 +231,9 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
                           ("code/model disagreement - " + "watchlist: " + ", ".join(match.confirmed[:5]) if match.confirmed else "") + (" signals: " + ", ".join(match.context.strong_signals[:5]) if match.context.strong_signals else "")))
     if label == geo.PALESTINE:  # automatic, no manual condition (preliminary or full); other labels end silently
         try:
+            pcall = (lambda m, *x, **k: call(m, *x, **{**k, "chain": [m]})) if reanalysis_of is not None else call      # a re-check asks ONLY the primary, deep part included
             pipeline = palestine_pipeline.run_pipeline(conn, leak, f"{leak['title'] or ''}\n\n{leak['description'] or ''}",
-                                                       severity_score=data.get("severity_score"), call=call, model=model)
+                                                       severity_score=data.get("severity_score"), call=pcall, model=model or (config.llm_primary() if reanalysis_of is not None else None))
         except _STOP:
             raise
         except Exception:  # noqa: BLE001 - the analysis above is kept; run_pending retries the deep part
@@ -236,8 +251,49 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
                          "VALUES (?, datetime('now'), 'reply_decision', ?, ?, ?)",
                          (leak["id"], data["palestine_confidence"], data.get("israel_signal_confidence"),
                           "generic watchlist name(s) without a strong Palestinian signal: " + ", ".join(match.weak_hint_only[:5])))
-    reply_filter.apply_decision(conn, leak["id"], decision)
+    if reanalysis_of is None or (leak["hidden_content_status"] in ("pending", reply_filter.ARCHIVED) and decision.status == reply_filter.QUEUED):    # re-analysis may only upgrade
+        reply_filter.apply_decision(conn, leak["id"], decision)
     return Outcome("analyzed", leak["id"], label, decision, pipeline["deep"] if pipeline else "")
+
+
+LABEL_RANK = {geo.NOT_APPLICABLE: 0, geo.ISRAEL_ONLY: 1, geo.AMBIGUOUS: 2, geo.PALESTINE: 3}
+
+
+def degraded_rows(conn):
+    """The NEWEST analysis row of every leak when it was produced by a non-primary model (needs_reanalysis = 1)."""
+    return conn.execute("SELECT a.* FROM leak_analysis a WHERE a.needs_reanalysis = 1 AND a.id = (SELECT MAX(b.id) FROM leak_analysis b WHERE b.leak_id = a.leak_id AND b.pass_type = a.pass_type) "
+                        "ORDER BY a.id").fetchall()
+
+
+def reanalyze_degraded(conn, entries=None, *, limit=None, call=None, data_dir=None):
+    """Ask the PRIMARY model again about every degraded label (D-064). Upgrade-only; three outages in a row stop it (the primary is still down). Returns a BatchResult."""
+    entries = entries if entries is not None else watchlist.load_entries(conn)
+    result, outages = BatchResult(), 0
+    rows = degraded_rows(conn)[: int(limit)] if limit else degraded_rows(conn)
+    for old in rows:
+        block_detector.guard_all_flags(data_dir)
+        leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (old["leak_id"],)).fetchone()
+        if leak is None:
+            continue
+        try:
+            outcome = analyze_leak(conn, leak, entries, call=call, model=config.llm_primary(), pass_type=old["pass_type"], reanalysis_of=old)
+        except _STOP:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            outcome = Outcome("failed", leak["id"], reason=type(exc).__name__)
+        if outcome.status == "analyzed":
+            outages = 0
+            result.analyzed += 1
+        elif outcome.status == "unavailable":
+            result.unavailable.append(leak["id"])
+            outages += 1
+            if outages >= MAX_CONSECUTIVE_LLM_FAILURES:
+                result.stopped_reason = "llm_unavailable"
+                break
+        else:
+            outages = 0
+            result.failed.append((leak["id"], outcome.reason))
+    return result
 
 
 def _count_failure(conn, key, leak_id, label):
