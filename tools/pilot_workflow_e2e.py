@@ -173,7 +173,9 @@ class Relay(BaseHTTPRequestHandler):
         rec = {"n": len(cls.calls), "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "asked": asked}
         path = self.path if self.path.startswith("/v1/") else "/v1/chat/completions"        # never let a request path change the host (audit L3)
         try:
-            r = requests.post(cls.target + path, data=raw, headers={"Content-Type": "application/json"}, timeout=150, allow_redirects=False)
+            with model_ledger.tracked(cls.target, "pilot workflow harness (real sample)", asked) as led:             # D-066: ledgered + capped
+                r = requests.post(cls.target + path, data=raw, headers={"Content-Type": "application/json"}, timeout=150, allow_redirects=False)
+                led.status = r.status_code
             code, data = r.status_code, r.content
             try:
                 j = json.loads(data)
@@ -217,7 +219,7 @@ os.environ.pop("DISCORD_WEBHOOK_URL", None)
 from PIL import Image  # noqa: E402
 
 from adapters.darkforums.thread_scraper import ThreadData  # noqa: E402
-from core import agent_db, agent_runner, config, db, dedup, image_fetch, request_budget, site_guard  # noqa: E402
+from core import agent_db, agent_runner, config, db, dedup, image_fetch, model_ledger, request_budget, site_guard  # noqa: E402
 from tools import e2e_dataset as ds  # noqa: E402
 
 RESULTS, CHECKS, REPORT = [], [], {"work": str(WORK)}
@@ -851,6 +853,8 @@ def main(argv=None):
     ap.add_argument("--skip-slow", action="store_true", help="drop the 'slow provider' link case (it waits for the agent's 2-minute Tier2 deadline)")
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
+    if not a.no_real:
+        os.environ["DARKWATCH_MODEL_LEDGER_DIR"] = str(ROOT / "data")             # real calls count in the repo's ONE ledger (data/model_calls.jsonl)
     if a.skip_slow:
         LINK_CASES[:] = [c for c in LINK_CASES if c[0] != "slow"]
     parts = ["image", "link", "rehearsal"] if a.part == "all" else [a.part]

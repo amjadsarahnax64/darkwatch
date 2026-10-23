@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 from rapidfuzz.distance import Levenshtein
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from core import config  # noqa: E402
+from core import config, model_ledger  # noqa: E402
 
 CANDIDATES = ["MiMo-V2.5", "MiMo-V2.5-Pro", "MiMo-V2.6-Pro", "MiMo-V2.6-Flash", "GLM-5.2", "GLM-5.3", "GLM-5.3-Flash", "Qwen-3.8-Max", "MiniMax-M3",
               "MiniMax-M2.7", "Kimi-K2.6", "Kimi-K2.7-Code", "Step-5-Preview"]
@@ -135,11 +135,16 @@ def call(url, model, uri, timeout=120, retries=1):
     for attempt in range(retries + 1):
         t0 = time.time()
         try:
-            r = requests.post(url.rstrip("/") + "/chat/completions", json=body, timeout=timeout, allow_redirects=False)
+            with model_ledger.tracked(url, "probe (tools/probe_vision_models.py)", model) as led:        # D-066: every real call is ledgered and capped
+                r = requests.post(url.rstrip("/") + "/chat/completions", json=body, timeout=timeout, allow_redirects=False)
+                led.status = r.status_code
             j = r.json() if "json" in r.headers.get("content-type", "") else {}
+            led.returned = j.get("model") if isinstance(j, dict) else None
             content = ((j.get("choices") or [{}])[0].get("message") or {}).get("content") if isinstance(j, dict) else None
             last = {"http": r.status_code, "returned": j.get("model") if isinstance(j, dict) else None, "content": content, "seconds": round(time.time() - t0, 1),
                     "error": (str(j.get("error"))[:200] if isinstance(j, dict) and j.get("error") else (r.text[:160] if r.status_code >= 400 and not j else None))}
+        except model_ledger.ModelCallCapReached as exc:
+            return {"http": 0, "returned": None, "content": None, "seconds": 0.0, "error": "ModelCallCapReached: " + str(exc)[:120]}
         except Exception as exc:  # noqa: BLE001
             last = {"http": 0, "returned": None, "content": None, "seconds": round(time.time() - t0, 1), "error": type(exc).__name__}
         if last["http"] in (402, 429) or last["http"] < 500 and last["http"] != 0:

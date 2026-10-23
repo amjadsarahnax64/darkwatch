@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import agent_db, agent_runner, config, db, image_results  # noqa: E402
+from core import agent_db, agent_runner, config, db, image_results, model_relay  # noqa: E402
 from tools import probe_vision_models as pv  # noqa: E402
 from tools import vision_refusal_test as vr  # noqa: E402
 from tools.image_agent_e2e2 import read_json, reply  # noqa: E402
@@ -92,7 +92,9 @@ def worker(path, work, env_extra, timeout=900, local_only=False, strict=True):
     env.update(env_extra)
     root = agent_runner.agent_root("image")
     t0 = time.time()
-    proc = subprocess.run([agent_runner.worker_python(), "tools/worker.py", "--db", str(path), "--once"], cwd=str(root), env=env, capture_output=True, text=True, timeout=timeout)
+    with model_relay.Relays(env.get("DARKWATCH_LLM_BASE_URL"), env.get("DARKWATCH_PRIMARY_BASE_URL"), None) as relays:     # D-066: real 8080/8082 calls are ledgered + capped
+        env = relays.apply(env)
+        proc = subprocess.run([agent_runner.worker_python(), "tools/worker.py", "--db", str(path), "--once"], cwd=str(root), env=env, capture_output=True, text=True, timeout=timeout)
     return proc, round(time.time() - t0, 1)
 
 
@@ -259,6 +261,8 @@ def main(argv=None):
     ap.add_argument("--url", default=config.VISION_PROXY_URL)
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
+    if a.part in ("real", "all"):
+        os.environ["DARKWATCH_MODEL_LEDGER_DIR"] = str(Path(__file__).resolve().parent.parent / "data")
     rep = {}
     if a.part in ("scripted", "all"):
         rep["scripted"] = part_scripted()

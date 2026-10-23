@@ -157,7 +157,7 @@ for _s in (_vs, _ts):
 from PIL import Image  # noqa: E402
 
 from adapters.darkforums.thread_scraper import ThreadData  # noqa: E402
-from core import agent_db, agent_runner, config, db, dedup, image_fetch, image_results, request_budget, site_guard  # noqa: E402
+from core import agent_db, agent_runner, config, db, dedup, image_fetch, image_results, model_ledger, request_budget, site_guard  # noqa: E402
 from tools import e2e_dataset as ds  # noqa: E402
 from tools import probe_vision_models as pv  # noqa: E402
 
@@ -573,7 +573,9 @@ class Relay(BaseHTTPRequestHandler):
         except ValueError:
             asked = None
         try:
-            r = requests.post(Relay.target.rstrip("/") + self.path, data=raw, headers={"Content-Type": "application/json"}, timeout=150, allow_redirects=False)
+            with model_ledger.tracked(Relay.target, "full e2e harness (real sample)", None) as led:                   # D-066: ledgered + capped
+                r = requests.post(Relay.target.rstrip("/") + self.path, data=raw, headers={"Content-Type": "application/json"}, timeout=150, allow_redirects=False)
+                led.status = r.status_code
             code, data = r.status_code, r.content
         except Exception as exc:  # noqa: BLE001
             code, data = 504, b"{}"
@@ -774,6 +776,8 @@ def main(argv=None):
     ap.add_argument("--real-only", action="store_true", help="only the bounded real-proxy sample")
     ap.add_argument("--keep-data", default="", help="evidence mode: keep ALL data (DBs, images, logs) in this new folder and write results.csv / mismatches.csv / summary.json / real_sample_calls.jsonl into it")
     a = ap.parse_args(argv)
+    if not a.no_real:
+        os.environ["DARKWATCH_MODEL_LEDGER_DIR"] = str(ROOT / "data")             # real calls count in the repo's ONE ledger (data/model_calls.jsonl)
     from urllib.parse import urlparse
     u = urlparse(a.real_url)
     if not site_guard.is_loopback_host(u.hostname) or u.port in (8080, 8081, config.DASHBOARD_PORT):

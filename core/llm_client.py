@@ -6,6 +6,7 @@ call_llm(model, messages, ...) NEVER has a default model. It tries the requested
 """
 import json
 import logging
+import os
 import random
 import threading
 import time
@@ -13,7 +14,7 @@ import time
 import requests
 from urllib.parse import urlparse
 
-from core import block_detector, config, site_guard
+from core import block_detector, config, model_ledger, site_guard
 from core.model_health import ModelHealth
 
 log = logging.getLogger(__name__)
@@ -109,10 +110,23 @@ def _kind_for_status(status):
 
 def _http_transport(base_url, model, messages, max_tokens, timeout):
     """Real transport: returns the reply text. Raises requests.RequestException / EmptyReply."""
+    with model_ledger.tracked(base_url, os.environ.get("DARKWATCH_MODEL_PURPOSE", "pipeline text analysis"), model) as led:    # D-066: every real call is in data/model_calls.jsonl
+        return _http_transport_inner(base_url, model, messages, max_tokens, timeout, led)
+
+
+def _http_transport_inner(base_url, model, messages, max_tokens, timeout, led):
     session = requests.Session()
     session.trust_env = False  # L6-14: never route leak text through HTTP(S)_PROXY from the environment
-    resp = session.post(base_url.rstrip("/") + "/chat/completions", json={"model": model, "messages": messages, "max_tokens": max_tokens},
-                        timeout=timeout, allow_redirects=False, stream=True)  # a 30x must never forward the body (the leak text) to another server
+    try:
+        resp = session.post(base_url.rstrip("/") + "/chat/completions", json={"model": model, "messages": messages, "max_tokens": max_tokens},
+                            timeout=timeout, allow_redirects=False, stream=True)  # a 30x must never forward the body (the leak text) to another server
+    except requests.Timeout:
+        led.status = "timeout"
+        raise
+    except requests.RequestException:
+        led.status = "connection_error"
+        raise
+    led.status = resp.status_code
     if resp.status_code != 200:
         raise requests.HTTPError(f"HTTP {resp.status_code}", response=resp)
     deadline = time.monotonic() + timeout
@@ -133,7 +147,8 @@ def _http_transport(base_url, model, messages, max_tokens, timeout):
         raise EmptyReply("unexpected response shape") from exc
     if not (text or "").strip():
         raise EmptyReply("empty content")
-    return text, body.get("model") if isinstance(body, dict) else None
+    led.returned = body.get("model") if isinstance(body, dict) else None
+    return text, led.returned
 
 
 def _classify(exc):
@@ -213,6 +228,8 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
                 out = LLMText(text)
                 out.model_used = name
                 return out
+            except model_ledger.ModelCallCapReached as exc:    # the per-session cap of real calls is used up: nothing more is sent to any model of this proxy
+                raise LLMUnavailableError(str(exc)) from None
             except EmptyReply as exc:  # not an outage: no health charge, no point retrying quickly
                 errors.append(f"{name}: {exc}")
                 break

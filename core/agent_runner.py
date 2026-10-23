@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from core import block_detector, config, db, site_guard
+from core import block_detector, config, db, model_relay, site_guard
 
 AGENT_DIRS = {"image": "image_agent", "link": "link_agent"}
 STOP_GRACE_SECONDS = 150  # longer than one item (~25 s per image, up to ~2 min with OCR fallback)
@@ -196,8 +196,17 @@ def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None,
     if wrapper:                                  # e.g. `unshare -rn` (no network at all) or tools/link_sandbox.py: a command PREFIX for the link worker only
         import shlex
         cmd = [*shlex.split(wrapper), *cmd]
-    proc = runner(cmd, cwd=str(root), env=worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=(strict == "strict"), local_only=(strict == "local_only")), capture_output=True, text=True,
-                  timeout=timeout)
+    env = worker_env(data_dir, external_vision=external_vision, allow_tier2=allow_tier2, strict_vision=(strict == "strict"), local_only=(strict == "local_only"))
+    if runner is subprocess.run and agent == "image" and strict != "local_only":
+        # D-066: the image agent's own model calls go through a local ledgering relay when (and only when) the target is the real 8080 / 8082: every call is in data/model_calls.jsonl, capped
+        with model_relay.Relays(env.get("DARKWATCH_LLM_BASE_URL"), env.get("DARKWATCH_PRIMARY_BASE_URL"), data_dir) as relays:
+            if env.get("DARKWATCH_LLM_BASE_URL"):
+                env["DARKWATCH_LLM_BASE_URL"] = relays.text_url
+            if env.get("DARKWATCH_PRIMARY_BASE_URL"):
+                env["DARKWATCH_PRIMARY_BASE_URL"] = relays.vision_url
+            proc = runner(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=timeout)
+    else:
+        proc = runner(cmd, cwd=str(root), env=env, capture_output=True, text=True, timeout=timeout)
     items, summary = _parse(proc.stdout)
     return WorkerResult(agent, proc.returncode, items, summary, (proc.stderr or "")[-400:])
 

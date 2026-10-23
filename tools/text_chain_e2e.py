@@ -63,6 +63,8 @@ def main():
     ap.add_argument("--budget", type=int, default=40)
     ap.add_argument("--posts", type=int, default=6)
     a = ap.parse_args()
+    os.environ["DARKWATCH_MODEL_LEDGER_DIR"] = str(Path(__file__).resolve().parent.parent / "data")      # real calls count in the repo's ONE ledger (data/model_calls.jsonl)
+    os.environ.setdefault("DARKWATCH_MODEL_PURPOSE", "chain test (tools/text_chain_e2e.py)")
     BUDGET["max"] = a.budget
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
 
-from core import agent_db, agent_runner, config, db, image_fetch, image_results, request_budget  # noqa: E402
+from core import agent_db, agent_runner, config, db, image_fetch, image_results, model_relay, request_budget  # noqa: E402
 from tools.probe_vision_models import NASKH, SANS, TRUTH, make_images, render  # noqa: E402
 
 MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
@@ -118,7 +118,8 @@ def run_worker(db_path, work, env_extra, timeout=900):
     root = agent_runner.agent_root("image")
     before = sorted(str(p) for p in root.rglob("*") if p.is_file() and "__pycache__" not in str(p))
     t0 = time.time()
-    proc = subprocess.run([agent_runner.worker_python(), "tools/worker.py", "--db", str(db_path), "--once"], cwd=str(root), env=env, capture_output=True, text=True, timeout=timeout)
+    with model_relay.Relays(env.get("DARKWATCH_LLM_BASE_URL"), env.get("DARKWATCH_PRIMARY_BASE_URL"), None) as relays:        # D-066: real calls are ledgered + capped
+        proc = subprocess.run([agent_runner.worker_python(), "tools/worker.py", "--db", str(db_path), "--once"], cwd=str(root), env=relays.apply(env), capture_output=True, text=True, timeout=timeout)
     after = sorted(str(p) for p in root.rglob("*") if p.is_file() and "__pycache__" not in str(p))
     return proc, sorted(set(after) - set(before)), round(time.time() - t0, 1)
 
