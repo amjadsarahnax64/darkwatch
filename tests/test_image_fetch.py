@@ -142,3 +142,17 @@ def test_audit_LOW_resetting_the_image_total_also_resets_the_per_leak_attempt_co
     assert image_fetch.enqueue_images(conn, 21, REAL, ["https://forum.example/x.png"], data_dir=tmp_path, fetcher=fake())["enqueued"] == 0
     image_fetch.reset_image_total(tmp_path)
     assert image_fetch.enqueue_images(conn, 21, REAL, ["https://forum.example/x.png"], data_dir=tmp_path, fetcher=fake())["enqueued"] == 1
+
+
+def test_reset_image_total_is_refused_while_the_pilot_gate_is_open(conn, tmp_path):
+    from core import request_budget, site_guard
+    image_fetch.enqueue_images(conn, 31, "https://forum.example/Thread-31", ["https://forum.example/a.png"], data_dir=tmp_path, fetcher=fake())
+    used = image_fetch.images_used_total(tmp_path)
+    assert used >= 1
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    with pytest.raises(PermissionError, match="gate is open"):
+        image_fetch.reset_image_total(tmp_path)
+    assert image_fetch.images_used_total(tmp_path) == used and request_budget.total_used(tmp_path, "image_leak:31") >= 1       # nothing was reset
+    (tmp_path / site_guard.GATE_FLAG).unlink()
+    image_fetch.reset_image_total(tmp_path)
+    assert image_fetch.images_used_total(tmp_path) == 0 and request_budget.total_used(tmp_path, "image_leak:31") == 0

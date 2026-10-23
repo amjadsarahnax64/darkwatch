@@ -337,7 +337,9 @@ def part_image(real, out):
         enq[it["key"]] = image_fetch.enqueue_images(conn, ids[it["key"]], f"https://forum.example.invalid/Thread-{it['idx']}", [f"https://forum.example.invalid/{it['key']}.png"], data_dir=D, fetcher=fetcher_for(it))
     over = image_fetch.enqueue_images(conn, 9999, "https://forum.example.invalid/Thread-x", ["https://forum.example.invalid/x.png"], data_dir=D, fetcher=lambda u: (b"\x89PNG0", ".png"))
     check("image caps: the 10th real-leak image of a pilot is refused and logged (9 total)", over["refused_cap"] == 1 and sum(e["enqueued"] for e in enq.values()) == 9, (over, image_fetch.images_used_total(D)))
-    image_fetch.reset_image_total(D)                       # the owner resets the pilot counters between sessions
+    (D / site_guard.GATE_FLAG).unlink(missing_ok=True)       # the reset is refused while a gate is open (D-065): close it, reset like the owner between sessions, reopen
+    image_fetch.reset_image_total(D)
+    open_gate(D)
     for it in rest:
         enq[it["key"]] = image_fetch.enqueue_images(conn, ids[it["key"]], f"https://forum.example.invalid/Thread-{it['idx']}", [f"https://forum.example.invalid/{it['key']}.png"], data_dir=D, fetcher=fetcher_for(it))
     check("image enqueue: every case reached the queue (wrong/corrupt/huge too: they are rejected by the SANITIZER, not by the downloader)", conn.execute("SELECT COUNT(*) FROM leak_images").fetchone()[0] == len(items))

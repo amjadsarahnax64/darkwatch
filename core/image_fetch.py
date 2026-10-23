@@ -63,6 +63,9 @@ def images_used_total(data_dir=None):
 
 
 def reset_image_total(data_dir=None):
+    """Owner-only maintenance between pilot sessions. REFUSED while the pilot gate is open: the caps must not be resettable during a pilot (D-065)."""
+    if site_guard.gate_open(data_dir):
+        raise PermissionError("the pilot gate is open: the image caps cannot be reset (close the gate first)")
     request_budget.reset_total(data_dir, TOTAL_KEY)
     request_budget.reset_total_prefix(data_dir, "image_leak:")
 
