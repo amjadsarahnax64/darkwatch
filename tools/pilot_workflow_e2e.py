@@ -198,7 +198,7 @@ class Relay(BaseHTTPRequestHandler):
 
 
 def make_relay(target, budget):
-    cls = type("R", (Relay,), {"target": target, "budget": budget, "calls": []})
+    cls = type("R", (Relay,), {"target": target.rstrip("/"), "budget": budget, "calls": []})
     srv = ThreadingHTTPServer(("127.0.0.1", 0), cls)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, cls
@@ -502,7 +502,7 @@ def real_image_sample(items):
         check("real image sample", False, f"could NOT verify: proxy down {REPORT['proxies']}")
         return
     vrel, vcls = make_relay("http://127.0.0.1:8082", 12)
-    trel, tcls = make_relay("http://127.0.0.1:8080", 22)
+    trel, tcls = make_relay("http://127.0.0.1:8080/", 22)
     work = WORK / "image_real"
     work.mkdir()
     D = work / "data"
