@@ -213,7 +213,7 @@ for _s in (_vs, _ts):
 DRYRUN = WORK / "discord_dryrun.txt"
 os.environ.update({"DARKWATCH_DATA_DIR": str(DATA), "LLM_PROXY_URL": f"http://127.0.0.1:{_ts.server_port}/v1", "DARKWATCH_VISION_PROXY_URL": f"http://127.0.0.1:{_vs.server_port}/v1",
                    "DARKWATCH_LLM_TIMEOUT": "8", "DARKWATCH_DISCORD_MODE": "dryrun", "DARKWATCH_DISCORD_DRYRUN_FILE": str(DRYRUN), "OMP_THREAD_LIMIT": "1", "OMP_NUM_THREADS": "1",
-                   "ACCEPT_DELAY_SCALE": "0"})
+                   "ACCEPT_DELAY_SCALE": "0", "DARKWATCH_REQUEUE_SPACING_S": "0"})        # harness: the 200 s requeue spacing is a production rule, not waited for here
 os.environ.pop("DISCORD_WEBHOOK_URL", None)
 
 from PIL import Image  # noqa: E402

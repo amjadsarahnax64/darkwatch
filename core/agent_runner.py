@@ -149,6 +149,26 @@ def leak_is_real(conn, leak_id):
     return not url or not site_guard.is_loopback_host(urlparse(url).hostname)
 
 
+def vision_models_all_cooling(data_dir=None, now=None):
+    """True when EVERY allow-listed vision model is inside a cooldown in the image agent's own health DB: a worker run would claim rows (the agent counts an attempt at claim time)
+    and make no model call at all, so the run is skipped instead (D-066: an attempt is not spent when no model call can be made). Read-only; unreadable = False (run)."""
+    import sqlite3
+    names = config.vision_allowlist()
+    path = Path(data_dir or config.DATA_DIR) / "agents_model_health.db"
+    if not names or not path.is_file():
+        return False
+    now = time.time() if now is None else now
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT model, status, cooldown_until FROM model_health")}
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+    return all(n in rows and rows[n][0] == "unhealthy" and float(rows[n][1] or 0) > now for n in names)
+
+
 def _vision_proxy_ok():
     host_ok = site_guard.is_loopback_host(urlparse(config.VISION_PROXY_URL).hostname)
     try:
@@ -189,6 +209,8 @@ def run_worker(agent, db_path, *, args=("--once",), data_dir=None, timeout=None,
     else:
         strict = _guard_real_images(agent, db_path, args, data_dir)
     root = agent_root(agent)
+    if agent == "image" and strict == "strict" and not (args and args[0] in ("--stats", "--requeue-retryable")) and vision_models_all_cooling(data_dir):
+        return WorkerResult(agent, 0, [], {"type": "summary", "agent": "image_agent", "skipped": "all_vision_models_cooling", "claimed": 0, "processed": 0, "written": 0, "success": 0, "failed": 0}, "")
     cmd = [worker_python(), "tools/worker.py", "--db", str(db_path), *args]
     wrapper = os.environ.get("DARKWATCH_LINK_WRAPPER", "").strip() if agent == "link" else ""
     if wrapper and site_guard.gate_open(data_dir):     # an operator wrapper (sandbox / test fakes) is never allowed while the pilot gate is open (audit M5)
@@ -215,8 +237,31 @@ def stats(agent, db_path, **kw):
     return run_worker(agent, db_path, args=("--stats",), **kw)
 
 
+def requeue_spacing_s():
+    raw = os.environ.get("DARKWATCH_REQUEUE_SPACING_S")
+    try:
+        return float(raw) if raw not in (None, "") else float(config.IMAGE_REQUEUE_MIN_SPACING_S)
+    except ValueError:
+        return float(config.IMAGE_REQUEUE_MIN_SPACING_S)
+
+
 def requeue_retryable(agent, db_path, max_attempts=3, **kw):
-    """Maintenance step (never in a tight loop): retryable rows with attempts < max_attempts go back to the queue."""
+    """Maintenance step (never in a tight loop): retryable rows with attempts < max_attempts go back to the queue. For the IMAGE agent two requeues must be at least
+    IMAGE_REQUEUE_MIN_SPACING_S (200 s, longer than the longest 180 s model cooldown) apart: a sooner call is skipped and says how long to wait (state in data/requeue_state.json)."""
+    if agent == "image":
+        import json
+        state_dir = Path(kw.get("data_dir") or config.DATA_DIR)
+        state = state_dir / "requeue_state.json"
+        spacing = requeue_spacing_s()
+        try:
+            last = float(json.loads(state.read_text()).get("image_last_requeue", 0))
+        except (OSError, ValueError, AttributeError):
+            last = 0.0
+        wait = spacing - (time.time() - last)
+        if wait > 0:
+            return WorkerResult(agent, 0, [], {"type": "requeue", "requeued": 0, "skipped": "spacing", "wait_s": round(wait, 1)}, "")
+        state_dir.mkdir(parents=True, exist_ok=True)
+        state.write_text(json.dumps({"image_last_requeue": time.time()}))
     return run_worker(agent, db_path, args=("--requeue-retryable", "--max-attempts", str(max_attempts)), **kw)
 
 

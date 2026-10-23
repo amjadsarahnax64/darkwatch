@@ -338,3 +338,64 @@ def test_discord_dryrun_sends_nothing_and_does_not_read_dotenv(tmp_path, monkeyp
     monkeypatch.setattr(discord_notify.requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
     monkeypatch.setattr(discord_notify, "load_dotenv", lambda *a, **k: (_ for _ in ()).throw(AssertionError(".env read")))
     assert discord_notify.send_alert_status("hello") == (True, "dry-run") and f.read_text().strip() == "hello"
+
+
+# ---- D-066: requeue spacing and "no attempt spent when no model call can be made" --------------------------------------------
+def test_image_requeue_is_spaced_by_more_than_the_longest_cooldown(tmp_path, monkeypatch):
+    from core.model_health import RATE_LIMIT_STEPS
+    assert config.IMAGE_REQUEUE_MIN_SPACING_S >= 200 > max(RATE_LIMIT_STEPS)
+    monkeypatch.delenv("DARKWATCH_REQUEUE_SPACING_S", raising=False)
+    ran = []
+    fake = lambda cmd, **k: ran.append(cmd) or __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
+    r1 = agent_runner.requeue_retryable("image", str(tmp_path / "d.db"), data_dir=tmp_path, runner=fake)
+    r2 = agent_runner.requeue_retryable("image", str(tmp_path / "d.db"), data_dir=tmp_path, runner=fake)
+    assert len(ran) == 1 and r2.summary["skipped"] == "spacing" and 190 < r2.summary["wait_s"] <= 200 and r1.summary.get("skipped") is None
+    agent_runner.requeue_retryable("link", str(tmp_path / "d.db"), data_dir=tmp_path, runner=fake)       # the link queue is not spaced
+    assert len(ran) == 2
+    import json
+    state = tmp_path / "requeue_state.json"
+    state.write_text(json.dumps({"image_last_requeue": __import__("time").time() - 201}))
+    agent_runner.requeue_retryable("image", str(tmp_path / "d.db"), data_dir=tmp_path, runner=fake)
+    assert len(ran) == 3                                                                             # after 200 s it runs again
+
+
+def _health_db(path, rows):
+    import sqlite3
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE model_health (model TEXT PRIMARY KEY, consecutive_failures INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'healthy', cooldown_until REAL NOT NULL DEFAULT 0)")
+    c.executemany("INSERT INTO model_health VALUES (?,?,?,?)", rows)
+    c.commit()
+    c.close()
+
+
+def test_no_worker_run_and_no_attempt_when_every_vision_model_is_cooling(conn, tmp_path, monkeypatch):
+    import time
+    from core import site_guard
+    _leak_with_image(conn, tmp_path, "https://forum.example/Thread-9")
+    site_guard.write_signed_flag(tmp_path, site_guard.GATE_FLAG)
+    monkeypatch.setattr(agent_runner, "vision_policy_installed", lambda: True)
+    names = config.vision_allowlist()
+    _health_db(tmp_path / "agents_model_health.db", [(n, 3, "unhealthy", time.time() + 120) for n in names])
+    ran = []
+    fake = lambda cmd, **k: ran.append(cmd) or __import__("types").SimpleNamespace(stdout="", stderr="", returncode=0)  # noqa: E731
+    res = agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
+    assert ran == [] and res.summary["skipped"] == "all_vision_models_cooling" and res.exit_code == 0
+    assert conn.execute("SELECT COALESCE(MAX(attempts),0) FROM leak_images").fetchone()[0] == 0          # nothing was claimed: no attempt was spent
+    _health_db(tmp_path / "h2.db", [])
+    import sqlite3
+    c = sqlite3.connect(tmp_path / "agents_model_health.db")
+    c.execute("UPDATE model_health SET status = 'healthy' WHERE model = ?", (names[2],))
+    c.commit()
+    c.close()
+    agent_runner.run_worker("image", str(tmp_path / "darkwatch.db"), data_dir=tmp_path, runner=fake)
+    assert len(ran) == 1                                                                              # one model available -> the worker runs
+    assert agent_runner.vision_models_all_cooling(tmp_path, now=time.time() + 1000) is False          # cooldowns over -> run
+
+
+def test_the_download_caps_still_hold_with_the_new_rules(conn, tmp_path):
+    from core import image_fetch
+    for leak in range(1, 6):
+        image_fetch.enqueue_images(conn, leak, f"https://forum.example/Thread-{leak}", [f"https://forum.example/{leak}/{n}.png" for n in range(4)], data_dir=tmp_path,
+                                   fetcher=lambda u: (b"\x89PNG" + u.encode(), ".png"))
+    per_leak = [r[0] for r in conn.execute("SELECT COUNT(*) FROM leak_images GROUP BY leak_id")]
+    assert max(per_leak) <= 3 and conn.execute("SELECT COUNT(*) FROM leak_images").fetchone()[0] <= 9

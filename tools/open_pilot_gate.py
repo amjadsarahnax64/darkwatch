@@ -75,7 +75,7 @@ def check_reply_preflight(data_dir, db_path=None):
 
 
 def check_env_clean():
-    bad = [k for k in ("DARKWATCH_DISCORD_MODE", "DARKWATCH_LINK_WRAPPER", "DARKWATCH_DISCORD_DRYRUN_FILE") if os.environ.get(k)]
+    bad = [k for k in ("DARKWATCH_DISCORD_MODE", "DARKWATCH_LINK_WRAPPER", "DARKWATCH_DISCORD_DRYRUN_FILE", "DARKWATCH_REQUEUE_SPACING_S") if os.environ.get(k)]
     return (not bad), ("test/rehearsal switches are unset" if not bad else "unset these before opening the gate: " + ", ".join(bad))
 
 
