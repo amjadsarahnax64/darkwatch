@@ -1,0 +1,10 @@
+{"_comment": "The 6 contacts with the real forum on 2026-10-17 (phase 6 sample capture, owner GO D-022/D-024). Data, not code: read by tools/backfill_real_site_ledger.py. The order of the first five and the exact seconds are NOT recorded anywhere (ts_approx); the 6th time is the mtime of data/capture_request_count.txt.",
+ "host": "darkforums.as",
+ "contacts": [
+  {"ts": "2026-10-17T16:38:00Z", "purpose": "phase6 sample capture: login page", "method": "GET"},
+  {"ts": "2026-10-17T16:38:00Z", "purpose": "phase6 sample capture: list page (anonymous)", "method": "GET"},
+  {"ts": "2026-10-17T16:38:00Z", "purpose": "phase6 sample capture: login POST", "method": "POST"},
+  {"ts": "2026-10-17T16:38:00Z", "purpose": "phase6 sample capture: list page (logged in)", "method": "GET"},
+  {"ts": "2026-10-17T16:38:00Z", "purpose": "phase6 sample capture: leak thread before reply", "method": "GET"},
+  {"ts": "2026-10-17T16:45:17Z", "purpose": "phase6 extra thread capture (request 6 of 6)", "method": "GET"}
+ ]}

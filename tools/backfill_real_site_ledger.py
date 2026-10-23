@@ -5,6 +5,7 @@ D-024 (ONE more regular leak thread = request 6 of 6); PROGRESS.md entry of 2026
 anywhere, so the rows carry `ts_approx: true`; the host is the one named by the owner for the target (darkforums.as); no URL, body or text.
   .venv/bin/python tools/backfill_real_site_ledger.py [--data-dir DIR]"""
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -12,16 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import config, site_guard  # noqa: E402
 
-HOST = "darkforums.as"
-# (utc approx, purpose, method)
-HISTORICAL = [
-    ("2026-10-17T16:38:00Z", "phase6 sample capture: login page", "GET"),
-    ("2026-10-17T16:38:00Z", "phase6 sample capture: list page (anonymous)", "GET"),
-    ("2026-10-17T16:38:00Z", "phase6 sample capture: login POST", "POST"),
-    ("2026-10-17T16:38:00Z", "phase6 sample capture: list page (logged in)", "GET"),
-    ("2026-10-17T16:38:00Z", "phase6 sample capture: leak thread before reply", "GET"),
-    ("2026-10-17T16:45:17Z", "phase6 extra thread capture (request 6 of 6)", "GET"),
-]
+DATA_FILE = Path(__file__).resolve().parent.parent / "config" / "phase6_historical_contacts.json"       # the 6 contacts live in DATA, not code (D-068)
+_DATA = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+HOST = _DATA["host"]
+HISTORICAL = [(c["ts"], c["purpose"], c["method"]) for c in _DATA["contacts"]]
 
 
 def main(argv=None):

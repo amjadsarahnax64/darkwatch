@@ -47,7 +47,7 @@ def run_checks(db_path, data_dir):
     except site_guard.LedgerError as exc:
         add("FAIL", f"{exc}: run tools/backfill_real_site_ledger.py (the pilot refuses without the ledger)")
     n, _ = request_budget.count_real(data_dir)
-    add("OK" if n == 0 else "WARN", f"requests to a real host so far: {n}")
+    add("OK" if n == 0 else "WARN", f"pilot budget used: {n} (the 6 historical contacts of phase 6 are counted by the ledger line above, not here)")
     done = (Path(data_dir) / site_guard.DONE_FLAG).exists()
     gate = site_guard.gate_open(data_dir)
     add("FAIL" if done else "OK", "PILOT_DONE.flag exists: the gate is closed for good" if done else

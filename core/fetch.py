@@ -128,12 +128,12 @@ def guard_session(session, data_dir=None, sample_mode=False, allow_login_post=Fa
     _install_route_guard(session, data_dir, sample_mode, allow_login_post)
 
 
-def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post):
+def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post, write_ok=False):
     """POST through the API context; follow redirects manually, re-checking every hop."""
     hops, method, current, form = [], "POST", url, data
     for _ in range(MAX_REDIRECT_HOPS + 1):
         site_guard.check_url_allowed(current, method, data_dir=data_dir, sample_mode=sample_mode,
-                                     allow_login_post=allow_login_post)
+                                     allow_login_post=allow_login_post, write_ok=write_ok)
         rid = site_guard.note_real_request(current, data_dir, method, "login/reply POST" if method == "POST" else "page read")
         if method == "POST":
             response = session.context.request.post(current, form=form, max_redirects=0, headers={"accept-encoding": "identity"})
@@ -143,7 +143,7 @@ def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
         location = response.headers.get("location")
         if response.status in (307, 308) and method == "POST":
             if location:  # a hostile target is still reported as a guard refusal first
-                site_guard.check_url_allowed(urljoin(current, location), "POST", data_dir=data_dir, sample_mode=sample_mode, allow_login_post=allow_login_post)
+                site_guard.check_url_allowed(urljoin(current, location), "POST", data_dir=data_dir, sample_mode=sample_mode, allow_login_post=allow_login_post, write_ok=write_ok)
             raise UnsafeRedirect(f"POST answered HTTP {response.status}: not replayed")
         if response.status in REDIRECT_STATUSES and location:
             hops.append(current)
@@ -273,7 +273,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
     method = method.upper()
     block_detector.guard_all_flags(data_dir)
     site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
-                                 allow_login_post=allow_login_post)
+                                 allow_login_post=allow_login_post, write_ok=(kind == "reply"))
     if kind == "reply" and config.is_killed("reply"):
         raise SwitchOff("KILL_REPLY.flag exists")
     if kind == "reply" and not site_guard.is_loopback_host(urlparse(url).hostname) and not config.reply_allowed():
@@ -313,7 +313,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
             status = response.status if response else 0
             result = FetchResult(status, url, final_url, result_html)
         elif method == "POST":
-            status, final_url, html, hops = _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post)
+            status, final_url, html, hops = _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post, kind == "reply")
             result = FetchResult(status, url, final_url, html, hops)
         else:
             raise ValueError(f"unsupported method {method}")

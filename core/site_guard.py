@@ -181,8 +181,10 @@ def close_gate_if_open(data_dir=None, reason="pilot complete"):
     return None
 
 
-def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, allow_login_post=False):
-    """Raise RealSiteRefused unless the request may go out. Loopback is always allowed."""
+def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, allow_login_post=False, write_ok=False):
+    """Raise RealSiteRefused unless the request may go out. Loopback is always allowed.
+    A NON-GET method to the real forum needs `write_ok` (the reply layer) or `allow_login_post` (the login): the read-only layers (scraper, backfill, monitor, image fetch, page scripts
+    seen by the route guard) can never send POST/PUT/PATCH/DELETE to the real site, even with the pilot gate open (D-068)."""
     url = url or ""
     # Python's urlparse and Chromium/Playwright (WHATWG) disagree on backslashes, whitespace, control
     # characters and userinfo; any such URL is refused outright so the guard and the network stack
@@ -209,6 +211,8 @@ def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, al
         # L6-02: an open gate allows the FORUM host only (exactly SITE_REAL_BASE_URL's hostname), never "every host":
         # a redirect, a tracker, a scraped link or a wrong --base-url pointing elsewhere stays refused.
         if host and host == real_host():
+            if str(method).upper() not in ("GET", "HEAD") and not (write_ok or allow_login_post):
+                raise RealSiteRefused(f"{str(method).upper()} to the real forum is allowed only from the login / reply layer: read-only modules cannot write")
             return
         raise RealSiteRefused(f"host {host!r} is not the configured forum host: refused even with the gate open")
     if sample_mode and host and host == real_host():
