@@ -103,3 +103,35 @@ def test_an_empty_reply_still_records_the_returned_model_name(real, monkeypatch)
         llm_client._http_transport(f"http://127.0.0.1:{srv.server_port}/v1", "nvidia/nemotron-3.5-lightning-30b-a3b", [], 10, 10)
     res = [r for r in model_ledger.read(d) if r["event"] == "result"]
     assert res and res[0]["returned"] == "nvidia/nemotron-3.5-lightning-30b-a3b" and res[0]["status"] == 200
+
+
+def test_the_cap_counts_only_call_events_not_result_rows(real):
+    srv, d = real
+    p = srv.server_port
+    ids = [model_ledger.begin(p, "t", "m", d) for _ in range(39)]
+    for i in ids:
+        model_ledger.end(i, p, "m", 200, 0.1, d)                         # 39 calls + 39 results = 78 rows
+    assert len(model_ledger.read(d)) == 78 and model_ledger.used(p, d) == 39
+    last = model_ledger.begin(p, "t", "m", d)                           # the 40th call is still allowed ...
+    model_ledger.end(last, p, "m", 200, 0.1, d)
+    with pytest.raises(model_ledger.ModelCallCapReached):               # ... the 41st is not
+        model_ledger.begin(p, "t", "m", d)
+    assert model_ledger.used(p, d) == 40 and model_ledger.totals(d)[p]["calls"] == 40
+
+
+def test_empty_reply_is_explicit_in_the_ledger_with_or_without_a_model_field(real, monkeypatch):
+    srv, d = real
+    base = f"http://127.0.0.1:{srv.server_port}/v1"
+    monkeypatch.setattr(Fake, "content", "")
+    monkeypatch.setattr(Fake, "model", "nvidia/nemotron-3.5-lightning-30b-a3b")
+    with pytest.raises(llm_client.EmptyReply):
+        llm_client._http_transport(base, "nvidia/nemotron-3.5-lightning-30b-a3b", [], 10, 10)
+    monkeypatch.setattr(Fake, "model", None)                            # a reply without any model field
+    with pytest.raises(llm_client.EmptyReply):
+        llm_client._http_transport(base, "nvidia/nemotron-3.5-lightning-30b-a3b", [], 10, 10)
+    monkeypatch.setattr(Fake, "content", "fine")
+    monkeypatch.setattr(Fake, "model", "nvidia/nemotron-3.5-lightning-30b-a3b")
+    llm_client._http_transport(base, "nvidia/nemotron-3.5-lightning-30b-a3b", [], 10, 10)
+    res = [r for r in model_ledger.read(d) if r["event"] == "result"]
+    assert [(r["status"], r["returned"], r["outcome"]) for r in res] == [(200, "nvidia/nemotron-3.5-lightning-30b-a3b", "empty_reply"), (200, None, "empty_reply"),
+                                                                         (200, "nvidia/nemotron-3.5-lightning-30b-a3b", "ok")]

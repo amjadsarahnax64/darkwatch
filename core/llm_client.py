@@ -143,13 +143,16 @@ def _http_transport_inner(base_url, model, messages, max_tokens, timeout, led):
     try:
         body = json.loads(b"".join(chunks).decode("utf-8", "replace"))
     except ValueError as exc:
+        led.outcome = "unexpected_shape"
         raise EmptyReply("unexpected response shape") from exc
     led.returned = body.get("model") if isinstance(body, dict) and isinstance(body.get("model"), str) else None      # recorded even when the content is empty
     try:
         text = body["choices"][0]["message"].get("content")
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
+        led.outcome = "unexpected_shape"
         raise EmptyReply("unexpected response shape") from exc
     if not (text or "").strip():
+        led.outcome = "empty_reply"                  # HTTP 200 but no content: explicit in the ledger, with the returned model name when the reply carried one
         raise EmptyReply("empty content")
     return text, led.returned
 

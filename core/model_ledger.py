@@ -93,12 +93,15 @@ def begin(port, purpose, requested, data_dir=None):
     return cid
 
 
-def end(call_id, port, returned, status, latency_s, data_dir=None):
-    """The `result` line of a call: returned model name, HTTP status (or an error word) and latency. Never raises."""
+def end(call_id, port, returned, status, latency_s, data_dir=None, outcome=None):
+    """The `result` line of a call: returned model name, HTTP status (or an error word), an explicit `outcome` (ok / empty_reply / unexpected_shape / http_error / timeout / connection_error) and latency.
+    `returned` is the model field of the reply when it carried one, else null; `outcome` makes an empty or malformed reply unambiguous. Never raises."""
+    if outcome is None:
+        outcome = "ok" if status == 200 else "http_error" if isinstance(status, int) else str(status)
     try:
         with open(ledger_path(data_dir), "a", encoding="utf-8") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX)
-            fh.write(json.dumps({"event": "result", "id": call_id, "ts": _now(), "port": port, "returned": None if returned is None else str(returned)[:80], "status": status,
+            fh.write(json.dumps({"event": "result", "id": call_id, "ts": _now(), "port": port, "returned": None if returned is None else str(returned)[:80], "status": status, "outcome": outcome,
                                  "latency_s": round(float(latency_s), 2)}, sort_keys=True) + "\n")
             fh.flush()
     except OSError:
@@ -109,7 +112,7 @@ class tracked:
     """with tracked(base_url, purpose, model) as t: ... t.returned = name; t.status = 200   (no-op for fakes / non-real ports)."""
     def __init__(self, base_url, purpose, requested, data_dir=None):
         self.port, self.purpose, self.requested, self.data_dir = real_port(base_url), purpose, requested, data_dir
-        self.returned, self.status, self.id = None, "error", None
+        self.returned, self.status, self.id, self.outcome = None, "error", None, None
 
     def __enter__(self):
         self.t0 = time.time()
@@ -120,7 +123,7 @@ class tracked:
     def __exit__(self, exc_type, exc, tb):
         if self.port and self.id:
             status = self.status if exc_type is None or self.status != "error" else self.status
-            end(self.id, self.port, self.returned, status, time.time() - self.t0, self.data_dir)
+            end(self.id, self.port, self.returned, status, time.time() - self.t0, self.data_dir, self.outcome)
         return False
 
 
