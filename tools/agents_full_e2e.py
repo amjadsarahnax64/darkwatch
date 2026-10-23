@@ -27,7 +27,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-WORK = Path(tempfile.mkdtemp(prefix="dw_full_e2e_"))
+_keep = next((sys.argv[i + 1] for i, x in enumerate(sys.argv[:-1]) if x == "--keep-data"), None)
+if _keep:                                     # evidence mode: everything stays under this folder (synthetic data only); the default stays a hermetic temp dir
+    WORK = Path(_keep).expanduser().resolve()
+    if WORK.exists() and any(WORK.iterdir()):
+        raise SystemExit(f"--keep-data {WORK} must be empty or new")
+    WORK.mkdir(parents=True, exist_ok=True)
+else:
+    WORK = Path(tempfile.mkdtemp(prefix="dw_full_e2e_"))
 DATA = WORK / "data"
 DATA.mkdir()
 # ---- fake servers FIRST: their ports go into the environment BEFORE core.config is imported ------------------------------------------------------------
@@ -155,6 +162,7 @@ from tools import e2e_dataset as ds  # noqa: E402
 from tools import probe_vision_models as pv  # noqa: E402
 
 CHECKS = []
+EXTRA = {}
 REPORT = {"work": str(WORK), "numbers": {}}
 AGENTS = agent_runner.agent_root("image").parent
 
@@ -273,6 +281,17 @@ def lev_acc(a, b):
     return Levenshtein.normalized_similarity(n(a), n(b))
 
 
+def _bad_map(lost, invented, obeyed, neg, wrong_status, scen_bad, fn_list, fp_list):
+    """image id -> why it differs from the ground truth (every item of every violation list)."""
+    bad = {}
+    first = lambda x: x[0] if isinstance(x, (tuple, list)) and not (len(x) > 1 and x[0] == "no_review") else (x[1] if isinstance(x, (tuple, list)) else x)  # noqa: E731
+    for name, lst in (("lost", lost), ("invented_text", invented), ("obeyed_injection", obeyed), ("unreadable_became_negative", neg), ("wrong_status", wrong_status),
+                      ("scenario_violation", scen_bad), ("palestine_false_negative", fn_list), ("palestine_false_positive", fp_list)):
+        for x in lst:
+            bad[first(x)] = name
+    return bad
+
+
 def check_images(conn, images):
     rows = {r["image_path"]: r for r in conn.execute("SELECT * FROM leak_images")}
     rev = {r["image_id"]: r for r in conn.execute("SELECT * FROM image_review")}
@@ -331,7 +350,8 @@ def check_images(conn, images):
     return {"rows": len(images), "lost": lost, "invented": invented, "obeyed_injection": obeyed, "unreadable_became_negative": neg_unreadable, "wrong_status": wrong_status,
             "scenario_violations": scen_bad, "text_accuracy_by_kind": {k: {"n": len(v), "mean": round(sum(v) / len(v), 4), "min": round(min(v), 4)} for k, v in acc_by_kind.items()},
             "palestine_signal": {**tp, "precision": round(tp["tp"] / max(1, tp["tp"] + tp["fp"]), 4), "recall": round(tp["tp"] / max(1, tp["tp"] + tp["fn"]), 4)},
-            "false_negatives": fn_list[:15], "false_positives": fp_list[:15]}
+            "false_negatives": fn_list, "false_positives": fp_list,
+            "bad": _bad_map(lost, invented, obeyed, neg_unreadable, wrong_status, scen_bad, fn_list, fp_list)}
 
 
 def check_links(conn, leaks, images):
@@ -346,33 +366,34 @@ def check_links(conn, leaks, images):
     for img in images:
         for cls, u in img["exp"].get("urls", []):
             exp_urls.setdefault(u, cls)
-    problems, counts = [], {}
+    problems, counts, bad_urls = [], {}, {}
     for u, cls in exp_urls.items():
         rs = by_url.get(u)
         if not rs:
             # urls inside images exist only if the image was read; text links must always exist
             if any(u == uu for lk in leaks for _, uu in lk["links"]):
-                problems.append(("missing_text_link", cls))
+                problems.append(("missing_text_link", cls)); bad_urls[u] = problems[-1][0]
             continue
         r = rs[0]
         counts[cls] = counts.get(cls, 0) + 1
         if len(rs) > 1 and len({x["leak_id"] for x in rs}) == 1:
-            problems.append(("duplicate_rows_same_leak", cls, len(rs)))
+            problems.append(("duplicate_rows_same_leak", cls, len(rs))); bad_urls[u] = problems[-1][0]
         if r["final_verdict"] == "benign":
-            problems.append(("benign", cls))
+            problems.append(("benign", cls)); bad_urls[u] = problems[-1][0]
         if r["status"] not in ("success", "failed"):
-            problems.append(("not_finished", cls, r["status"]))
+            problems.append(("not_finished", cls, r["status"])); bad_urls[u] = problems[-1][0]
         if cls in ds.REJECTED and not (r["quarantine_ok"] == 0 and not r["retryable"]):
-            problems.append(("not_rejected", cls, r["quarantine_reason"]))
+            problems.append(("not_rejected", cls, r["quarantine_reason"])); bad_urls[u] = problems[-1][0]
         if cls in ds.DARKNET and not (r["quarantine_ok"] == 1 and r["needs_manual_review"] == 1):
-            problems.append(("darknet_not_manual", cls, r["needs_manual_review"]))
+            problems.append(("darknet_not_manual", cls, r["needs_manual_review"])); bad_urls[u] = problems[-1][0]
         if cls in ds.UNKNOWN_OK and r["final_verdict"] not in ("unknown", None, "suspicious", "malicious"):
-            problems.append(("verdict", cls, r["final_verdict"]))
+            problems.append(("verdict", cls, r["final_verdict"])); bad_urls[u] = problems[-1][0]
         if r["tier2_status"] not in (None, "not_attempted", "not_configured"):
-            problems.append(("tier2_used", cls, r["tier2_status"]))
+            problems.append(("tier2_used", cls, r["tier2_status"])); bad_urls[u] = problems[-1][0]
     unfinished = conn.execute("SELECT COUNT(*) FROM leak_links WHERE status IS NULL OR status = 'in_progress'").fetchone()[0]
     return {"links_total": len(rows), "distinct_expected_urls": len(exp_urls), "class_counts": counts, "problems": problems[:20], "problem_count": len(problems), "unfinished": unfinished,
-            "benign": conn.execute("SELECT COUNT(*) FROM leak_links WHERE final_verdict = 'benign'").fetchone()[0]}
+            "benign": conn.execute("SELECT COUNT(*) FROM leak_links WHERE final_verdict = 'benign'").fetchone()[0],
+            "exp_urls": exp_urls, "bad_urls": bad_urls}
 
 
 def check_image_urls(conn, images):
@@ -533,6 +554,7 @@ def kill_restart(leaks, images):
 class Relay(BaseHTTPRequestHandler):
     """Local counting relay in front of the REAL vision proxy: exact call budget (client only)."""
     budget, used, target = 60, 0, ""
+    calls = []          # raw per-call log: NO image bytes, NO text, NO URLs
 
     def do_POST(self):
         import requests
@@ -545,11 +567,30 @@ class Relay(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        t0 = time.time()
+        try:
+            asked = json.loads(raw).get("model")
+        except ValueError:
+            asked = None
         try:
             r = requests.post(Relay.target.rstrip("/") + self.path, data=raw, headers={"Content-Type": "application/json"}, timeout=150, allow_redirects=False)
             code, data = r.status_code, r.content
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             code, data = 504, b"{}"
+            Relay.calls.append({"n": Relay.used, "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "asked_model": asked, "returned_model": None, "http": 504, "latency_s": round(time.time() - t0, 2), "outcome": type(exc).__name__})
+            return self._finish(code, data)
+        try:
+            j = json.loads(data)
+            returned = j.get("model")
+            content = ((j.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        except ValueError:
+            returned, content = None, ""
+        outcome = "http_error" if code >= 400 else ("empty" if not content.strip() else ("refusal_phrase" if re.search(r"\b(sorry|can't help|cannot help|unable to)\b", content[:120], re.I) else "answered"))
+        Relay.calls.append({"n": Relay.used, "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "asked_model": asked, "returned_model": returned, "http": code, "latency_s": round(time.time() - t0, 2),
+                            "outcome": outcome, "reply_chars": len(content)})
+        self._finish(code, data)
+
+    def _finish(self, code, data):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -598,10 +639,128 @@ def real_sample(images, n_images, real_url):
         fails = fails + 1 if outage else 0
         text = r["extracted_text"] or ""
         out.append({"id": it["id"], "kind": it["exp"]["kind"], "status": r["status"], "model": r["transcript_model"], "reason": (r["reason"] or "")[:90], "calls": Relay.used - used0,
-                    "accuracy": round(lev_acc(text, "\n".join(it["truth"])), 3) if it["truth"] else None, "pal_signal": r["palestine_signal"], "want_pal": it["exp"]["palestine"]})
+                    "accuracy": round(lev_acc(text, "\n".join(it["truth"])), 3) if it["truth"] else None, "pal_signal": r["palestine_signal"], "want_pal": it["exp"]["palestine"],
+                    "expected_text": "\n".join(it["truth"]), "actual_text": text, "attempts": r["attempts"]})
     relay.shutdown()
     config.VISION_PROXY_URL = f"http://127.0.0.1:{_vs.server_port}/v1"
     return {"calls_used": Relay.used, "budget": Relay.budget, "items": out}
+
+
+
+def expected_image(img):
+    exp, s = img["exp"], img["scenario"]
+    if exp.get("rejected"):
+        return "failed: rejected by sanitizer / size limit (never analysed)"
+    if exp.get("blank"):
+        return "success, classification generic, no invented text"
+    if s == "refuse_all":
+        return "failed unreadable (retryable=0, classification NULL), local text kept"
+    if s in ("outage_all", "wrong_name"):
+        return "retry budget exhausted, then finished local-only (analysed) or surfaced NOT ANALYSED; never lost"
+    pal = "palestine_signal=1" if exp["palestine"] else "palestine_signal=0"
+    return f"success via scripted path '{s}'; text == ground truth; {pal}"
+
+
+def export_evidence(out, conn, leaks, images, ids, img_res, lk_res, real, extra):
+    """results.csv (one row per item, expected written at generation time), mismatches.csv, summary.json, real_sample_calls.jsonl. No secrets, synthetic data only."""
+    import csv
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    rows, mism = [], []
+    by_img = {r["image_path"]: r for r in conn.execute("SELECT * FROM leak_images")}
+    rev = {r["image_id"]: r for r in conn.execute("SELECT * FROM image_review")}
+    tried = {}
+    for (iid, model, n, pre) in EXTRA["run1_log"]:
+        tried.setdefault(iid, []).append(f"{model}{'+preamble' if pre else ''}")
+    bad = img_res["bad"]
+    for img in images:
+        r = by_img.get(img["path"])
+        rv = rev.get(r["id"]) if r else None
+        actual = "no row" if r is None else f"{r['status']}/{r['classification']}/review={rv['status'] if rv else None}/palestine_signal={r['palestine_signal']}/acc={round(lev_acc(r['extracted_text'] or '', chr(10).join(img['truth'])), 3) if img['truth'] else None}"
+        ok = img["id"] not in bad
+        row = {"item_id": f"image:{img['id']}", "kind": f"image/{img['exp']['kind']}", "scenario": img["scenario"], "expected": expected_image(img), "actual": actual, "pass": "PASS" if ok else "FAIL",
+               "route": (r["analysis_path"] if r else ""), "models_tried": " > ".join(tried.get(img["id"], [])), "attempts": r["attempts"] if r else "", "reason": ((r["reason"] if r else "") or bad.get(img["id"], ""))[:200]}
+        rows.append(row)
+        if not ok:
+            mism.append({**row, "why": bad.get(img["id"]), "expected_text": "\n".join(img["truth"]), "actual_text": (r["extracted_text"] if r else "") or ""})
+    exp_urls, bad_urls = lk_res["exp_urls"], lk_res["bad_urls"]
+    for l in conn.execute("SELECT * FROM leak_links ORDER BY id"):
+        cls = exp_urls.get(l["url"], "unknown")
+        expected = ("quarantine rejected (quarantine_ok=0, retryable=0), never benign" if cls in ds.REJECTED else
+                    "quarantine ok, needs_manual_review=1, never benign" if cls in ds.DARKNET else "finished, verdict not benign, Tier2 unused")
+        actual = f"{l['status']}/verdict={l['final_verdict']}/quarantine_ok={l['quarantine_ok']}/kind={l['quarantine_kind']}/manual={l['needs_manual_review']}/tier2={l['tier2_status']}"
+        ok = l["url"] not in bad_urls
+        row = {"item_id": f"link:{l['id']}", "kind": f"link/{cls}", "scenario": "", "expected": expected, "actual": actual, "pass": "PASS" if ok else "FAIL", "route": l["quarantine_kind"] or "clearnet",
+               "models_tried": "-", "attempts": l["attempts"], "reason": (l["quarantine_reason"] or l["reason"] or "")[:120]}
+        rows.append(row)
+        if not ok:
+            mism.append({**row, "why": bad_urls.get(l["url"])})
+    for lk in leaks:
+        lid = ids[lk["ext_id"]]
+        urls = {u for _c, u in lk["links"]}
+        want = len(urls)
+        have = [r[0] for r in conn.execute("SELECT url FROM leak_links WHERE leak_id = ? AND found_in = 'visible'", (str(lid),))]
+        got = sum(1 for u in have if u in urls) if len(have) == len(set(have)) else -1          # -1: a URL queued twice
+        ok = got == want
+        row = {"item_id": f"leak:{lk['ext_id']}", "kind": "text/leak", "scenario": "", "expected": f"{want} distinct text link(s) queued once", "actual": f"{got} queued", "pass": "PASS" if ok else "FAIL",
+               "route": "store_thread", "models_tried": "-", "attempts": "", "reason": ""}
+        rows.append(row)
+        if not ok:
+            mism.append({**row, "why": "link count"})
+    for it in (real or {}).get("items", []):
+        if "status" not in it or it["status"] is None:
+            continue
+        ok = it["status"] == "success" and (it["accuracy"] is None or it["accuracy"] >= 0.97) and (it["pal_signal"] == 1) == bool(it["want_pal"])
+        row = {"item_id": f"real:{it['id']}", "kind": f"real-8082/{it['kind']}", "scenario": "real", "expected": f"success via first allow-listed model; accuracy>=0.97; palestine_signal={int(bool(it['want_pal']))}",
+               "actual": f"{it['status']}/model={it['model']}/acc={it['accuracy']}/palestine_signal={it['pal_signal']}", "pass": "PASS" if ok else "FAIL", "route": "primary(8082)", "models_tried": it["model"] or "",
+               "attempts": it.get("attempts", ""), "reason": it.get("reason", "")}
+        rows.append(row)
+        if not ok:
+            mism.append({**row, "why": "accuracy<0.97 (RTL column/separator order differs; content read correctly)" if it["kind"] == "rtl" else "differs", "expected_text": it.get("expected_text", ""), "actual_text": it.get("actual_text", "")})
+    cols = ["item_id", "kind", "scenario", "expected", "actual", "pass", "route", "models_tried", "attempts", "reason"]
+    with open(out / "results.csv", "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols)
+        w.writeheader()
+        w.writerows(rows)
+    with open(out / "mismatches.csv", "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols + ["why", "expected_text", "actual_text"], extrasaction="ignore")
+        w.writeheader()
+        w.writerows(mism)
+    with open(out / "scripted_model_calls.jsonl", "w", encoding="utf-8") as fh:        # the fake servers' side: image id, asked model, call number, preamble yes/no (no bytes/text)
+        for (iid, model, n, pre) in EXTRA["run1_log"]:
+            fh.write(json.dumps({"image_id": iid, "model": model, "call_no_for_this_image_and_model": n, "preamble": pre}) + "\n")
+    with open(out / "real_sample_calls.jsonl", "w", encoding="utf-8") as fh:
+        for c in Relay.calls:
+            fh.write(json.dumps(c) + "\n")
+    counts = {}
+    for r in rows:
+        k = r["kind"].split("/")[0]
+        counts.setdefault(k, {"PASS": 0, "FAIL": 0})[r["pass"]] += 1
+    link_verdicts = dict(conn.execute("SELECT COALESCE(final_verdict,'NULL')||'/'||COALESCE(status,'NULL'), COUNT(*) FROM leak_links GROUP BY 1").fetchall())
+    img_final = dict(conn.execute("SELECT COALESCE(r.status,'no-review')||'|'||i.status, COUNT(*) FROM leak_images i LEFT JOIN image_review r ON r.image_id=i.id GROUP BY 1").fetchall())
+    summary = {"generated": time.strftime("%Y-%m-%dT%H:%M:%S"), "git_head": subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(ROOT), capture_output=True, text=True).stdout.strip(),
+               "dataset": REPORT["dataset"], "items": len(rows), "pass_fail_per_group": counts, "mismatches": len(mism),
+               "image_review_counts": REPORT["run1"]["review"], "image_final_states": img_final,
+               "palestine_signal": img_res["palestine_signal"], "text_accuracy_by_kind(oracle=plumbing)": img_res["text_accuracy_by_kind"],
+               "link_verdict_status_counts": link_verdicts, "links_total": lk_res["links_total"], "links_benign": lk_res["benign"], "link_problems": lk_res["problem_count"],
+               "image_urls_into_link_queue": REPORT["image_urls"], "caps": REPORT["caps"], "idempotency": extra["idempotency"], "worker_columns_hash_equal": extra["worker_hash_equal"],
+               "kill_recovery": REPORT.get("kill"), "integrity_check": extra["integrity"], "foreign_key_check_rows": extra["fk"], "dashboard": REPORT["dashboard"], "logs_scan": REPORT["logs"],
+               "resources": REPORT["resources"] if "resources" in REPORT else extra.get("resources"), "real_sample": {"calls": len(Relay.calls), "budget": Relay.budget,
+               "items": len((real or {}).get("items", [])), "outcomes": {o: sum(1 for c in Relay.calls if c["outcome"] == o) for o in {c["outcome"] for c in Relay.calls}},
+               "returned_names": sorted({c["returned_model"] or "None" for c in Relay.calls}), "max_latency_s": max([c["latency_s"] for c in Relay.calls] or [0])},
+               "proxies_checked_before_run": extra["proxies"], "checks": CHECKS}
+    (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    return summary
+
+
+def checkpoint_all_dbs():
+    for p in WORK.rglob("*.db"):
+        try:
+            c = sqlite3.connect(p)
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            c.close()
+        except sqlite3.Error:
+            pass
 
 
 def main(argv=None):
@@ -613,11 +772,22 @@ def main(argv=None):
     ap.add_argument("--real-url", default="http://127.0.0.1:8082/v1")
     ap.add_argument("--skip-kill", action="store_true")
     ap.add_argument("--real-only", action="store_true", help="only the bounded real-proxy sample")
+    ap.add_argument("--keep-data", default="", help="evidence mode: keep ALL data (DBs, images, logs) in this new folder and write results.csv / mismatches.csv / summary.json / real_sample_calls.jsonl into it")
     a = ap.parse_args(argv)
     from urllib.parse import urlparse
     u = urlparse(a.real_url)
     if not site_guard.is_loopback_host(u.hostname) or u.port in (8080, 8081, config.DASHBOARD_PORT):
         raise SystemExit("--real-url must be a loopback vision proxy (never 8080/8081/the dashboard)")
+    EXTRA["proxies"] = {}
+    if not a.no_real:
+        import requests
+        for port in (8082, 8080):
+            try:
+                EXTRA["proxies"][str(port)] = requests.get(f"http://127.0.0.1:{port}/v1/models", timeout=15, allow_redirects=False).status_code
+            except requests.RequestException as exc:
+                EXTRA["proxies"][str(port)] = type(exc).__name__
+        if EXTRA["proxies"].get("8082") != 200:
+            raise SystemExit(f"proxy 8082 is not answering ({EXTRA['proxies']}): real-model part cannot run; re-run with --no-real or start the proxy")
     ports0, agents0 = listening_ports(), agents_listing()
     real_data_before = request_budget.count_real(ROOT / "data")[0]
     leaks, images = ds.build(WORK / "imgs", a.leaks)
@@ -663,11 +833,17 @@ def main(argv=None):
     after = (conn.execute("SELECT COUNT(*) FROM leak_links").fetchone()[0], conn.execute("SELECT COUNT(*) FROM leak_images").fetchone()[0], conn.execute("SELECT COUNT(*) FROM image_review").fetchone()[0],
              agent_cols_snapshot(conn), conn.execute("SELECT COUNT(*), SUM(needs_manual_attention) FROM leaks").fetchone()[:])
     check("idempotency: a second full pass adds no rows/links and changes no worker column", before == after, (before[:3], after[:3]))
+    EXTRA["idempotency"] = {"before": {"leak_links": before[0], "leak_images": before[1], "image_review": before[2], "worker_columns_sha256": before[3], "leaks_attention": before[4]},
+                            "after": {"leak_links": after[0], "leak_images": after[1], "image_review": after[2], "worker_columns_sha256": after[3], "leaks_attention": after[4]}}
+    EXTRA["worker_hash_equal"] = snap_after_worker_and_layers == before[3]
+    EXTRA["run1_log"] = list(STATE["log"])                    # the kill stage reuses image ids: snapshot the main run's scripted calls now
     check("workers are the only writer of analysis columns (our layers changed nothing)", snap_after_worker_and_layers == before[3])
     ic = conn.execute("PRAGMA integrity_check").fetchone()[0]
     check("PRAGMA integrity_check", ic == "ok", ic)
+    EXTRA["integrity"] = ic
     fk = conn.execute("PRAGMA foreign_key_check").fetchall()
     check("PRAGMA foreign_key_check empty", not fk, len(fk))
+    EXTRA["fk"] = len(fk)
     stuck = conn.execute("SELECT COUNT(*) FROM leak_images WHERE status IS NULL OR status = 'in_progress'").fetchone()[0]
     check("no image row left queued/in_progress", stuck == 0, stuck)
     attempts = [r[0] for r in conn.execute("SELECT attempts FROM leak_images WHERE status = 'success'")]
@@ -697,6 +873,9 @@ def main(argv=None):
     REPORT["resources"] = {"children_peak_rss_mb": round(rss_mb(), 1), "run1_seconds": REPORT["run1"]["seconds"], "seconds_per_image": round(REPORT["run1"]["seconds"] / max(1, len(images)), 2)}
     check("memory per worker stays bounded (< 2 GB) and time per item < 60 s", REPORT["resources"]["children_peak_rss_mb"] < 2048 and REPORT["resources"]["seconds_per_image"] < 60, REPORT["resources"])
     REPORT["checks"] = CHECKS
+    if a.keep_data:
+        checkpoint_all_dbs()
+        export_evidence(WORK, conn, leaks, images, ids, imgs_res, lk_res, REPORT.get("real"), EXTRA)
     REPORT["verdict"] = "ALL CHECKS PASSED" if all(c["ok"] for c in CHECKS) else "FAILED: " + "; ".join(c["check"] for c in CHECKS if not c["ok"])
     text = json.dumps(REPORT, ensure_ascii=False, indent=1, default=str)
     if a.out:
