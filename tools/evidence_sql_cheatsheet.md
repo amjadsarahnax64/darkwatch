@@ -31,7 +31,7 @@ SELECT leak_id, url, COUNT(*) FROM leak_links GROUP BY leak_id, found_in, url HA
 
 ## ٤. ولا رابط benign
 ```sql
-SELECT final_verdict, COUNT(*) FROM leak_links GROUP BY final_verdict;          -- unknown فقط (ما في benign)
+SELECT final_verdict, COUNT(*) FROM leak_links GROUP BY final_verdict;          -- unknown فقط (ما في benign). انتبه: unknown ≠ حكم؛ شوف ٦.ب
 SELECT COUNT(*) FROM leak_links WHERE final_verdict='benign';                   -- 0
 ```
 
@@ -40,7 +40,14 @@ SELECT COUNT(*) FROM leak_links WHERE final_verdict='benign';                   
 SELECT quarantine_kind, COUNT(*), SUM(needs_manual_review) FROM leak_links WHERE quarantine_kind IN ('onion','i2p') GROUP BY 1;  -- العددين متساويين
 ```
 
-## ٦. الروابط الخطرة انرفضت (وما انفتحت)
+## ٦. الروابط الخطرة انرفضت (وما انفتحت) — وأي الروابط ما انحكمت
+```sql
+-- ٦.ب: تفصيل الـ705: مرفوضة نهائياً / مراجعة يدوية / ما انحكمت (DNS غايب)
+SELECT CASE WHEN quarantine_ok=0 AND COALESCE(retryable,0)=0 THEN 'مرفوض نهائياً'
+            WHEN needs_manual_review=1 THEN 'مراجعة يدوية (onion/i2p)'
+            WHEN retryable=1 THEN 'ما انحكم (retryable، DNS غايب) - verdict unknown ليس حكماً' ELSE 'غير ذلك' END AS الحالة, COUNT(*)
+FROM leak_links GROUP BY 1;
+```
 ```sql
 SELECT quarantine_reason, COUNT(*) FROM leak_links WHERE quarantine_ok=0 AND COALESCE(retryable,0)=0 GROUP BY 1 ORDER BY 2 DESC;
 -- blocked_ip_literal:..  blocked_hostname:localhost  disallowed_scheme:javascript|data|file  malformed_authority ...
@@ -94,7 +101,7 @@ SELECT COUNT(*) FROM leaks WHERE needs_manual_attention=1;
 ## ١٢. التعافي بعد SIGKILL (قاعدة kill/darkwatch.db)
 ```sql
 SELECT status, COUNT(*) FROM leak_images GROUP BY status;     -- success فقط
-SELECT status, COUNT(*), COUNT(DISTINCT url) FROM leak_links GROUP BY status;   -- 1500 رابط، كلهم منتهيين، بلا تكرار
+SELECT status, COUNT(*), COUNT(DISTINCT url) FROM leak_links GROUP BY status;   -- 1500 رابط، كلهم status منتهي (مش بالضرورة محكومين: كثير منهم retryable بلا DNS)، بلا تكرار
 ```
 
 ## ١٣. السقوف (قاعدة caps/c.db)
