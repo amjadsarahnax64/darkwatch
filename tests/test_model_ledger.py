@@ -11,9 +11,11 @@ from core.model_health import ModelHealth
 
 
 class Fake(BaseHTTPRequestHandler):
+    content, model = "ok text", "nvidia/nemotron-3-super-120b-a12b"
+
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        data = json.dumps({"model": "nvidia/nemotron-3-super-120b-a12b", "choices": [{"message": {"content": "ok text"}}]}).encode()
+        data = json.dumps({"model": Fake.model, "choices": [{"message": {"content": Fake.content}}]}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -91,3 +93,13 @@ def test_the_agent_relay_ledgers_forwards_and_enforces_the_cap(real, monkeypatch
     assert a.status_code == 200 and b.status_code == 503
     rows = model_ledger.read(d)
     assert [x["event"] for x in rows] == ["call", "result"] and rows[0]["purpose"] == "image agent: text classification" and rows[1]["returned"] == "nvidia/nemotron-3-super-120b-a12b"
+
+
+def test_an_empty_reply_still_records_the_returned_model_name(real, monkeypatch):
+    srv, d = real
+    monkeypatch.setattr(Fake, "content", "")
+    monkeypatch.setattr(Fake, "model", "nvidia/nemotron-3.5-lightning-30b-a3b")
+    with pytest.raises(llm_client.EmptyReply):
+        llm_client._http_transport(f"http://127.0.0.1:{srv.server_port}/v1", "nvidia/nemotron-3.5-lightning-30b-a3b", [], 10, 10)
+    res = [r for r in model_ledger.read(d) if r["event"] == "result"]
+    assert res and res[0]["returned"] == "nvidia/nemotron-3.5-lightning-30b-a3b" and res[0]["status"] == 200

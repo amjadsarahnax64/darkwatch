@@ -48,6 +48,6 @@ column agree.
   cd /home/Tesla/DarkWebProject/agents && chmod -R u+w link_agent
   patch -p1 --dry-run < ../build_claude/agent_patches/link_shortener_policy.patch      # expect "checking file" x2, no FAILED
   patch -p1 < ../build_claude/agent_patches/link_shortener_policy.patch
-  cd link_agent && DARKWATCH_MODEL_HEALTH_DB=/tmp/mh_lp.db ../../build_claude/.venv/bin/python tests/test_shortener_policy.py      # expect ALL PASSED (13 checks)
+  cd link_agent && DARKWATCH_MODEL_HEALTH_DB=/tmp/mh_lp.db ../../build_claude/.venv/bin/python tests/test_shortener_policy.py      # expect ALL PASSED (14 checks)
   cd /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject --verify && chmod -R a-w agents
 Verified by the builder on a TEMP COPY of agents/ (never in ../agents): the 4 existing LinkAgent test files that were run (dry_run, db_writer, tier2_runner, quarantine) still pass.

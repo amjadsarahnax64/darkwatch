@@ -142,12 +142,15 @@ def _http_transport_inner(base_url, model, messages, max_tokens, timeout, led):
         chunks.append(chunk)
     try:
         body = json.loads(b"".join(chunks).decode("utf-8", "replace"))
+    except ValueError as exc:
+        raise EmptyReply("unexpected response shape") from exc
+    led.returned = body.get("model") if isinstance(body, dict) and isinstance(body.get("model"), str) else None      # recorded even when the content is empty
+    try:
         text = body["choices"][0]["message"].get("content")
-    except (KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
+    except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise EmptyReply("unexpected response shape") from exc
     if not (text or "").strip():
         raise EmptyReply("empty content")
-    led.returned = body.get("model") if isinstance(body, dict) else None
     return text, led.returned
 
 
