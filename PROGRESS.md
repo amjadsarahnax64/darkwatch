@@ -539,3 +539,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: 786 passed; acceptance 13 PASS
 - Decisions: D-061
 - Next: final report
+
+## [2026-10-23 16:11] Phase 13 -- D-069 login path after guard tightening: fix auth.login + login_manual
+- What: D-069 login path after guard tightening: fix auth.login + login_manual, 12 tests
+- Files: adapters/darkforums/auth.py scripts/login_manual.py tests/test_login_after_guard.py DECISIONS_LOCAL.md
+- Tests: tests/test_login_after_guard.py 12 passed; with auth/login_manual fixes removed 5 resp. 1 fail; related suites 73 passed
+- Decisions: D-069
+- Next: open_pilot_gate dry run, then phase 14 prep docs

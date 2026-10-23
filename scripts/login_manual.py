@@ -30,7 +30,7 @@ def run(base_url=None, session_path=None, headless=False, on_ready=_wait_for_own
     site_guard.check_url_allowed(login_url, "GET", data_dir=data_dir)
     rate_limiter.wait_turn("read")
     with fetch.BrowserSession(None, headless=headless) as session:
-        fetch.guard_session(session, data_dir=data_dir)
+        fetch.guard_session(session, data_dir=data_dir, allow_login_post=True)  # D-069: the owner's form POST is the login (D-068 made writes opt-in)
         page = session.context.new_page()
         page.goto(login_url)
         on_ready(page)

@@ -134,7 +134,7 @@ def login(path=None, *, base_url=None, data_dir=None, monitor=None, sel=None, he
                 fetch.fetch_page(_url(base_url, sel["login_path"]), session=session, data_dir=data_dir, monitor=monitor)
                 result = fetch.fetch_page(
                     _url(base_url, sel["login_post_path"]), method="POST", session=session, data_dir=data_dir,
-                    monitor=monitor, data={"action": "do_login", sel["username_field"]: user,
+                    monitor=monitor, allow_login_post=True, data={"action": "do_login", sel["username_field"]: user,
                                            sel["password_field"]: cred, sel["remember_field"]: "yes"})
                 html = result.html
                 if any(t.lower() in html.lower() for t in sel["invalid_login_text"]):
