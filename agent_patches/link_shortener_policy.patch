@@ -1,0 +1,133 @@
+diff -ruN -x __pycache__ -x '*.pyc' a/link_agent/agent.py b/link_agent/agent.py
+--- a/link_agent/agent.py	2026-10-23 13:24:35.658414129 +0300
++++ b/link_agent/agent.py	2026-10-23 13:25:27.918980910 +0300
+@@ -381,6 +381,14 @@
+             urlscan_res, hybrid_res, redacted=bool(removed), deadline_hit=deadline_hit,
+             min_providers_for_benign=self.min_providers_for_benign,
+         )
++        # DarkWatch D-067 (owner decision): a URL shortener or a redirect-looking URL is NEVER benign, whatever Tier2 says. It was analysed normally (never fetched);
++        # its verdict is capped at suspicious (malicious stays malicious) and it goes to manual review.
++        why = _shortener_or_redirect(url)
++        if why:
++            if verdict != "malicious":
++                verdict = "suspicious"
++            reason = reason or f"{why}_never_benign"
++            out["needs_manual_review"] = True
+         out["final_verdict"] = verdict
+         out["tier2_status"] = tier2_status
+         out["retryable"] = retryable
+@@ -389,6 +397,44 @@
+         return out
+ 
+ 
++_SHORTENER_HOSTS = {
++    "bit.ly", "bitly.com", "j.mp", "tinyurl.com", "tiny.cc", "t.co", "goo.gl", "ow.ly", "is.gd", "v.gd", "buff.ly", "rebrand.ly", "rb.gy", "cutt.ly", "shorturl.at", "t.ly", "tr.im",
++    "lnkd.in", "bit.do", "s.id", "adf.ly", "shorte.st", "bc.vc", "clck.ru", "cli.gs", "x.co", "u.to", "qr.ae", "trib.al", "dlvr.it", "fb.me", "amzn.to", "youtu.be", "wp.me", "ift.tt",
++    "tinyurl.is", "shrtco.de", "shrtfly.com", "ouo.io", "link.tl", "soo.gd", "urlz.fr", "git.io", "snip.ly", "short.io", "bl.ink", "lnk.to", "linktr.ee", "hyperurl.co", "mcaf.ee",
++}
++_REDIRECT_PARAMS = {"url", "u", "uri", "link", "redirect", "redirect_url", "redirect_uri", "redirecturl", "redir", "return", "return_url", "returnurl", "next", "continue", "dest", "destination",
++                    "target", "goto", "go", "out", "to", "forward", "fwd", "r", "q", "ref_url", "service", "callback"}
++
++
++def _shortener_or_redirect(url):
++    """None, or 'shortener' / 'redirect_param' / 'redirect_path'. Pure text; keep in sync with DarkWatch core/link_policy.py."""
++    import re
++    from urllib.parse import parse_qsl, unquote, urlparse
++    try:
++        u = urlparse((url or "").strip())
++        host = (u.hostname or "").lower().rstrip(".")
++    except ValueError:
++        return None
++    host = host[4:] if host.startswith("www.") else host
++    if not host:
++        return None
++    if host in _SHORTENER_HOSTS or ".".join(host.split(".")[-2:]) in _SHORTENER_HOSTS:
++        return "shortener"
++    urlish = re.compile(r"^\s*(https?:)?//|://|^[a-z0-9.-]+\.[a-z]{2,}(/|$|:)", re.I)
++    values = [(k.lower(), unquote(v), unquote(unquote(v))) for k, v in parse_qsl(u.query, keep_blank_values=True)]
++    for k, v1, v2 in values:
++        for v in (v1, v2):
++            if "://" in v or v.strip().startswith("//"):
++                return "redirect_param"
++            if k in _REDIRECT_PARAMS and urlish.match(v):
++                return "redirect_param"
++    if u.query and re.search(r"(?i)/(redirect|redir|out|away|goto|jump|exit|outbound|external|click|track|r|l|url|go|link)(/|$|\.php|\.aspx?)", u.path or "") and any(k in _REDIRECT_PARAMS for k, _a, _b in values):
++        return "redirect_path"
++    if re.search(r"(?i)(https?(%3a|:)(%2f|/){2})", u.path or "") or (u.fragment and "://" in unquote(u.fragment)):
++        return "redirect_param"
++    return None
++
++
+ def _is_not_configured(res) -> bool:
+     return (not res.ok) and res.error == "missing_api_key"
+ 
+diff -ruN -x __pycache__ -x '*.pyc' a/link_agent/tests/test_shortener_policy.py b/link_agent/tests/test_shortener_policy.py
+--- a/link_agent/tests/test_shortener_policy.py	1970-01-01 02:00:00.000000000 +0200
++++ b/link_agent/tests/test_shortener_policy.py	2026-10-23 13:25:27.919041910 +0300
+@@ -0,0 +1,66 @@
++"""DarkWatch D-067 (agent patch 4): a shortener / redirect-looking URL is NEVER benign, whatever Tier2 says; malicious stays malicious; ordinary URLs are untouched."""
++import os
++import sys
++import warnings
++
++warnings.filterwarnings("ignore", message="LinkAgent constructed with NO Tier2")
++HERE = os.path.dirname(os.path.abspath(__file__))
++ROOT = os.path.dirname(HERE)
++sys.path.insert(0, ROOT)
++
++from agent import LinkAgent, _shortener_or_redirect
++from core.tier2_hybrid_analysis import HybridAnalysisClient
++from core.tier2_urlscan import UrlscanClient
++
++checks = []
++
++
++def check(label, cond):
++    checks.append((label, cond))
++    print(("[PASS] " if cond else "[FAIL] ") + label)
++
++
++class R:
++    def __init__(self, code, data):
++        self.status_code, self._d, self.text = code, data, ""
++
++    def json(self):
++        return self._d
++
++
++def agent_for(verdict):
++    def ua(method, url, **kw):
++        if method == "POST":
++            return R(200, {"uuid": "abc123", "api": "https://urlscan.io/api/v1/result/abc123/", "result": "https://urlscan.io/result/abc123/"})
++        return R(200, {"verdicts": {"overall": {"malicious": verdict == "malicious", "score": 90 if verdict == "malicious" else 0, "categories": []}}})
++
++    def ha(method, url, **kw):
++        if method == "POST":
++            return R(200, {"id": "job1"})
++        return R(200, {"finished": True, "verdict": "malicious" if verdict == "malicious" else "no specific threat", "threat_score": 90 if verdict == "malicious" else 0, "scanners": []})
++    return LinkAgent(urlscan_client=UrlscanClient(api_key="k", transport=ua), hybrid_analysis_client=HybridAnalysisClient(api_key="k", transport=ha), resolve_dns=False)
++
++
++for u in ("https://bit.ly/3Abc", "https://t.co/xyz", "https://www.tinyurl.com/q"):
++    check(f"shortener recognised: {u}", _shortener_or_redirect(u) == "shortener")
++for u in ("https://a.example/redirect?url=http://evil.example/", "https://a.example/out?u=https%3A%2F%2Fevil.example%2Fx", "https://www.google.com/url?q=https://evil.example/&sa=D"):
++    check(f"redirect-looking recognised: {u}", _shortener_or_redirect(u) is not None)
++for u in ("https://docs.example.com/guide.html", "https://a.example/login?next=/home", "https://shop.example/p?id=7&utm_source=x"):
++    check(f"ordinary URL untouched: {u}", _shortener_or_redirect(u) is None)
++
++# both providers clean: an ordinary URL IS benign (rule unchanged) ...
++r = agent_for("benign").process_one({"leak_id": "1", "found_in": "visible", "url": "https://docs.example.com/guide.html"})
++check("ordinary URL, two clean providers -> benign (unchanged)", r["final_verdict"] == "benign" and not r["needs_manual_review"])
++# ... but a shortener / redirect is NEVER benign
++for u in ("https://bit.ly/3Abc", "https://docs.example.com/redirect?url=http://evil.example/"):
++    r = agent_for("benign").process_one({"leak_id": "1", "found_in": "visible", "url": u})
++    check(f"two clean providers but {u.split('/')[2]} is a shortener/redirect -> suspicious + manual review, not benign",
++          r["final_verdict"] == "suspicious" and r["needs_manual_review"] is True and r["status"] == "success")
++r = agent_for("malicious").process_one({"leak_id": "1", "found_in": "visible", "url": "https://bit.ly/3Abc"})
++check("a malicious shortener stays malicious", r["final_verdict"] == "malicious" and r["needs_manual_review"] is True)
++r = LinkAgent(resolve_dns=False).process_one({"leak_id": "1", "found_in": "visible", "url": "https://bit.ly/3Abc"})
++check("no Tier2 at all: shortener is not benign and goes to manual review", r["final_verdict"] != "benign")
++
++failed = [l for l, ok in checks if not ok]
++print("ALL PASSED" if not failed else f"FAILED: {failed}")
++sys.exit(0 if not failed else 1)

@@ -39,3 +39,15 @@ model; then Tesseract; then `unreadable`; (3) LOCAL-ONLY mode (DARKWATCH_VISION_
   cd /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject --verify && chmod -R a-w agents
 Verified by the builder on a TEMP COPY of agents/ (never in ../agents). Until it is applied, the agent keeps working with patches 1+2 (2 models, no preamble); with an EMPTY allow-list
 real-leak images are REFUSED (the local-only mode needs patch 3).
+
+--- PATCH 4: link_shortener_policy.patch (LinkAgent; D-067) ---
+Owner decision: a URL shortener or a redirect-looking URL is NEVER benign, whatever Tier2 says. The agent still analyses it normally (never fetches it); with this patch the STORED verdict
+is capped at suspicious (malicious stays malicious) and needs_manual_review=1. 2 files: link_agent/agent.py (helper + hook after the Tier2 aggregation), link_agent/tests/test_shortener_policy.py (new).
+DarkWatch already enforces the rule WITHOUT this patch in its own layer (core/link_policy.py + link_review table + effective verdict + Needs attention + link_is_safe); the patch makes the agent's own
+column agree.
+  cd /home/Tesla/DarkWebProject/agents && chmod -R u+w link_agent
+  patch -p1 --dry-run < ../build_claude/agent_patches/link_shortener_policy.patch      # expect "checking file" x2, no FAILED
+  patch -p1 < ../build_claude/agent_patches/link_shortener_policy.patch
+  cd link_agent && DARKWATCH_MODEL_HEALTH_DB=/tmp/mh_lp.db ../../build_claude/.venv/bin/python tests/test_shortener_policy.py      # expect ALL PASSED (13 checks)
+  cd /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject && python3 scripts/make_manifests.py /home/Tesla/DarkWebProject --verify && chmod -R a-w agents
+Verified by the builder on a TEMP COPY of agents/ (never in ../agents): the 4 existing LinkAgent test files that were run (dry_run, db_writer, tier2_runner, quarantine) still pass.
