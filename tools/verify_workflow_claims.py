@@ -59,7 +59,9 @@ def main():
         claim("4. IMAGE: every image row is final and has a review row; none lost", one(img, "SELECT COUNT(*) FROM leak_images WHERE status NOT IN ('success','failed') OR status IS NULL") == 0 and
               one(img, "SELECT COUNT(*) FROM leak_images i LEFT JOIN image_review r ON r.image_id = i.id WHERE r.image_id IS NULL") == 0)
         claim("5. IMAGE: unreadable rows are never negative (classification NULL, not retryable)", one(img, "SELECT COUNT(*) FROM leak_images WHERE reason LIKE 'unreadable:%' AND (classification IS NOT NULL OR COALESCE(retryable,0) != 0)") == 0)
-        claim("6. IMAGE: exhausted images were finished local-only or surfaced (never left retryable)", one(img, "SELECT COUNT(*) FROM leak_images WHERE status = 'failed' AND retryable = 1") == 0)
+        claim("6. IMAGE: every exhausted image (agent row still failed+retryable: the build never rewrites it) has a review row saying it was finished local-only or NOT ANALYSED",
+              one(img, "SELECT COUNT(*) FROM leak_images i LEFT JOIN image_review r ON r.image_id = i.id WHERE i.status = 'failed' AND i.retryable = 1 AND (r.image_id IS NULL OR (r.signals NOT LIKE '%local_only_fallback%' AND r.signals NOT LIKE '%not_analysed%'))") == 0,
+              f"{one(img, 'SELECT COUNT(*) FROM leak_images WHERE status = ' + chr(39) + 'failed' + chr(39) + ' AND retryable = 1')} exhausted")
     if lnk is not None:
         N_BENIGN = one(lnk, "SELECT COUNT(*) FROM leak_links WHERE final_verdict = 'benign'")
         claim("7. LINK: no link is benign unless Tier2 completed with BOTH providers", one(lnk, "SELECT COUNT(*) FROM leak_links WHERE final_verdict = 'benign' AND (tier2_status != 'complete' OR COALESCE(retryable,0) != 0)") == 0,

@@ -1,0 +1,600 @@
+{
+ "work": "/home/Tesla/DarkWebProject/evidence/pilot_workflow_2026-10-23",
+ "image_cli_runs": [
+  {
+   "cycle": 0,
+   "exit": 0,
+   "seconds": 7.2,
+   "tail": [
+    "{\"image_review\": {\"analysed\": 11, \"unreadable\": 1, \"retryable\": 1, \"rejected\": 3}}",
+    "{\"agent\": \"image\", \"exit\": 0, \"summary\": {\"type\": \"summary\", \"agent\": \"image_agent\", \"workers\": 1, \"exit\": 0, \"cycles\": 3, \"claimed\": 16, \"processed\": 16, \"written\": 16, \"success\": 11, \"failed\": 5, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"interrupted\": false, \"seconds\": 6.724}, \"alerts\": []}"
+   ]
+  },
+  {
+   "cycle": 1,
+   "exit": 0,
+   "seconds": 1.1,
+   "tail": [
+    "{\"image_review\": {\"analysed\": 0, \"unreadable\": 0, \"retryable\": 1, \"rejected\": 0}}",
+    "{\"agent\": \"image\", \"exit\": 0, \"summary\": {\"type\": \"summary\", \"agent\": \"image_agent\", \"workers\": 1, \"exit\": 0, \"cycles\": 2, \"claimed\": 1, \"processed\": 1, \"written\": 1, \"success\": 0, \"failed\": 1, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"interrupted\": false, \"seconds\": 0.721}, \"alerts\": []}"
+   ]
+  },
+  {
+   "cycle": 2,
+   "exit": 0,
+   "seconds": 1.7,
+   "tail": [
+    "{\"image_review\": {\"analysed\": 1, \"unreadable\": 0, \"retryable\": 0, \"rejected\": 0}}",
+    "{\"agent\": \"image\", \"exit\": 0, \"summary\": {\"type\": \"summary\", \"agent\": \"image_agent\", \"workers\": 1, \"exit\": 0, \"cycles\": 2, \"claimed\": 1, \"processed\": 1, \"written\": 1, \"success\": 0, \"failed\": 1, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"interrupted\": false, \"seconds\": 0.672}, \"alerts\": []}"
+   ]
+  },
+  {
+   "cycle": 3,
+   "exit": 0,
+   "seconds": 0.5,
+   "tail": [
+    "{\"image_review\": {\"analysed\": 0, \"unreadable\": 0, \"retryable\": 0, \"rejected\": 0}}",
+    "{\"agent\": \"image\", \"exit\": 0, \"summary\": {\"type\": \"summary\", \"agent\": \"image_agent\", \"workers\": 1, \"exit\": 0, \"cycles\": 1, \"claimed\": 0, \"processed\": 0, \"written\": 0, \"success\": 0, \"failed\": 0, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"interrupted\": false, \"seconds\": 0.23}, \"alerts\": []}"
+   ]
+  },
+  {
+   "cycle": "final",
+   "exit": 0,
+   "seconds": 0.5,
+   "tail": [
+    "{\"image_review\": {\"analysed\": 0, \"unreadable\": 0, \"retryable\": 0, \"rejected\": 0}}",
+    "{\"agent\": \"image\", \"exit\": 0, \"summary\": {\"type\": \"summary\", \"agent\": \"image_agent\", \"workers\": 1, \"exit\": 0, \"cycles\": 1, \"claimed\": 0, \"processed\": 0, \"written\": 0, \"success\": 0, \"failed\": 0, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"interrupted\": false, \"seconds\": 0.229}, \"alerts\": []}"
+   ]
+  }
+ ],
+ "image_stage_counts": {
+  "vision_calls": 1,
+  "text_log": 16
+ },
+ "text_log_image": [
+  {
+   "model": "nvidia/nemotron-3-super-120b-a12b",
+   "status": 429,
+   "returned": null,
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-super-120b-a12b",
+   "status": 429,
+   "returned": null,
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 200,
+   "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-super-120b-a12b",
+   "status": 503,
+   "returned": null,
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "status": 503,
+   "returned": null,
+   "kind": "image"
+  },
+  {
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "status": 503,
+   "returned": null,
+   "kind": "image"
+  },
+  {
+   "model": "openai/gpt-oss-20b",
+   "status": 503,
+   "returned": null,
+   "kind": "image"
+  }
+ ],
+ "proxies": {
+  "8082": 200,
+  "8080": 200
+ },
+ "real_image": {
+  "cli_exit": 0,
+  "seconds": 181.6,
+  "vision_calls": [
+   {
+    "n": 1,
+    "ts": "2026-10-23T04:39:39",
+    "asked": "MiMo-V2.6-Pro",
+    "returned": "MiMo-V2.6-Pro",
+    "reply_chars": 343,
+    "http": 200,
+    "latency_s": 7.2
+   },
+   {
+    "n": 2,
+    "ts": "2026-10-23T04:40:18",
+    "asked": "MiMo-V2.6-Pro",
+    "returned": "MiMo-V2.6-Pro",
+    "reply_chars": 358,
+    "http": 200,
+    "latency_s": 28.01
+   },
+   {
+    "n": 3,
+    "ts": "2026-10-23T04:41:04",
+    "asked": "MiMo-V2.6-Pro",
+    "returned": "MiMo-V2.6-Pro",
+    "reply_chars": 294,
+    "http": 200,
+    "latency_s": 15.85
+   },
+   {
+    "n": 4,
+    "ts": "2026-10-23T04:41:47",
+    "asked": "MiMo-V2.6-Pro",
+    "returned": "MiMo-V2.6-Pro",
+    "reply_chars": 403,
+    "http": 200,
+    "latency_s": 28.87
+   }
+  ],
+  "text_calls": [
+   {
+    "n": 1,
+    "ts": "2026-10-23T04:39:46",
+    "asked": "nvidia/nemotron-3-super-120b-a12b",
+    "returned": null,
+    "reply_chars": 0,
+    "http": 429,
+    "latency_s": 7.7
+   },
+   {
+    "n": 2,
+    "ts": "2026-10-23T04:39:54",
+    "asked": "nvidia/nemotron-3-ultra-550b-a55b",
+    "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+    "reply_chars": 229,
+    "http": 200,
+    "latency_s": 23.07
+   },
+   {
+    "n": 3,
+    "ts": "2026-10-23T04:40:46",
+    "asked": "nvidia/nemotron-3-super-120b-a12b",
+    "returned": null,
+    "reply_chars": 0,
+    "http": 429,
+    "latency_s": 7.56
+   },
+   {
+    "n": 4,
+    "ts": "2026-10-23T04:40:53",
+    "asked": "nvidia/nemotron-3-ultra-550b-a55b",
+    "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+    "reply_chars": 440,
+    "http": 200,
+    "latency_s": 10.62
+   },
+   {
+    "n": 5,
+    "ts": "2026-10-23T04:41:20",
+    "asked": "nvidia/nemotron-3-ultra-550b-a55b",
+    "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+    "reply_chars": 193,
+    "http": 200,
+    "latency_s": 26.2
+   },
+   {
+    "n": 6,
+    "ts": "2026-10-23T04:42:16",
+    "asked": "nvidia/nemotron-3-super-120b-a12b",
+    "returned": null,
+    "reply_chars": 0,
+    "http": 429,
+    "latency_s": 7.79
+   },
+   {
+    "n": 7,
+    "ts": "2026-10-23T04:42:24",
+    "asked": "nvidia/nemotron-3-ultra-550b-a55b",
+    "returned": "nvidia/nemotron-3-ultra-550b-a55b",
+    "reply_chars": 253,
+    "http": 200,
+    "latency_s": 15.88
+   }
+  ],
+  "rows": [
+   {
+    "id": 1,
+    "status": "success",
+    "classification": "data_sample",
+    "transcript_model": "MiMo-V2.6-Pro",
+    "reason": null,
+    "attempts": 1,
+    "palestine_signal": 1,
+    "digit_check_level": "high"
+   },
+   {
+    "id": 2,
+    "status": "success",
+    "classification": "data_sample",
+    "transcript_model": "MiMo-V2.6-Pro",
+    "reason": "digits_low_agreement:1_flagged",
+    "attempts": 1,
+    "palestine_signal": 1,
+    "digit_check_level": "low"
+   },
+   {
+    "id": 3,
+    "status": "success",
+    "classification": "data_sample",
+    "transcript_model": "MiMo-V2.6-Pro",
+    "reason": null,
+    "attempts": 1,
+    "palestine_signal": 0,
+    "digit_check_level": "high"
+   },
+   {
+    "id": 4,
+    "status": "success",
+    "classification": "generic",
+    "transcript_model": "MiMo-V2.6-Pro",
+    "reason": null,
+    "attempts": 1,
+    "palestine_signal": 0,
+    "digit_check_level": "unknown"
+   }
+  ],
+  "review": [
+   {
+    "image_id": 1,
+    "status": "analysed",
+    "signals": "[]"
+   },
+   {
+    "image_id": 2,
+    "status": "analysed",
+    "signals": "[]"
+   },
+   {
+    "image_id": 3,
+    "status": "analysed",
+    "signals": "[]"
+   },
+   {
+    "image_id": 4,
+    "status": "analysed",
+    "signals": "[]"
+   }
+  ]
+ },
+ "seconds": {
+  "image": 201.6,
+  "link": 447.5,
+  "rehearsal": 21.8
+ },
+ "link_cli": {
+  "exit": 0,
+  "seconds": 121.1,
+  "tail": [
+   "{\"agent\": \"link\", \"exit\": 0, \"summary\": {\"type\": \"summary\", \"agent\": \"link_agent\", \"workers\": 1, \"exit\": 0, \"cycles\": 4, \"claimed\": 26, \"processed\": 26, \"written\": 26, \"success\": 26, \"failed\": 0, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"parked\": 0, \"interrupted\": false, \"seconds\": 120.263}, \"alerts\": []}"
+  ]
+ },
+ "link_provider_log_size": 32,
+ "link_kill": {
+  "after_kill": {
+   "in_progress": 9,
+   "queued": 140,
+   "success": 11
+  },
+  "final": [
+   [
+    "success",
+    160,
+    160,
+    1
+   ]
+  ]
+ },
+ "link_dashboard": {
+  "codes": [
+   200,
+   200,
+   200,
+   200,
+   200,
+   200
+  ],
+  "images_needing_attention": 0,
+  "images_shown": 0,
+  "manual_review_links": 2,
+  "manual_shown": 2,
+  "overview_has_waiting": true
+ },
+ "rehearsal_rounds": [
+  {
+   "round": 0,
+   "exit": 0,
+   "seconds": 7.5,
+   "out": [
+    "تسريبات انقرأت: 3/3",
+    "طلبات مستخدمة: 6/25",
+    "تنبيهات: 1 (palestine_leak=1)",
+    "الردود: مقفلة (البايلوت الأول قراءة وتحليل فقط)",
+    "البوابة: انسكّرت (PILOT_DONE.flag)",
+    "أشياء غير عادية: ما في"
+   ],
+   "err": [],
+   "pilot_done": true,
+   "gate_open_after": false,
+   "leaks": 3,
+   "reads": 6
+  },
+  {
+   "round": 1,
+   "exit": 0,
+   "seconds": 2.7,
+   "out": [
+    "تسريبات انقرأت: 3/3",
+    "طلبات مستخدمة: 5/25",
+    "تنبيهات: 3 (palestine_leak=3)",
+    "الردود: مقفلة (البايلوت الأول قراءة وتحليل فقط)",
+    "البوابة: انسكّرت (PILOT_DONE.flag)",
+    "أشياء غير عادية: ما في"
+   ],
+   "err": [],
+   "pilot_done": true,
+   "gate_open_after": false,
+   "leaks": 6,
+   "reads": 5
+  }
+ ],
+ "rehearsal_run_agents": {
+  "exit": 0,
+  "seconds": 3.7,
+  "tail": [
+   "{\"image_review\": {\"analysed\": 6, \"unreadable\": 0, \"retryable\": 0, \"rejected\": 0}}",
+   "{\"agent\": \"image\", \"exit\": 0, \"summary\": {\"type\": \"summary\", \"agent\": \"image_agent\", \"workers\": 1, \"exit\": 0, \"cycles\": 2, \"claimed\": 6, \"processed\": 6, \"written\": 6, \"success\": 6, \"failed\": 0, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"interrupted\": false, \"seconds\": 2.023}, \"alerts\": []}",
+   "{\"agent\": \"link\", \"exit\": 0, \"summary\": {\"type\": \"summary\", \"agent\": \"link_agent\", \"workers\": 1, \"exit\": 0, \"cycles\": 2, \"claimed\": 10, \"processed\": 10, \"written\": 10, \"success\": 10, \"failed\": 0, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"parked\": 0, \"interrupted\": false, \"seconds\": 0.146}, \"alerts\": []}"
+  ]
+ },
+ "rehearsal_dashboard": {
+  "codes": [
+   200,
+   200,
+   200,
+   200,
+   200,
+   200
+  ],
+  "images_needing_attention": 0,
+  "images_shown": 0,
+  "manual_review_links": 1,
+  "manual_shown": 1,
+  "overview_has_waiting": true
+ },
+ "checks": [
+  {
+   "check": "image caps: the 10th real-leak image of a pilot is refused and logged (9 total)",
+   "ok": true,
+   "detail": "({'enqueued': 0, 'refused_cap': 1, 'failed': 0}, 9)"
+  },
+  {
+   "check": "image enqueue: every case reached the queue (wrong/corrupt/huge too: they are rejected by the SANITIZER, not by the downloader)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "production CLI (tools/run_agents.py --agent image) ran every cycle with exit 0",
+   "ok": true,
+   "detail": "[0, 0, 0, 0, 0]"
+  },
+  {
+   "check": "ImageAgent workflow: every case matches the expectation written beforehand (stages shown per item in results.csv)",
+   "ok": true,
+   "detail": "0 mismatches"
+  },
+  {
+   "check": "links read from images reached the LinkAgent queue as quarantined text rows",
+   "ok": true,
+   "detail": "9"
+  },
+  {
+   "check": "Needs attention: every unreadable / not-analysed image is listed on the dashboard",
+   "ok": true,
+   "detail": "{'codes': [200, 200, 200, 200, 200, 200], 'images_needing_attention': 1, 'images_shown': 1, 'manual_review_links': 0, 'manual_shown': 0, 'overview_has_waiting': True}"
+  },
+  {
+   "check": "second production pass changes no worker column and adds no row (idempotent)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "text chain down while vision works: the transcript is kept, the row is success/data_sample with a visible reason (not lost, not a negative)",
+   "ok": true,
+   "detail": "('success', 'text_analysis_failed:nvidia/nemotron-3-super-120b-a12b: http_error:503 HTTPError:503 Serve')"
+  },
+  {
+   "check": "REAL sample through run_agents.py: 4 images read by the real vision chain (8082) and classified through the real text chain (8080)",
+   "ok": true,
+   "detail": "[('MiMo-V2.6-Pro', 'success'), ('MiMo-V2.6-Pro', 'success'), ('MiMo-V2.6-Pro', 'success'), ('MiMo-V2.6-Pro', 'success')]"
+  },
+  {
+   "check": "REAL text chain: the primary answered 429 (not a bug) and a later model of the chain answered with its own name",
+   "ok": true,
+   "detail": "['nvidia/nemotron-3-ultra-550b-a55b']"
+  },
+  {
+   "check": "links in an image: the image worker + image_results queued them for the LinkAgent",
+   "ok": true,
+   "detail": ", \"claimed\": 1, \"processed\": 1, \"written\": 1, \"success\": 1, \"failed\": 0, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"interrupted\": false, \"seconds\": 0.644}, \"alerts\": []}\n"
+  },
+  {
+   "check": "production CLI (tools/run_agents.py --agent link --allow-tier2) ran inside the sandbox (no network, fake DNS, fake Tier2)",
+   "ok": true,
+   "detail": "rocessed\": 26, \"written\": 26, \"success\": 26, \"failed\": 0, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"parked\": 0, \"interrupted\": false, \"seconds\": 120.263}, \"alerts\": []}\n"
+  },
+  {
+   "check": "LinkAgent workflow: every link class matches the expectation written beforehand (2 deviations are the agent being STRICTER than my expectation, explained in results.csv)",
+   "ok": true,
+   "detail": "0 unexplained mismatches"
+  },
+  {
+   "check": "nothing unsafe is benign: no malicious/suspicious/failed/partial/empty/redacted/rejected/darknet link has final_verdict benign",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "benign needs two complete providers + an unredacted URL: every benign row has tier2_status complete and both providers saw the host",
+   "ok": true,
+   "detail": "3"
+  },
+  {
+   "check": "credentials never reach a provider (submitted URLs carried no userinfo)",
+   "ok": true,
+   "detail": "32"
+  },
+  {
+   "check": "nothing real fetched: the only network was the fake providers inside the namespace; real-host counter 0",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "requeue is bounded: no link was analysed more than 3 times after 5 requeue cycles",
+   "ok": true,
+   "detail": "[2, 3, 3, 3, 3]"
+  },
+  {
+   "check": "SIGKILL mid-run then restart: every one of the 160 rows finished exactly once (and the kill really landed mid-run: some rows were not yet done)",
+   "ok": true,
+   "detail": "({'in_progress': 9, 'queued': 140, 'success': 11}, [('success', 160, 160, 1)])"
+  },
+  {
+   "check": "PRAGMA integrity_check (link DB)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "dashboard lists every manual-review link and answers on all pages",
+   "ok": true,
+   "detail": "{'codes': [200, 200, 200, 200, 200, 200], 'images_needing_attention': 0, 'images_shown': 0, 'manual_review_links': 2, 'manual_shown': 2, 'overview_has_waiting': True}"
+  },
+  {
+   "check": "rehearsal: each pilot round stops by itself at <= 3 leaks and <= 25 reads, writes PILOT_DONE.flag and closes the gate",
+   "ok": true,
+   "detail": "[{'round': 0, 'exit': 0, 'seconds': 7.5, 'out': ['تسريبات انقرأت: 3/3', 'طلبات مستخدمة: 6/25', 'تنبيهات: 1 (palestine_leak=1)', 'الردود: مقفلة (البايلوت الأول قراءة وتحليل فقط)', 'البوابة: انسكّرت (PILOT_DONE.flag)', 'أشياء غير عادية: ما في'], 'err': [], 'pilot_done': True, 'gate_open_after': False, 'leaks': 3, 'reads': 6}, {'round': 1, 'exit': 0, 'seconds': 2.7, 'out': ['تسريبات انقرأت: 3/3', 'طل"
+  },
+  {
+   "check": "rehearsal: 6 posts (Arabic/English/mixed, Palestinian and not) labelled as expected through the text chain, each label stores the model that produced it and is degraded",
+   "ok": true,
+   "detail": "0 bad of 6"
+  },
+  {
+   "check": "rehearsal: dedup/links stored as quarantined text rows",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rehearsal: the posts' images were fetched from the mock and queued",
+   "ok": true,
+   "detail": "6"
+  },
+  {
+   "check": "rehearsal: tools/run_agents.py --agent both ran image + link workers + review (exit 0)",
+   "ok": true,
+   "detail": "y\": {\"type\": \"summary\", \"agent\": \"link_agent\", \"workers\": 1, \"exit\": 0, \"cycles\": 2, \"claimed\": 10, \"processed\": 10, \"written\": 10, \"success\": 10, \"failed\": 0, \"claim_lost\": 0, \"write_errors\": 0, \"released\": 0, \"stale_released\": 0, \"parked\": 0, \"interrupted\": false, \"seconds\": 0.146}, \"alerts\": []}\n"
+  },
+  {
+   "check": "rehearsal: all 6 images analysed and reviewed",
+   "ok": true,
+   "detail": "[{'id': 1, 'status': 'success', 'classification': 'data_sample', 'transcript_model': 'MiMo-V2.6-Pro', 'review': 'analysed'}, {'id': 2, 'status': 'success', 'classification': 'data_sample', 'transcript_model': 'MiMo-V2.6-Pro', 'review': 'analysed'}, {'id': 3, 'status': 'success', 'classification': 'data_sample', 'transcript_model': 'MiMo-V2.6-Pro', 'review': 'analysed'}, {'id': 4, 'status': 'succes"
+  },
+  {
+   "check": "rehearsal: links (text + image) judged by the fake Tier2 and none is benign without two providers",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rehearsal: dashboard answers on all pages and shows the waiting/degraded counters",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "alerts: Discord was DRY-RUN (messages in a file, nothing sent), contain no leak text/URLs",
+   "ok": true,
+   "detail": "(3, 3)"
+  },
+  {
+   "check": "SIGTERM during a pilot rehearsal: PILOT_DONE.flag written and the gate closed",
+   "ok": true,
+   "detail": " 0/3\nطلبات مستخدمة: 1/25\nتنبيهات: 3 (palestine_leak=3)\nالردود: مقفلة (البايلوت الأول قراءة وتحليل فقط)\nالبوابة: انسكّرت (PILOT_DONE.flag)\nأشياء غير عادية: صور بالجدول: 6 (المفروض صفر بالبايلوت الأول)\n"
+  },
+  {
+   "check": "logs/alerts hold no leak text, URLs or secrets (rehearsal tree)",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "check": "real-host request counter stays 0 (rehearsal + real data/)",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "verdict": "ALL CHECKS PASSED"
+}

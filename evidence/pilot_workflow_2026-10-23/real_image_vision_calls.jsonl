@@ -1,0 +1,4 @@
+{"n": 1, "ts": "2026-10-23T04:39:39", "asked": "MiMo-V2.6-Pro", "returned": "MiMo-V2.6-Pro", "reply_chars": 343, "http": 200, "latency_s": 7.2}
+{"n": 2, "ts": "2026-10-23T04:40:18", "asked": "MiMo-V2.6-Pro", "returned": "MiMo-V2.6-Pro", "reply_chars": 358, "http": 200, "latency_s": 28.01}
+{"n": 3, "ts": "2026-10-23T04:41:04", "asked": "MiMo-V2.6-Pro", "returned": "MiMo-V2.6-Pro", "reply_chars": 294, "http": 200, "latency_s": 15.85}
+{"n": 4, "ts": "2026-10-23T04:41:47", "asked": "MiMo-V2.6-Pro", "returned": "MiMo-V2.6-Pro", "reply_chars": 403, "http": 200, "latency_s": 28.87}

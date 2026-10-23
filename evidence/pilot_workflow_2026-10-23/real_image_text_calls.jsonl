@@ -1,0 +1,7 @@
+{"n": 1, "ts": "2026-10-23T04:39:46", "asked": "nvidia/nemotron-3-super-120b-a12b", "returned": null, "reply_chars": 0, "http": 429, "latency_s": 7.7}
+{"n": 2, "ts": "2026-10-23T04:39:54", "asked": "nvidia/nemotron-3-ultra-550b-a55b", "returned": "nvidia/nemotron-3-ultra-550b-a55b", "reply_chars": 229, "http": 200, "latency_s": 23.07}
+{"n": 3, "ts": "2026-10-23T04:40:46", "asked": "nvidia/nemotron-3-super-120b-a12b", "returned": null, "reply_chars": 0, "http": 429, "latency_s": 7.56}
+{"n": 4, "ts": "2026-10-23T04:40:53", "asked": "nvidia/nemotron-3-ultra-550b-a55b", "returned": "nvidia/nemotron-3-ultra-550b-a55b", "reply_chars": 440, "http": 200, "latency_s": 10.62}
+{"n": 5, "ts": "2026-10-23T04:41:20", "asked": "nvidia/nemotron-3-ultra-550b-a55b", "returned": "nvidia/nemotron-3-ultra-550b-a55b", "reply_chars": 193, "http": 200, "latency_s": 26.2}
+{"n": 6, "ts": "2026-10-23T04:42:16", "asked": "nvidia/nemotron-3-super-120b-a12b", "returned": null, "reply_chars": 0, "http": 429, "latency_s": 7.79}
+{"n": 7, "ts": "2026-10-23T04:42:24", "asked": "nvidia/nemotron-3-ultra-550b-a55b", "returned": "nvidia/nemotron-3-ultra-550b-a55b", "reply_chars": 253, "http": 200, "latency_s": 15.88}

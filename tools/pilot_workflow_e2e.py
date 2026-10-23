@@ -865,7 +865,7 @@ def main(argv=None):
     with open(WORK / "mismatches.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=cols)
         w.writeheader()
-        w.writerows([r for r in RESULTS if r["pass"] == "FAIL"])
+        w.writerows([r for r in RESULTS if r["pass"] != "PASS"])           # FAIL and DEVIATION(explained)
     print(REPORT["verdict"])
     return 0 if all(c["ok"] for c in CHECKS) else 1
 
