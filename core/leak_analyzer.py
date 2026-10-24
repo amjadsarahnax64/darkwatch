@@ -383,8 +383,8 @@ def stored_partial_rule(conn, leak, entries):
     Uses the stored analysis (its countries) and the visible text; no model call. None when the rule does not apply (not hidden, not archived by the code path)."""
     if not hidden_placeholder.partial(leak["description"], leak["hidden_content_status"]) or leak["hidden_content_status"] != reply_filter.ARCHIVED or leak["reply_layer"] != "archive":
         return None
-    row = conn.execute("SELECT countries FROM leak_analysis WHERE leak_id = ? AND pass_type = 'preliminary' ORDER BY analyzed_at DESC, id DESC LIMIT 1", (leak["id"],)).fetchone()
-    if row is None:
+    row = conn.execute("SELECT countries, category FROM leak_analysis WHERE leak_id = ? AND pass_type = 'preliminary' ORDER BY analyzed_at DESC, id DESC LIMIT 1", (leak["id"],)).fetchone()
+    if row is None or categories.is_non_leak(row[1]):         # audit M2: an archived NON-LEAK is never queued back by the partial rule
         return None
     try:
         countries = json.loads(row[0] or "[]")

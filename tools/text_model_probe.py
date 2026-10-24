@@ -20,7 +20,8 @@ def main(argv=None):
     ap.add_argument("--health-db", help="database whose model_health table records the outcomes (default: the main database)")
     ap.add_argument("--models", default=",".join(config.LLM_ACTIVE_CHAIN_DEFAULT))
     a = ap.parse_args(argv)
-    health = model_health.ModelHealth(a.health_db)       # D-094: every outcome is recorded in model_health too (before, only the ledger knew)
+    health = model_health.ModelHealth(a.health_db)
+    print(f"model_health is recorded in: {a.health_db or 'the MAIN database (a 429 here puts the production model into its short cooldown; use --health-db to record elsewhere)'}", flush=True)       # D-094: every outcome is recorded in model_health too (before, only the ledger knew)
     os.environ.setdefault("DARKWATCH_MODEL_PURPOSE", "model probe (tools/text_model_probe.py)")
     rows = []
     for model in [m.strip() for m in a.models.split(",") if m.strip()]:

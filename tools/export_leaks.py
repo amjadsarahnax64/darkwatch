@@ -3,6 +3,7 @@ database; `--raw` is the only way to export it unmasked and it prints a warning.
   .venv/bin/python tools/export_leaks.py --db data/darkwatch.db --out leaks.csv [--raw]"""
 import argparse
 import csv
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -33,7 +34,8 @@ def main(argv=None):
     ap.add_argument("--raw", action="store_true", help="do NOT mask (the file then holds real personal data)")
     args = ap.parse_args(argv)
     data = rows(args.db)
-    with open(args.out, "w", newline="", encoding="utf-8") as fh:
+    fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)          # created 0600, never briefly world-readable (audit L5)
+    with os.fdopen(fd, "w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=FIELDS)
         writer.writeheader()
         for row in data:

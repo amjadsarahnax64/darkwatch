@@ -248,3 +248,52 @@ def test_the_raw_text_stays_in_the_database_untouched(conn):
     lid = add(conn, "keep", "t", "bob@example.com:Secret123")
     leak_analyzer.run_preliminary(conn, [], call=FakeLLM([answer(0.02)]))
     assert conn.execute("SELECT description FROM leaks WHERE id = ?", (lid,)).fetchone()[0] == "bob@example.com:Secret123"
+
+
+# ---- audit of D-094 (H1, M1, M2, M3, L5)
+@pytest.mark.parametrize("hostile", ["http://[", "see http://[::1 x", "http://[::1", "https://[abc", "x http://[ y https://ok.example/a"])
+def test_hostile_bracket_urls_never_crash_the_extractor(hostile):
+    out = urltext.find_urls(hostile)
+    assert isinstance(out, list) and ("https://ok.example/a" in out or "ok.example" not in hostile)
+    assert urltext.pick_download_link(["http://[", "https://[::1"], hostile) is None
+
+
+@pytest.mark.parametrize("url", ["https://evil.com\\@mega.nz/", "https://mega.nz@evil.com/", "https://mega.nz.evil.example/", "https://evil.com/?mega.nz", "https://user:pw@mega.nz/f"])
+def test_spoofed_hosts_are_never_chosen_as_the_download(url):
+    assert urltext.pick_download_link([url], "an unrelated sentence about nothing") is None          # (a link right after a cue word is a different rule)
+    if "\\" in url or "@" in url.split("//", 1)[-1].split("/", 1)[0]:
+        assert urltext.pick_download_link([url], f"Download: {url}") is None                       # backslash / userinfo: never chosen, cue or not
+
+
+@pytest.mark.parametrize("raw", ["data_leak_advertising_platform", "advertising_data", "promo_codes_leak", "leaked_tutorial_accounts", "selling_access_to_database", "email_promo_database"])
+def test_leak_categories_that_mention_advertising_are_still_leaks(raw):
+    assert categories.normalize(raw) != "service_advertisement" and not categories.is_non_leak(raw)
+
+
+@pytest.mark.parametrize("raw", ["service_advertisement", "advertisement", "hacking_service_offer", "promo", "tutorial"])
+def test_plain_advertisements_stay_non_leaks(raw):
+    assert categories.is_non_leak(raw)
+
+
+def test_the_partial_rule_tool_never_queues_back_an_archived_non_leak(conn, tmp_path, capsys):
+    from tools import reevaluate_hidden
+    NOTICE = "Hidden Content\nYou must reply to this thread to view this content or\nupgrade your account.\nNote: Upgrade your account to see all hidden content on every post without replying."
+    lid = add(conn, "ad", "hacking service for sale", NOTICE)
+    conn.execute("INSERT INTO leak_analysis (leak_id, pass_type, category, geo_classification, countries, model_used, analyzed_at) VALUES (?, 'preliminary', 'service_advertisement', 'not_applicable', '[\"global\"]', 'm', '2026-01-01')", (lid,))
+    conn.execute("UPDATE leaks SET hidden_content_status='skipped_low_interest', reply_layer='archive' WHERE id = ?", (lid,))
+    conn.commit()
+    assert reevaluate_hidden.main(["--db", str(tmp_path / "r.db"), "--apply-partial-rule", "--apply"]) == 0
+    assert status(conn, lid) == ("skipped_low_interest", "archive")
+
+
+def test_the_export_is_created_0600_even_with_a_permissive_umask(conn, tmp_path):
+    import os
+    from tools import export_leaks
+    add(conn, "u1", "t")
+    conn.commit()
+    old = os.umask(0)
+    try:
+        export_leaks.main(["--db", str(tmp_path / "r.db"), "--out", str(tmp_path / "e.csv")])
+    finally:
+        os.umask(old)
+    assert oct((tmp_path / "e.csv").stat().st_mode & 0o777) == "0o600"

@@ -24,13 +24,29 @@ def find_urls(text):
     seen = []
     for url in URL_IN_TEXT.findall(text or ""):
         url = trim(url)
-        if urlparse(url).hostname and url not in seen:
+        if _hostname(url) and url not in seen:
             seen.append(url)
     return seen
 
 
+def _hostname(url):
+    """The host of a URL, or None for anything urlparse cannot read (a hostile "http://[" must never crash a scraper, audit H1)."""
+    try:
+        return urlparse(url).hostname
+    except ValueError:
+        return None
+
+
+def _suspicious(url):
+    """Backslashes and userinfo make browsers and parsers disagree about the host (audit M3): such a URL is never chosen as THE download."""
+    try:
+        return "\\" in url or "@" in urlparse(url).netloc
+    except ValueError:
+        return True
+
+
 def _host_is_file_host(url):
-    host = (urlparse(url).hostname or "").lower()
+    host = (_hostname(url) or "").lower()
     return any(host == h or host.endswith("." + h) for h in FILE_HOSTS)
 
 
@@ -38,10 +54,11 @@ def pick_download_link(links, text):
     """The link that looks like THE download: a known file-sharing host, or a link written right after a cue word (download / mirror / link:). Otherwise None - the first
     link of a post is usually the victim's own site, which is not a download."""
     low = (text or "").lower()
-    for url in links or []:
+    links = [u for u in (links or []) if isinstance(u, str) and not _suspicious(u)]
+    for url in links:
         if _host_is_file_host(url):
             return url
-    for url in links or []:
+    for url in links:
         at = low.find(url.lower())
         if at >= 0 and any(cue in low[max(0, at - 60):at] for cue in CUES):
             return url
