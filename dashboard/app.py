@@ -38,6 +38,7 @@ def create_app(db_path=None, data_dir=None, port=None):
     app.config["CSRF_SECRET"] = secrets.token_bytes(32)
     app.config["EXPECTED_PORT"] = port
     app.jinja_env.autoescape = True
+    app.jinja_env.globals["is_partial_summary"] = hidden_placeholder.is_partial_summary
     app.jinja_env.globals["hidden_ph"] = lambda text, status: status != "revealed" and hidden_placeholder.detect(text)    # D-077: the site's placeholder is still the only text
     app.jinja_env.finalize = lambda value: value.replace("\x00", "") if isinstance(value, str) else value  # no raw NUL bytes in the HTML
 

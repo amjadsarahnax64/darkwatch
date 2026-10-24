@@ -183,14 +183,14 @@ def _insert_analysis(conn, leak_pk, f, pass_type="preliminary", supersedes=None)
             "geo_classification, countries, companies_mentioned, data_types, matched_watchlist_terms, summary, evidence, "
             "model_used, analyzed_at, needs_reanalysis) VALUES (?, ?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (leak_pk, pass_type, f.get("category"), f.get("severity_score"), f.get("sector_tag"), int(f["palestine_confidence"] >= geo.PALESTINE_MIN_CONFIDENCE),
-             f["palestine_confidence"], f.get("palestine_reasoning"), int(f["israel_signal_flag"]), f.get("israel_signal_confidence"),
+             None if f.get("confidence_unknown") else f["palestine_confidence"], f.get("palestine_reasoning"), int(f["israel_signal_flag"]), f.get("israel_signal_confidence"),
              int(f["geo"] == geo.AMBIGUOUS), f["geo"], json.dumps(f.get("countries", []), ensure_ascii=False),
              json.dumps(f.get("companies_mentioned", []), ensure_ascii=False), json.dumps(f.get("data_types", []), ensure_ascii=False),
              json.dumps(f.get("matched", []), ensure_ascii=False), f.get("summary"), f.get("evidence"), f.get("model"), now, int(bool(f.get("model")) and f.get("model") != config.llm_primary())))
         if f["geo"] == geo.AMBIGUOUS:  # silent negative log: not an alert, never blocks anything
             conn.execute("INSERT INTO geo_ambiguous_log (leak_id, created_at, source, palestine_confidence, israel_signal_confidence, evidence) "
                          "VALUES (?, ?, 'classification', ?, ?, ?)",
-                         (leak_pk, now, f["palestine_confidence"], f.get("israel_signal_confidence"), f.get("evidence")))
+                         (leak_pk, now, None if f.get("confidence_unknown") else f["palestine_confidence"], f.get("israel_signal_confidence"), f.get("evidence")))
     return cur.lastrowid
 
 
@@ -236,14 +236,18 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         data = parse_analysis(reply, text=f"{leak['title'] or ''}\n{body}" if pass_type == "full" else None)
     except AnalysisFailed as exc:
         return Outcome("failed", leak["id"], reason=str(exc))
-    if partial:                                                   # D-081: the stored analysis says it never saw the hidden content
-        data["summary"] = hidden_placeholder.PARTIAL_MARK + (data.get("summary") or "")[:900]
-        data["evidence"] = hidden_placeholder.PARTIAL_MARK + ((data.get("evidence") or "") or hidden_placeholder.PARTIAL_ALERT_LABEL)[:400]
     israel_flag = data["israel_signal_flag"] or bool(match.context.israel_signals)  # an explicit mention in the text counts
     label = geo.classify_geo(data["palestine_confidence"], israel_flag)
     data.update(geo=label, israel_signal_flag=israel_flag, matched=match.confirmed, model=getattr(reply, "model_used", None) or chosen)   # the model that REALLY answered
     if israel_flag and not data["israel_signal_confidence"]:
         data["israel_signal_confidence"] = 1.0
+    if partial:                                                   # D-081/D-082: the stored analysis says it never saw the hidden content, and claims no certainty about it
+        positive = label == geo.PALESTINE
+        data["summary"] = (hidden_placeholder.PARTIAL_MARK + (hidden_placeholder.PARTIAL_SIGNAL if positive else hidden_placeholder.PARTIAL_NO_SIGNAL)
+                           + hidden_placeholder.soften(data.get("summary"))[:800])
+        data["evidence"] = hidden_placeholder.PARTIAL_MARK + (hidden_placeholder.soften(data.get("evidence")) or hidden_placeholder.PARTIAL_ALERT_LABEL)[:400]
+        data["palestine_reasoning"] = hidden_placeholder.soften(data.get("palestine_reasoning"))
+        data["confidence_unknown"] = not positive                 # a low number about unseen content would read as "certainly not Palestinian": stored as unknown (NULL)
     if reanalysis_of is not None:
         old_rank = LABEL_RANK.get(reanalysis_of["geo_classification"], 0)
         if LABEL_RANK.get(label, 0) < old_rank:       # upgrade-only: never lower a label
@@ -263,7 +267,7 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
                          ("code sees Palestinian evidence (watchlist/.ps/+970) but the model label is " + label + ": review", leak["id"]))
             conn.execute("INSERT INTO geo_ambiguous_log (leak_id, created_at, source, palestine_confidence, israel_signal_confidence, evidence) "
                          "VALUES (?, datetime('now'), 'reply_decision', ?, ?, ?)",
-                         (leak["id"], data["palestine_confidence"], data.get("israel_signal_confidence"),
+                         (leak["id"], None if data.get("confidence_unknown") else data["palestine_confidence"], data.get("israel_signal_confidence"),
                           ("code/model disagreement - " + "watchlist: " + ", ".join(match.confirmed[:5]) if match.confirmed else "") + (" signals: " + ", ".join(match.context.strong_signals[:5]) if match.context.strong_signals else "")))
     if label == geo.PALESTINE:  # automatic, no manual condition (preliminary or full); other labels end silently
         try:
@@ -285,7 +289,7 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         with conn:
             conn.execute("INSERT INTO geo_ambiguous_log (leak_id, created_at, source, palestine_confidence, israel_signal_confidence, evidence) "
                          "VALUES (?, datetime('now'), 'reply_decision', ?, ?, ?)",
-                         (leak["id"], data["palestine_confidence"], data.get("israel_signal_confidence"),
+                         (leak["id"], None if data.get("confidence_unknown") else data["palestine_confidence"], data.get("israel_signal_confidence"),
                           "generic watchlist name(s) without a strong Palestinian signal: " + ", ".join(match.weak_hint_only[:5])))
     if reanalysis_of is None or (leak["hidden_content_status"] in ("pending", reply_filter.ARCHIVED) and decision.status == reply_filter.QUEUED):    # re-analysis may only upgrade
         reply_filter.apply_decision(conn, leak["id"], decision)
@@ -301,7 +305,7 @@ def analyze_placeholder_only(conn, leak, entries):
     visible = hidden_placeholder.remainder(leak["title"], leak["description"])
     match = watchlist.match(f"{leak['title'] or ''}\n{visible}"[:MAX_MATCH_CHARS], entries)
     label = geo.AMBIGUOUS if (match.confirmed or match.context.strong_signals) else geo.NOT_APPLICABLE
-    data = {"category": "hidden content only", "palestine_confidence": 0.0, "israel_signal_flag": False, "israel_signal_confidence": None, "geo": label,
+    data = {"category": "hidden content only", "palestine_confidence": 0.0, "confidence_unknown": True, "israel_signal_flag": False, "israel_signal_confidence": None, "geo": label,
             "matched": match.confirmed, "model": None,
             "summary": hidden_placeholder.PARTIAL_MARK + "only the site's hidden-content notice was posted (no title, no visible text): nothing to analyse, the model was NOT called",
             "evidence": ", ".join(match.confirmed[:5] + match.context.strong_signals[:5]) or None}

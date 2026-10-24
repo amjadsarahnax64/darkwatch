@@ -161,3 +161,43 @@ def test_the_dashboard_marks_partial_leaks_on_the_leak_urgent_and_alerts_pages(c
     for url in (f"/leaks/{lid}", "/urgent", "/alerts"):
         assert badge in client.get(url).get_data(as_text=True), url
     assert "PARTIAL (hidden content not seen)" in client.get(f"/leaks/{lid}").get_data(as_text=True)
+
+
+# ---- D-082: no certainty about what was not seen
+def test_a_partial_negative_stores_the_confidence_as_unknown_and_states_the_visible_only_conclusion(conn):
+    lid = add(conn, "n", "Neutral Shop Database", NOTICE)
+    leak_analyzer.run_preliminary(conn, [], call=FakeLLM([answer(0.0, summary="This is definitely and exclusively a non-Palestinian database", palestine_reasoning="entirely foreign",
+                                                                    evidence="completely unrelated")]))
+    row = conn.execute("SELECT * FROM leak_analysis WHERE leak_id = ?", (lid,)).fetchone()
+    assert row["palestine_confidence"] is None and row["palestine_flag"] == 0 and row["geo_classification"] == "not_applicable"
+    assert row["summary"].startswith(hp.PARTIAL_MARK + hp.PARTIAL_NO_SIGNAL)
+    for text in (row["summary"], row["evidence"], row["palestine_reasoning"]):
+        assert not any(w in text.lower() for w in ("exclusively", "definitely", "entirely", "completely", "certainly"))
+
+
+def test_a_partial_positive_keeps_its_number_and_says_visible_part_only(conn):
+    lid = add(conn, "p", "Ramallah Customers Database shop.ps", NOTICE)
+    leak_analyzer.run_preliminary(conn, [], call=FakeLLM([answer(0.95, interest="high", summary="clearly Palestinian", evidence="Ramallah")]))
+    row = conn.execute("SELECT * FROM leak_analysis WHERE leak_id = ?", (lid,)).fetchone()
+    assert row["palestine_confidence"] == 0.95 and row["palestine_flag"] == 1 and row["summary"].startswith(hp.PARTIAL_MARK + hp.PARTIAL_SIGNAL)
+
+
+def test_the_model_instruction_forbids_absolute_words_and_the_code_filters_them_anyway():
+    assert "Never use absolute words" in hp.HIDDEN_NOTE and "visible part" in hp.HIDDEN_NOTE
+    assert hp.soften("It is exclusively Israeli, definitely 100% foreign and completely safe") == "It is Israeli, foreign and safe"
+    assert "certainly" not in hp.soften("certainly not") and hp.soften("ordinary text") == "ordinary text"
+
+
+def test_the_code_only_row_has_an_unknown_confidence_too(conn):
+    lid = add(conn, "e", "", NOTICE)
+    leak_analyzer.run_preliminary(conn, [], call=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no model")))
+    assert conn.execute("SELECT palestine_confidence FROM leak_analysis WHERE leak_id = ?", (lid,)).fetchone()[0] is None
+
+
+def test_the_dashboard_says_n_a_partial_instead_of_zero(conn, tmp_path):
+    from dashboard.app import create_app
+    lid = add(conn, "d", "Neutral Shop Database", NOTICE)
+    leak_analyzer.run_preliminary(conn, [], call=FakeLLM([answer(0.0)]))
+    conn.commit()
+    page = create_app(db_path=str(tmp_path / "a.db"), data_dir=str(tmp_path)).test_client().get(f"/leaks/{lid}").get_data(as_text=True)
+    assert "n/a (partial: the hidden content was not seen)" in page and "confidence 0.0" not in page and "No Palestinian indicator in the visible part" in page

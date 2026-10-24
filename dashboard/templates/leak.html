@@ -20,7 +20,7 @@
 <h3>Analyses</h3>
 {% if analyses and hidden_ph(leak.description, leak.hidden_content_status) %}<p class="banner"><strong>PARTIAL: from title/visible text only, content hidden</strong>: the model judged only the title, visible text, author, date and URL words; the hidden content was NOT seen.</p>{% endif %}
 {% for a in analyses %}<table class="kv analysis"><tr><td>pass</td><td>{{ a.pass_type }} ({{ a.analyzed_at }}, model <span dir="ltr">{{ a.model_used }}</span>)</td></tr>
-<tr><td>geo</td><td>{{ a.geo_classification }} (Palestine confidence {{ a.palestine_confidence }}, Israel signal {{ a.israel_signal_flag }})</td></tr>
+<tr><td>geo</td><td>{{ a.geo_classification }} (Palestine confidence {% if a.palestine_confidence is none %}n/a (partial: the hidden content was not seen){% else %}{{ a.palestine_confidence }}{% if is_partial_summary(a.summary) %} (partial: visible part only){% endif %}{% endif %}, Israel signal {{ a.israel_signal_flag }})</td></tr>
 <tr><td>category / severity</td><td dir="auto">{{ a.category }} / {{ a.severity_score }}</td></tr>
 <tr><td>summary</td><td dir="auto">{{ a.summary }}</td></tr>
 <tr><td>reasoning</td><td dir="auto">{{ a.palestine_reasoning }}</td></tr>

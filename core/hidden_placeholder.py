@@ -67,7 +67,8 @@ PARTIAL_MARK = "PARTIAL (hidden content not seen): "
 PARTIAL_ALERT_LABEL = "from title/visible text only, content hidden"
 HIDDEN_NOTE = (" IMPORTANT: the body of this post is HIDDEN by the site (a reply or an upgrade is needed to see it). You only see the title, the visible text, "
                "the author, the date and the words of the thread URL. Judge ONLY from these. Never invent, guess or describe the hidden content; if the visible part "
-               "is not enough to decide, lower your confidence and say so in `summary`.")
+               "is not enough to decide, lower your confidence and say so in `summary`. Never use absolute words such as exclusively, entirely, completely, definitely, "
+               "certainly, absolutely, purely, solely or 100%; say at most what the VISIBLE part shows (for example: no Palestinian indicator in the visible part).")
 
 
 def partial(description, status):
@@ -104,3 +105,14 @@ def visible_context(leak, visible):
             return None
     lines = [f"Author: {str(get('actor') or '')[:80]}", f"Date: {str(get('published_at') or '')[:40]}", f"URL words: {slug(get('raw_url'))}"]
     return "\n".join(lines) + "\n\nVisible text:\n" + ((visible or "").strip() or "(none)")
+
+
+# ---- D-082: never present certainty on what was not seen ---------------------------------------------------------------------------------------------------
+PARTIAL_NO_SIGNAL = "No Palestinian indicator in the visible part (the hidden content was not seen). "
+PARTIAL_SIGNAL = "Palestinian indicator in the visible part (the hidden content was not seen). "
+_ABSOLUTE = re.compile(r"(?:\b(?:exclusively|entirely|completely|definitely|certainly|absolutely|purely|solely|undoubtedly|unquestionably|with certainty)\b|\b100\s*%)[ ,]?", re.I)
+
+
+def soften(text):
+    """Drop absolute words from a model's text about a post whose body was not seen."""
+    return re.sub(r"\s{2,}", " ", _ABSOLUTE.sub("", text or "")).strip()
