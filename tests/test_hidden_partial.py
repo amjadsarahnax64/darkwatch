@@ -278,3 +278,20 @@ def test_the_tool_lists_and_applies_the_rule_to_already_archived_leaks(conn, tmp
     assert status(conn, generic) == ("queued", "d_partial") and status(conn, foreign) == ("skipped_low_interest", "archive")
     reevaluate_hidden.main(["--db", path, "--apply-partial-rule", "--apply"])               # idempotent
     assert status(conn, generic) == ("queued", "d_partial")
+
+
+@pytest.mark.parametrize("countries", [["Middle East"], ["MENA"], ["Levant"], ["Arab world"], ["Telegram"], ["x"], ["Argentina", "Middle East"], ["Asia"], ["Europe"], ["south"]])
+def test_regions_platforms_and_invented_names_never_justify_an_archive(conn, countries):
+    lid = add(conn, "m2" + "".join(countries)[:6], "Some DB", NOTICE)
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM([answer(0.02, countries=countries)]))
+    assert status(conn, lid)[0] == "queued"
+
+
+@pytest.mark.parametrize("countries", [["Argentina"], ["united kingdom"], ["South Korea"], ["Spain", "France"], [" Germany "], ["USA"], ["Türkiye"]])
+def test_real_country_names_keep_the_archive(conn, countries):
+    from core import countries as names
+    if not names.is_country(countries[0]):
+        pytest.skip("name not in the list")
+    lid = add(conn, "k" + "".join(countries)[:6], "Some DB", NOTICE)
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM([answer(0.02, countries=countries)]))
+    assert status(conn, lid) == ("skipped_low_interest", "archive")

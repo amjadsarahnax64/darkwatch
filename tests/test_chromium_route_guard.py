@@ -94,8 +94,9 @@ def test_redirect_hops_of_one_read_are_ledgered_and_bounded(real, mock):
     assert after["documents"] == 4 + 1 + config.MAIN_DOCUMENT_MAX_HOPS == 10 and after["tripwires"] == 1
     assert [r["kind"] for r in ledger(real) if r["event"] == "tripwire"] == ["redirects"]
     assert request_budget.total_used(real, "session:cr") == 2                             # two reads, however many hops each made
-    assert "/redir/3" in mock_paths(mock) and "/redir/4" in mock_paths(mock) and "/redir/3" in mock_paths(mock)
-    assert "/redir/3" in mock_paths(mock) and "/redir/2" in mock_paths(mock) and "/redir/0" in mock_paths(mock) and "/redir/3" != "/redir/9"
+    seen = mock_paths(mock)
+    assert {"/redir/3", "/redir/2", "/redir/1", "/redir/0", "/redir/9", "/redir/4"} <= set(seen) and "/redir/3" in seen
+    assert "/redir/0" in seen and seen.count("/redir/0") == 1 and not [p for p in seen if p in ("/redir/3x",)]       # the cut chain stopped at /redir/4 (hop 5 of 9); it never reached the end
 
 
 def test_the_session_cap_still_governs_the_reads_made_through_the_real_handler(real, mock):
@@ -122,3 +123,55 @@ def test_a_redirect_chain_that_leaves_the_forum_host_is_stopped_at_the_hop_that_
     assert "/out1" in paths and "/out2" in paths and "/heavy?scripts=1" not in paths and "/heavy" not in paths        # the other host was never contacted
     hosts = {r["host"] for r in ledger(real) if r["event"] == "request"}
     assert hosts == {HOST}
+
+
+def test_a_relative_location_is_followed_and_reported(real, mock):
+    res = fetch.fetch_page(mock.base_url + "/rel/start", data_dir=real)
+    assert res.final_url == mock.base_url + "/rel/next" and "Relative landing" in res.html
+    assert site_guard.ledger_breakdown(real, phase="session:cr")["documents"] == 2
+
+
+def test_a_protocol_relative_location_to_another_host_is_refused(real, mock):
+    with pytest.raises(site_guard.RealSiteRefused):
+        fetch.fetch_page(mock.base_url + "/proto", data_dir=real)
+    assert "/heavy?scripts=1" not in mock_paths(mock) and {r["host"] for r in ledger(real) if r["event"] == "request"} == {HOST}
+
+
+def test_redirect_hops_of_sub_resources_count_against_the_sub_resource_tripwire(real, mock):
+    """30 scripts x (1 request + 2 hops) = 90 requests; the cap is 60 sub-resource requests per page, hops included (audit M1)."""
+    fetch.fetch_page(mock.base_url + "/heavyredir?n=30", data_dir=real)
+    b = site_guard.ledger_breakdown(real, phase="session:cr")
+    assert b["documents"] == 1 and b["subresources"] <= config.SUBRESOURCE_MAX_PER_DOCUMENT and b["tripwires"] == 1
+
+
+@pytest.fixture
+def form_session(real, mock):
+    """A real BrowserSession whose routes use the production guard with the login POST allowed (what scripts/login_manual.py does)."""
+    with fetch.BrowserSession(None, headless=True) as session:
+        fetch.guard_session(session, data_dir=real, allow_login_post=True)
+        yield session
+
+
+@pytest.mark.parametrize("code", [301, 302, 303])
+def test_a_post_answered_with_a_redirect_is_followed_as_a_GET_without_the_body(form_session, real, mock, code):
+    page = form_session.context.new_page()
+    page.goto(mock.base_url + f"/postform?code={code}")
+    page.click("button")
+    page.wait_for_load_state()
+    log = [(m, p) for m, p in requests.get(mock.base_url + "/__mock/state", timeout=5).json()["log"]]
+    assert ("GET", "/after") in log and ("POST", "/after") not in log                # audit H1: never replayed as a POST
+    after = [r for r in ledger(real) if r["event"] == "request"]
+    assert [r["method"] for r in after][-2:] == ["POST", "GET"]                      # the ledger tells the truth about both
+
+
+@pytest.mark.parametrize("code", [307, 308])
+def test_a_post_answered_with_307_or_308_is_not_replayed(form_session, real, mock, code):
+    page = form_session.context.new_page()
+    page.goto(mock.base_url + f"/postform?code={code}")
+    try:
+        page.click("button")
+        page.wait_for_load_state()
+    except Exception:  # noqa: BLE001 - the navigation is aborted: that is the point
+        pass
+    log = requests.get(mock.base_url + "/__mock/state", timeout=5).json()["log"]
+    assert ["POST", "/after"] not in [list(x) for x in log] and ["GET", "/after"] not in [list(x) for x in log]

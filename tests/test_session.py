@@ -364,10 +364,20 @@ def test_preflight_session_refuses_a_missing_or_unusable_saved_session(tmp_path,
     assert pw.check_saved_session(bad)[0] == "FAIL" and "corrupt" in pw.check_saved_session(bad)[1]
     nologin = tmp_path / "nologin.json"
     write_state(nologin, [ck("mybb[lastvisit]", time.time() + 1e6)])
-    assert pw.check_saved_session(nologin)[0] == "FAIL" and "no login cookie" in pw.check_saved_session(nologin)[1]
+    assert pw.check_saved_session(nologin)[0] == "FAIL" and "no persistent login cookie" in pw.check_saved_session(nologin)[1]
     expired = tmp_path / "expired.json"
     write_state(expired, [ck("mybbuser", time.time() - 10)])
     assert pw.check_saved_session(expired)[0] == "FAIL" and "expired" in pw.check_saved_session(expired)[1]
+    guest = tmp_path / "guest.json"                                                   # audit M3: an expired remember-me cookie + a guest session cookie is NOT a login
+    write_state(guest, [ck("mybbuser", time.time() - 10), ck("sid")])
+    assert pw.check_saved_session(guest)[0] == "FAIL" and "expired" in pw.check_saved_session(guest)[1]
+    onlysid = tmp_path / "onlysid.json"
+    write_state(onlysid, [ck("sid")])
+    assert pw.check_saved_session(onlysid)[0] == "FAIL" and "no persistent login cookie" in pw.check_saved_session(onlysid)[1]
+    odd = tmp_path / "odd.json"                                                       # audit M4: odd shapes never crash
+    for body in ('{"cookies": ["x"]}', '{"cookies": "x"}', '[1, 2]', '{"cookies": [null, 3, {"name": "mybbuser", "expires": "soon"}]}'):
+        odd.write_text(body)
+        assert pw.check_saved_session(odd)[0] == "FAIL"
     good = tmp_path / "good.json"
     write_state(good, [ck("mybbuser", time.time() + 1e6), ck("sid")])
     level, text = pw.check_saved_session(good)

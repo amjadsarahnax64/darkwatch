@@ -262,6 +262,44 @@ def create_app(username="mockuser", credential="mock-credential-1"):
     def out_second():
         return redirect(request.args.get("to", "http://localhost:8765/heavy?scripts=1"))
 
+    @app.get("/rel/start")
+    def rel_start():                      # a RELATIVE Location (no leading slash)
+        return make_response("", 302, {"Location": "next"})
+
+    @app.get("/rel/next")
+    def rel_next():
+        return page("Relative landing", "<p>Relative landing</p>")
+
+    @app.get("/proto")
+    def proto():                          # a PROTOCOL-RELATIVE Location to another host name
+        return make_response("", 302, {"Location": "//localhost:8765/heavy?scripts=1"})
+
+    @app.get("/heavyredir")
+    def heavy_redirect():                 # N scripts, each behind a 2-hop redirect chain
+        n = int(request.args.get("n", 30))
+        return page("HeavyRedirect", "".join(f"<script src='/static/r{i}.js'></script>" for i in range(n)))
+
+    @app.get("/static/r<int:i>.js")
+    def script_hop_one(i):
+        return redirect(f"/static/q{i}.js")
+
+    @app.get("/static/q<int:i>.js")
+    def script_hop_two(i):
+        return redirect("/static/final.js")
+
+    @app.get("/postform")
+    def postform():
+        return page("Form", f"<form method='post' action='/post{request.args.get('code', '302')}'><input name='a' value='b'><button>go</button></form>")
+
+    @app.route("/post<int:code>", methods=["POST"])
+    def post_redirect(code):
+        return make_response("", code, {"Location": "/after"})
+
+    @app.route("/after", methods=["GET", "POST"])
+    def after():
+        state.setdefault("after_seen", []).append((request.method, len(request.get_data())))
+        return page("After", "<p>After the POST</p>")
+
     # ---- test-only control -------------------------------------------------------------------
     @app.post("/__mock/control")
     def control():

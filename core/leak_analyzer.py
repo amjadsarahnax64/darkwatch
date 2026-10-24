@@ -354,10 +354,13 @@ _VAGUE_PLACES = {"global", "worldwide", "multiple", "various", "unknown", "n/a",
 
 
 def clear_non_palestinian(countries, match):
-    """True ONLY when the visible part names a real geography and every named place is outside Palestine / Israel, and code found no Palestinian or Israeli hint at all
-    (watchlist, context signals). Anything vaguer ("global", no country, a generic title like "database dump") is NOT clear."""
+    """True ONLY when the visible part names real countries (whole names from core/countries.py - regions, platforms and invented strings do not count), every named place is one of
+    them, none is Palestine / Israel (or an Arabic equivalent), and code found no Palestinian or Israeli hint at all (watchlist, context signals). Anything vaguer ("global", no
+    country, "middle east", a generic title like "database dump") is NOT clear."""
+    from core import countries as country_names
     places = [str(c).strip().lower() for c in (countries or []) if isinstance(c, str)]
-    if not places or all(c in _VAGUE_PLACES for c in places):
+    named = [c for c in places if c not in _VAGUE_PLACES]
+    if not named or not all(country_names.is_country(c) for c in named):
         return False
     if any(any(t in c for t in _PS_IL_NAMES) for c in places):
         return False

@@ -181,10 +181,24 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
                                                             "limit": config.MAIN_DOCUMENT_MAX_HOPS, "sub_requests_seen": hops, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
                     route.abort()
                     return
+                if method != "GET" and response.status in (307, 308):       # audit H1: these would replay the body to the new target: fail closed
+                    route.abort()
+                    return
                 current = urljoin(current, response.headers["location"])
                 site_guard.check_url_allowed(current, "GET", data_dir=data_dir, sample_mode=sample_mode, allow_login_post=allow_login_post)
+                if not main and not site_guard.is_loopback_host(urlparse(current).hostname):
+                    reason = _tripwire(state, data_dir)                      # audit M1: a sub-resource's redirect hops count against the sub-resource tripwire too
+                    if reason:
+                        _log_tripwire(state, reason, data_dir)
+                        route.abort()
+                        return
                 rid = site_guard.note_real_request(current, data_dir, "GET", "sample capture" if sample_mode else "page read", rtype)
-                response = route.fetch(url=current, max_redirects=0, headers=headers, timeout=NAV_TIMEOUT_MS)
+                if method == "GET":
+                    kwargs, hop_headers = {}, headers
+                else:       # 301 / 302 / 303 turn a POST into a GET WITHOUT the body, as a browser does
+                    kwargs = {"method": "GET", "post_data": ""}
+                    hop_headers = {k: v for k, v in headers.items() if k.lower() not in ("content-length", "content-type")}
+                response = route.fetch(url=current, max_redirects=0, headers=hop_headers, timeout=NAV_TIMEOUT_MS, **kwargs)
                 site_guard.note_real_response(data_dir, rid, response.status)
             if main:
                 session.main_final_url = current                       # the browser still shows the first URL; fetch_page reports THIS one (the login-redirect rule needs it)

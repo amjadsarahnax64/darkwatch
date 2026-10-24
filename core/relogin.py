@@ -29,7 +29,10 @@ def cookie_meta(state_path):
     except (OSError, ValueError):
         return []
     out = []
-    for c in data.get("cookies", []) if isinstance(data, dict) else []:
+    cookies = data.get("cookies", []) if isinstance(data, dict) else []
+    for c in cookies if isinstance(cookies, list) else []:
+        if not isinstance(c, dict):                      # audit M4: an odd entry is skipped, never a crash
+            continue
         exp = c.get("expires")
         out.append({"name": str(c.get("name", ""))[:60], "domain": str(c.get("domain", ""))[:80],
                     "expires": float(exp) if isinstance(exp, (int, float)) and exp > 0 else None})

@@ -38,16 +38,19 @@ def check_saved_session(path, info=None, now=None):
     if not Path(path).is_file() or Path(path).stat().st_size == 0:
         problem = "no saved session file"
     else:
-        cookies = relogin.cookie_meta(path)
-        login = [c for c in cookies if c["name"] in names]
+        try:
+            cookies = relogin.cookie_meta(path)
+        except Exception:  # noqa: BLE001 - an unreadable file is a refusal, never a traceback
+            cookies = []
+        persistent = [c for c in cookies if c["name"] in names and c["expires"] is not None]
         if not cookies:
             problem = "the saved session file is corrupt or has no cookies"
-        elif not login:
-            problem = "the saved session has no login cookie"
+        elif not persistent:
+            problem = "the saved session has no persistent login cookie (a guest / session cookie alone proves nothing)"
         else:
-            expired = [c["name"] for c in login if c["expires"] is not None and c["expires"] <= now]
-            if expired and len(expired) == len([c for c in login if c["expires"] is not None]) and all(c["expires"] is not None for c in login):
-                problem = f"the login cookie(s) {', '.join(expired)} are expired"
+            now_valid = [c for c in persistent if c["expires"] > now]
+            if not now_valid:
+                problem = f"the login cookie(s) {', '.join(c['name'] for c in persistent)} are expired"
     if problem is None:
         meta = relogin.read_meta(path)
         return "OK", (f"saved session looks usable offline (age {(now - meta['created_at']) / 86400:.2f} days, cookies {len(relogin.cookie_meta(path))}); the server's answer is known only at the first request" +
