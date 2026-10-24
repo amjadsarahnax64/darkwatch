@@ -609,3 +609,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: suite 986 passed in 445.79 s; acceptance --upto 13 80/80; --phase 13 22/22; the single real run on leak 3: 2 HTTP calls (429 then ultra 200)
 - Decisions: none
 - Next: STOP, owner
+
+## [2026-10-24 03:28] Phase 13 -- D-082..D-085: partial analyses without certainty, supervised session r
+- What: D-082..D-085: partial analyses without certainty, supervised session runner + session gate, watchdog, AUTO_RELOGIN_PROPOSAL, SESSION_CHECKLIST
+- Files: core/site_guard.py core/scheduler.py core/live_monitor.py core/monitor_cycle.py core/rate_limiter.py core/config.py core/leak_analyzer.py core/hidden_placeholder.py tools/run_session.py tools/watchdog.py tools/run_monitor.py tools/open_pilot_gate.py tools/preflight_window.py docs/ tests/test_session.py tests/test_watchdog.py tests/test_hidden_partial.py
+- Tests: tests/test_session.py + tests/test_watchdog.py 24 passed; full suite next
+- Decisions: D-082 D-083 D-084 D-085
+- Next: full suite, acceptance --upto 13 and --phase 13, STOP
