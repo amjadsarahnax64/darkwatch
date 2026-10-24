@@ -644,3 +644,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: suite 1151 passed in 579.55 s (REQUIRE_CHROMIUM=1); acceptance --upto 13 80/80; --phase 13 22/22; auditor 0 CRIT/0 HIGH/2 MED/4 LOW
 - Decisions: D-092 D-093
 - Next: STOP, owner
+
+## [2026-10-24 15:31] Phase 13 -- D-094..D-096: review batch A-F, watch test gaps, bumped-threads propos
+- What: D-094..D-096: review batch A-F, watch test gaps, bumped-threads proposal, audit triage, /tmp cleanup
+- Files: core/urltext.py core/pii_mask.py core/categories.py core/leak_analyzer.py core/model_health.py core/llm_client.py core/scheduler.py dashboard/ tools/ docs/ evidence/ tests/
+- Tests: suite 1204 passed in 534.50 s (REQUIRE_CHROMIUM=1); acceptance --upto 13 80/80; --phase 13 22/22; auditor 0 CRIT/1 HIGH fixed/3 MED fixed/5 LOW
+- Decisions: D-094 D-095 D-096
+- Next: STOP, owner
