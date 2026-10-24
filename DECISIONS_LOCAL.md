@@ -611,3 +611,6 @@ Template:
 - `run_session.py`: `plan_text` printed for `--watch`, `--plan` (prints + what would be refused, no request/file), typed `yes` confirmation for a REAL --watch (`--yes` skips; no terminal = NO; Ctrl-C = NO). Plan numbers are arithmetic on code, not a measurement of --watch on the real site.
 - Auditor fixes: caveat that the first cycle is later if the monitor stopped < ~36 min earlier on the same DB (M1); `--interval 0` no ZeroDivision; Ctrl-C at the prompt; checklist ledger figure 195 and where `retrying` appears. Mutation check by the auditor: 8 of 9 killed; survivor = jitter in the upper bound (now tested).
 - OWNER QUESTIONS: (1) apply the typed confirmation to non-watch real sessions too? (2) a minimum `--interval` for real runs?
+
+### D-101 [2026-10-25] OWNER: typed confirmation for EVERY real session; real-host --interval minimum 1200 s
+- `run_session.py`: plan printed + `type yes` (or `--yes`) for every non-rehearsal session; `--interval` < `config.REAL_MIN_INTERVAL_S` (1200) is refused by `refusals()` and by `run_monitor.cmd_start` against any non-loopback host; mock/rehearsal exempt; default stays 1800 s +-20%. Tests in tests/test_session.py (4). SESSION_CHECKLIST section E rewritten with the three-terminal order W1-W7.

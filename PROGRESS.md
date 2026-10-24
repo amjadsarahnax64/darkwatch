@@ -672,3 +672,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: suite 1276 passed
 - Decisions: D-100
 - Next: acceptance gates; STOP
+
+## [2026-10-25 01:48] Phase 13 -- D-101 typed confirmation for every real session, real-host interval fl
+- What: D-101 typed confirmation for every real session, real-host interval floor 1200 s, checklist W1-W7 rewritten
+- Files: tools/run_session.py tools/run_monitor.py core/config.py tests/test_session.py docs/SESSION_CHECKLIST.md DECISIONS_LOCAL.md
+- Tests: test_session+test_watch+test_monitor 112 passed
+- Decisions: D-101
+- Next: auditor, full suite, acceptance

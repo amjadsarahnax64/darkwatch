@@ -56,6 +56,8 @@ def refusals(args, data_dir, session_id):
             out.append(f"{exc} - run tools/backfill_real_site_ledger.py first")
         else:
             print(f"(rehearsal) {exc}")
+    if real and getattr(args, "interval", None) is not None and args.interval < config.REAL_MIN_INTERVAL_S:
+        out.append(f"--interval {args.interval:g} s is below the real-site minimum {config.REAL_MIN_INTERVAL_S} s (core/config.py REAL_MIN_INTERVAL_S)")
     if real:
         info = site_guard.session_info(data_dir)
         if info is None:
@@ -225,17 +227,17 @@ def main(argv=None, runner=subprocess.run):
     session_id = info["session_id"] if info else ("rehearsal" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) if args.rehearsal else "none")
     allow_now = int(info.get("allow_relogin", 0) or 0) if info else args.allow_relogin
     reasons = refusals(args, data_dir, session_id)
-    if args.watch or args.plan:
+    if args.watch or args.plan or not args.rehearsal:
         print(plan_text(args, session_id, allow_now))
     if args.plan:
-        print("would be REFUSED: " + "; ".join(reasons) if reasons else "no refusal: the run would start" + (" (after the typed confirmation)" if args.watch and not args.rehearsal else ""))
+        print("would be REFUSED: " + "; ".join(reasons) if reasons else "no refusal: the run would start" + (" (after the typed confirmation)" if not args.rehearsal else ""))
         return 2 if reasons else 0
     if reasons:
         print("SESSION REFUSED:")
         for r in reasons:
             print(" -", r)
         return 2
-    if args.watch and not args.rehearsal and not confirmed(args):
+    if not args.rehearsal and not confirmed(args):
         print("NOT CONFIRMED: nothing was requested (the session gate stays open until it expires; close it with open_pilot_gate.py --session --close if you will not run). Use --yes or type yes at the prompt.")
         return 2
     cmd = [sys.executable, "tools/run_monitor.py", "--start", "--session", session_id, "--session-max-minutes", str(args.minutes), "--session-max-leaks", str(args.leaks),

@@ -23,7 +23,7 @@
 > **وضع `--watch` (D-092):** `tools/run_session.py --watch --minutes 90 --leaks 5 --reads 40`: الدورة الأولى بتقرأ صفحة القائمة وبتعلّم صفوفها "شوهدت" **بدون جلب أي موضوع وبدون تخزين** (قراءتان فقط: فحص + قائمة)؛ كل ~30 دقيقة دورة جديدة بتخزّن **فقط** المواضيع الجديدة؛ سقف التسريبات بيتعدّ عبر الدورات وبينهي الجلسة؛ نفس الحراس والسقوف. **الثمن:** المواضيع اللي علّمتها "شوهدت" ما بتنخزن (ثقب بالقاعدة)؛ ومعدل ظهور الجديد مجهول، فجلسة قصيرة ممكن ما تخزّن شي. بدون `--watch` الجلسة بتخزّن الأحدث فوراً (سلوك الجلسة الأولى). **حارس الـtid (D-098):** بوضع watch، موضوع رقمه (tid) مش أعلى من أعلى رقم معروف بيُتجاهل (مواضيع قديمة ارتفعت بردّ)؛ العدد بالملخص والسجل. افتراض من بياناتنا مش ضمان.
 | # | الأمر | المتوقع | إذا فشل |
 |---|---|---|---|
-| 10 | `.venv/bin/python tools/run_session.py --minutes 45 --leaks 5 --reads 40` (الجلسة الأولى المقترحة؛ لتجربة سلوك الانتظار 30 دقيقة استعمل `--leaks 20` لأنو `--leaks 5` بتنهي الجلسة بعد الدورة الأولى: `docs/SESSION_WATCH_PROPOSAL.md`) | يطبع ledger ثم `session s...: up to 60 min...` ثم `monitor output: data/logs/session-<id>.log`؛ بيبقى شغّال لحد ما حد يوصل | `SESSION REFUSED:` + الأسباب: صلّح وأعد (لا بوابة/انتهت 6 س، ledger ناقص، فلاغ، قراءات مستعملة) |
+| 10 | `.venv/bin/python tools/run_session.py --minutes 45 --leaks 5 --reads 40` (بيسألك `type yes to start:` كمان؛ الجلسة الأولى المقترحة؛ لتجربة سلوك الانتظار 30 دقيقة استعمل `--leaks 20` لأنو `--leaks 5` بتنهي الجلسة بعد الدورة الأولى: `docs/SESSION_WATCH_PROPOSAL.md`) | يطبع ledger ثم `session s...: up to 60 min...` ثم `monitor output: data/logs/session-<id>.log`؛ بيبقى شغّال لحد ما حد يوصل | `SESSION REFUSED:` + الأسباب: صلّح وأعد (لا بوابة/انتهت 6 س، ledger ناقص، فلاغ، قراءات مستعملة) |
 | 11 | بنافذة ثالثة: `tail -f data/logs/session-<id>.log` و`.venv/bin/python tools/run_monitor.py --status --db data/darkwatch.db` | أسطر دورات المونيتور، وقراءات document بالزيادة | `cycle failed`: اقرأ السبب؛ 3 فشلات متتالية = توقف + تنبيه |
 | 12 | اللوحة `http://127.0.0.1:8090/monitor` | قراءات الجلسة، سطور الـledger = documents + فرعي (حوالي 15 لكل صفحة)، عدّاد المصائد | عدّاد مصائد > 0: عادي لو صفحة ثقيلة؛ كتير: وقّف وراجع |
 | 13 | **إيقاف نظيف:** Ctrl-C بنافذة `run_session` (مرة وحدة) | التحليل الجاري بينقطع بنظافة (`interrupted` بالـledger، والتسريب بالطابور مع ملاحظة بـ"Needs attention")، ثم الملخص | لا تضغط مرتين ولا `kill -9` إلا للضرورة: بعده البوابة بتضل مفتوحة (انظر ج) |
@@ -57,16 +57,18 @@
 > **الحالة:** كل الأرقام تحت مشتقة من الكود (`core/config.py`, `core/monitor_cycle.py`, `core/scheduler.py`) ومن ledger الجلسة الأولى (`evidence/first_session_ledger_2026-10-24.md`: 12 قراءة = 181 سطر ledger). **`--watch` ما اشتغل ولا مرة على الموقع الحقيقي** (اختبرناه على mock و Chromium محلي فقط): كل رقم هون "متوقع" مش "مقيس". معدل ظهور تسريبات جديدة بالمنتدى **مجهول**؛ ممكن الجلسة كلها ما تخزّن ولا تسريب، وهاد نتيجة صحيحة مش فشل.
 > الخطوات 1-6 من القسم (أ) كما هي (git نظيف، فلاغات، backup، `preflight_window.py --session`، `site_lock`). **الجلسة المحفوظة لازم تكون صالحة** (`--allow-relogin 0`).
 
-## الأوامر بالترتيب
-| # | الأمر | المتوقع |
-|---|---|---|
-| W1 | `.venv/bin/python tools/open_pilot_gate.py --session` (تجربة جافة، دقائق) | كل البنود `[OK]` و`dry run: nothing written` |
-| W2 | `.venv/bin/python tools/open_pilot_gate.py --session --open` (بدون `--allow-relogin`) | `SESSION GATE OPEN ... session id: s...` (6 ساعات) |
-| W3 | نافذة ثانية: `.venv/bin/python tools/watchdog.py --db data/darkwatch.db` | `[ok]`/`[waiting]` كل دقيقة |
-| W4 | **الخطة بدون أي طلب:** `.venv/bin/python tools/run_session.py --watch --minutes 90 --leaks 5 --reads 40 --plan` | يطبع الخطة (انظر تحت) وآخر سطر `no refusal: the run would start` (أو `would be REFUSED: ...` وبتصلّح) |
-| W5 | **التشغيل:** `.venv/bin/python tools/run_session.py --watch --minutes 90 --leaks 5 --reads 40` | بيطبع نفس الخطة ثم **بيسألك** `type yes to start:`. اكتب `yes` فقط إذا الأرقام مثل ما بدك. أي جواب ثاني أو بدون terminal = `NOT CONFIRMED` وما بيصير ولا طلب (البوابة بتضل مفتوحة لحد ما تنتهي أو تسكّرها بـ`--session --close`). `--yes` بيتخطى السؤال (مو مقترح للمرة الأولى) |
-| W6 | نافذة ثالثة: `tail -f data/logs/session-<id>.log` | أسطر الدورات؛ سطر `darkwatch.watch` لما حارس الـtid يتخطى شي |
-| W7 | إيقاف نظيف: Ctrl-C **مرة وحدة** بنافذة `run_session` | ملخص عربي ثم إغلاق البوابة |
+## الأوامر بالترتيب (3 نوافذ terminal، كلها من `cd /home/Tesla/DarkWebProject/build_claude`)
+> **التأكيد بـ`yes` (D-101) بيطبَّق على كل جلسة حقيقية (`--watch` وغير `--watch`)**، والـ`--interval` بالتشغيل الحقيقي ما بينزل عن **1200 ثانية** (الافتراضي 1800 ±20%). الـrehearsal على الـmock معفي من الاثنين.
+
+| # | أي نافذة | الأمر | شو بيظهر / المتوقع |
+|---|---|---|---|
+| W1 | **نافذة 1** (الرئيسية) | `.venv/bin/python tools/open_pilot_gate.py --session` (تجربة جافة، دقائق) | بنود `[OK]` وآخرها `all checks green (dry run: nothing written; use --open)`. أي `[FAIL]` = وقّف |
+| W2 | نافذة 1 | `.venv/bin/python tools/open_pilot_gate.py --session --open` (بدون `--allow-relogin`) | `SESSION GATE OPEN: ... session id: s...` (صالحة 6 ساعات) |
+| W3 | **نافذة 2** | `.venv/bin/python tools/watchdog.py --db data/darkwatch.db` | سطر كل دقيقة `[ok]`/`[waiting]`؛ `[stale]` = المونيتور صامت |
+| W4 | نافذة 1 | `.venv/bin/python tools/run_session.py --watch --minutes 90 --leaks 5 --reads 40 --plan` | يطبع الخطة (دقائق، دورات 3-4، سقف 5، قراءات 40، 6-8 قراءات متوقعة، relogin 0، ردود مقفلة) ثم `no refusal: the run would start (after the typed confirmation)`؛ أو `would be REFUSED: ...` فتصلّح. **ولا طلب** |
+| W5 | نافذة 1 | `.venv/bin/python tools/run_session.py --watch --minutes 90 --leaks 5 --reads 40` | يعيد طباعة الخطة وبيسأل `type yes to start:`. اكتب `yes` فقط إذا الأرقام مناسبة؛ غير هيك `NOT CONFIRMED` وما بيصير ولا طلب. بعد yes: `WATCH session s...: ...` ثم `monitor output: data/logs/session-<id>.log` وبيضل شغّال |
+| W6 | **نافذة 3** | `tail -f data/logs/session-<id>.log` (الـid من W5) ، وأحياناً `.venv/bin/python tools/run_monitor.py --status --db data/darkwatch.db` | أسطر الدورات (`cycle ok:` فيها `retrying`)، سطر `darkwatch.watch` لو الحارس تخطى شي؛ الدورة الأولى `watch: baseline` (مفيش thread) |
+| W7 | نافذة 1 | **Ctrl-C مرة وحدة** إذا بدك توقف مبكراً (أو انتظر النهاية الطبيعية) | الملخص العربي ثم إغلاق البوابة؛ بعدها افحص حسب "شو تتأكد منه بعد الجلسة" |
 
 ## السقوف المقترحة ولماذا
 | السقف | القيمة | السبب |

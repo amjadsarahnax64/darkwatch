@@ -467,3 +467,57 @@ def test_ctrl_c_at_the_prompt_is_a_no():
     def boom(_):
         raise KeyboardInterrupt
     assert run_session.confirmed(_args(), input_fn=boom, isatty=True) is False
+
+
+# ---- owner decisions 2026-10-25 (D-101): confirmation for every real session, interval floor 1200 s for real hosts
+def _fake_real(monkeypatch):
+    from core import site_guard
+    monkeypatch.setattr(site_guard, "real_host", lambda *a, **k: "x")
+    monkeypatch.setattr(site_guard, "session_info", lambda d: {"session_id": "s1", "allow_relogin": 0})
+    monkeypatch.setenv("SITE_REAL_BASE_URL", "https://real.example/")
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(""))
+
+
+def test_a_normal_real_session_also_needs_the_typed_confirmation(tmp_path, capsys, monkeypatch):
+    _fake_real(monkeypatch)
+    monkeypatch.setattr(run_session, "refusals", lambda *a, **k: [])
+
+    def never(*a, **k):
+        raise AssertionError("the monitor must not start without the confirmation")
+    code = run_session.main(["--data-dir", str(tmp_path), "--db", str(tmp_path / "x.db")], runner=never)       # no --watch
+    out = capsys.readouterr().out
+    assert code == 2 and "SESSION PLAN" in out and "NOT CONFIRMED" in out
+
+
+def test_a_normal_real_session_starts_with_yes(tmp_path, capsys, monkeypatch):
+    _fake_real(monkeypatch)
+    monkeypatch.setattr(run_session, "refusals", lambda *a, **k: [])
+    started = []
+
+    class Done:
+        returncode = 0
+    code = run_session.main(["--yes", "--data-dir", str(tmp_path), "--db", str(tmp_path / "x.db")], runner=lambda cmd, **k: started.append(cmd) or Done())
+    capsys.readouterr()
+    assert started and "--session" in started[0]
+
+
+def test_real_session_refuses_an_interval_below_1200_but_the_rehearsal_does_not(tmp_path, monkeypatch):
+    import argparse
+    args = argparse.Namespace(rehearsal=False, minutes=60, leaks=10, reads=60, pages=1, base_url="https://real.example/", interval=600.0, session_path=None, db=str(tmp_path / "d.db"), watch=False)
+    monkeypatch.setattr(run_session.preflight_window, "run_checks", lambda *a, **k: [])
+    monkeypatch.setattr(run_session.site_guard, "session_info", lambda d: None)
+    assert any("below the real-site minimum 1200" in r for r in run_session.refusals(args, tmp_path, "s1"))
+    args.interval = 1200.0
+    assert not any("minimum" in r for r in run_session.refusals(args, tmp_path, "s1"))
+    args.interval = None                                                       # default 1800 +-20% stays allowed
+    assert not any("minimum" in r for r in run_session.refusals(args, tmp_path, "s1"))
+    args.rehearsal, args.base_url, args.interval = True, config.SITE_BASE_URL, 1.0
+    assert not any("minimum" in r for r in run_session.refusals(args, tmp_path, "rehearsal"))
+
+
+def test_run_monitor_refuses_a_short_interval_against_a_real_host_but_not_the_mock(tmp_path, capsys):
+    from tools import run_monitor
+    base = ["--start", "--db", str(tmp_path / "m.db"), "--data-dir", str(tmp_path)]
+    assert run_monitor.main([*base, "--base-url", "https://real.example/", "--interval", "600"]) == 2
+    assert "below the real-site minimum 1200" in capsys.readouterr().out
+    assert config.REAL_MIN_INTERVAL_S == 1200 and config.LIVE_INTERVAL_SECONDS == 1800

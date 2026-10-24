@@ -120,6 +120,7 @@ REPLY_VARIANTS_FILE = ROOT / "config" / "reply_variants.yaml"
 
 # --- Live Monitor and request budget (phase 12; the owner may change these numbers) ----------------------------
 LIVE_INTERVAL_SECONDS = 1800  # 30 minutes between live cycles (F6)
+REAL_MIN_INTERVAL_S = 1200  # D-101: against a non-loopback (real) host --interval below this is refused (the default stays LIVE_INTERVAL_SECONDS +-LIVE_JITTER); mock runs may use any interval
 LIVE_JITTER = 0.20  # each interval is drawn from +-20% (24-36 minutes)
 LIVE_MAX_NEW_THREADS = 40  # new threads fetched per cycle (the rest waits for the next cycle)
 LIVE_MAX_GAP_PAGES = 5  # pages walked back per cycle while a page holds no known source_post_id
