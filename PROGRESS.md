@@ -602,3 +602,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: tests/test_hidden_partial.py 13 passed; related suites 148 passed
 - Decisions: D-081
 - Next: backup, the single real run on leak 3, full suite, acceptance
+
+## [2026-10-24 03:03] Phase 13 -- final gates after D-080/D-081
+- What: final gates after D-080/D-081
+- Files: docs/TESTING_EVIDENCE.md RESUME.md
+- Tests: suite 986 passed in 445.79 s; acceptance --upto 13 80/80; --phase 13 22/22; the single real run on leak 3: 2 HTTP calls (429 then ultra 200)
+- Decisions: none
+- Next: STOP, owner
