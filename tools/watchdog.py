@@ -60,9 +60,9 @@ def check(data_dir, db_path, stale_s, now=None):
     reference = max(x for x in (beat, opened) if x is not None)
     silent = now - reference
     if silent <= stale_s:
-        return ("ok" if beat is not None and beat >= opened else "waiting"), (
+        return ("ok" if beat is not None and beat >= opened - 1 else "waiting"), (
             f"heartbeat {now - beat:.0f}s ago, monitor lock {'held' if running else 'NOT held'}" if beat is not None else f"gate open {now - opened:.0f}s, no heartbeat yet")
-    what = "no heartbeat at all since the gate was opened" if beat is None or beat < opened else f"last heartbeat {now - beat:.0f}s ago"
+    what = "no heartbeat at all since the gate was opened" if beat is None or beat < opened - 1 else f"last heartbeat {now - beat:.0f}s ago"
     return "stale", f"the monitor should be running but is silent: {what} (limit {stale_s:.0f}s); monitor lock {'held (hung?)' if running else 'NOT held (process gone: killed or crashed?)'}"
 
 

@@ -21,7 +21,7 @@ class Reached(Exception):
 
 @pytest.fixture
 def reached(monkeypatch):
-    def configure(data_dir=None, scale=1.0, pilot_cap=None):
+    def configure(data_dir=None, scale=1.0, pilot_cap=None, cap_kind="pilot"):
         raise Reached({"data_dir": data_dir, "scale": scale, "pilot_cap": pilot_cap})
     monkeypatch.setattr(rate_limiter, "configure", configure)
     monkeypatch.setenv("ACCEPT_DELAY_SCALE", "0")
