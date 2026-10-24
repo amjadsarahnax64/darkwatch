@@ -581,3 +581,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: tests/test_hidden_and_perms.py 26 passed; full suite next
 - Decisions: D-077 D-078 D-079
 - Next: full suite once, acceptance --upto 13 and --phase 13, STOP
+
+## [2026-10-24 02:18] Phase 13 -- final gates after D-077..D-079
+- What: final gates after D-077..D-079
+- Files: docs/TESTING_EVIDENCE.md RESUME.md tests/
+- Tests: suite 969 passed in 454 s; acceptance --upto 13 80/80; --phase 13 22/22
+- Decisions: none
+- Next: STOP, owner
