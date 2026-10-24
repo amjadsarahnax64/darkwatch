@@ -25,7 +25,7 @@ from pathlib import Path
 
 from core import checkpoints, config, discord_notify
 from core.block_detector import BlockedError, KillFlagError
-from core.live_monitor import FATAL, MonitorDone, MonitorStop
+from core.live_monitor import FATAL, MonitorDone, MonitorStop, mark_stale_runs
 from core.request_budget import BudgetExhausted, PilotCapReached
 from core.site_guard import RealSiteRefused
 
@@ -207,6 +207,9 @@ class Monitor:
     def run(self, max_cycles=None):
         """Run until stopped. Returns the stop reason: 'stop requested' | 'max cycles' | 'stopped: <why>'."""
         self.acquire()
+        stale = mark_stale_runs(self.conn)          # D-080: runs left `running` by a dead monitor (the lock proves none is alive)
+        if stale:
+            log.warning("%d stale live scrape run(s) marked failed", stale)
         reason, cycles_done, failures = "stop requested", 0, int(_num(self._get("monitor_failures", 0)) or 0)
         try:
             self._set("monitor_running", "1")

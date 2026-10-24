@@ -460,6 +460,8 @@ def test_live_cycles_on_the_mock_store_new_threads_and_leave_old_ones_alone(proc
     gets = [e[1] for e in mock_log(mock) if e[0] == "GET" and e[1].startswith("/Thread-Synthetic-")]
     assert len(gets) == len(set(gets)) == 23  # every thread read exactly once: the archive is never re-crawled
     assert proc.query("SELECT COUNT(DISTINCT origin) FROM leaks") == 1 and proc.query("SELECT origin FROM leaks LIMIT 1") == "live"
+    assert proc.query("SELECT COUNT(*) FROM raw_leaks WHERE scrape_run_id IS NULL") == 0                    # D-080: every live leak belongs to a recorded live run
+    assert proc.query("SELECT COUNT(*) FROM scrape_runs WHERE mode = 'live' AND status = 'running'") == 0 and proc.query("SELECT COUNT(*) FROM scrape_runs WHERE mode = 'live'") >= 2
     assert not [e for e in mock_log(mock) if e[0] != "GET" and not e[1].startswith("/member.php")]  # read-only (login POST aside)
 
 

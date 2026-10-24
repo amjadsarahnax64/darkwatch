@@ -588,3 +588,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: suite 969 passed in 454 s; acceptance --upto 13 80/80; --phase 13 22/22
 - Decisions: none
 - Next: STOP, owner
+
+## [2026-10-24 02:34] Phase 13 -- D-080 live cycle writes scrape_runs (running, completed/failed/halted_
+- What: D-080 live cycle writes scrape_runs (running, completed/failed/halted_block, stale rows closed at start), run_id on new live leaks
+- Files: core/live_monitor.py core/scheduler.py docs/03_DATABASE_SCHEMA.md tests/test_scrape_runs_live.py tests/test_monitor.py DECISIONS_LOCAL.md
+- Tests: tests/test_scrape_runs_live.py 5 + tests/test_monitor.py all pass
+- Decisions: D-080
+- Next: part B: hidden-only leaks analysed by the model on the visible part

@@ -6,7 +6,10 @@ top must not hide new threads below it, so the whole page is always scanned). Ca
 at most LIVE_MAX_GAP_PAGES pages and LIVE_MAX_NEW_THREADS threads per cycle; what is left is picked up by the next cycles.
 Idempotent: INSERT OR IGNORE + rowcount in dedup.store_thread, analysis only for leaks without one.
 """
+import json
+import sqlite3
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 from core import checkpoints, config, dedup
 from core.block_detector import BlockedError
@@ -71,9 +74,51 @@ def adopt_row_identity(data, row):
     return data
 
 
-def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
-              newest_first=False, use_frontier=True):
-    """One live cycle. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
+def _now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def mark_stale_runs(conn):
+    """D-080: a live scrape run still `running` when a monitor starts belongs to a process that died (kill -9, power cut): the monitor lock guarantees
+    that no other monitor is running now. Mark it failed with a note. Returns how many rows were changed. Never raises."""
+    try:
+        with conn:
+            return conn.execute("UPDATE scrape_runs SET status = 'failed', finished_at = ?, error_log = ? WHERE mode = 'live' AND status = 'running'",
+                                (_now(), json.dumps({"note": "stale: the monitor that started this run ended without closing it (killed or crashed)"}))).rowcount
+    except sqlite3.Error:
+        return 0
+
+
+def run_cycle(conn, site_id, list_source, thread_source, **kw):
+    """One live cycle, recorded in `scrape_runs` (mode 'live'): status `running` at the start, then - in a finally, also on a stop - `completed`,
+    `halted_block` (a block / CAPTCHA) or `failed` (anything else, the reason in error_log). The new leaks carry this run's id in raw_leaks.scrape_run_id.
+    D-080: only bookkeeping; no request path, guard, pacing or cap is touched."""
+    with conn:
+        run_id = conn.execute("INSERT INTO scrape_runs (site_id, mode, started_at, status) VALUES (?, 'live', ?, 'running')", (site_id, _now())).lastrowid
+    status, note, result = "failed", {"note": "ended without a result"}, None
+    try:
+        result = _run_cycle(conn, site_id, list_source, thread_source, run_id=run_id, **kw)
+        status, note = "completed", {"errors": [list(e) for e in result.errors[:50]]}
+        return result
+    except BlockedError as exc:
+        status, note = "halted_block", {"note": f"block detected ({type(exc).__name__})"}
+        raise
+    except BaseException as exc:  # noqa: BLE001 - MonitorStop / MonitorDone / KeyboardInterrupt / any error: the row is closed whatever happens
+        status = "failed"
+        note = {"note": f"{type(exc).__name__}: {str(exc)[:200]}"}
+        raise
+    finally:
+        try:
+            with conn:
+                conn.execute("UPDATE scrape_runs SET finished_at = ?, leaks_found = ?, leaks_new = ?, status = ?, error_log = ? WHERE id = ?",
+                             (_now(), getattr(result, "new_found", None), getattr(result, "stored", None), status, json.dumps(note), run_id))
+        except sqlite3.Error:
+            pass
+
+
+def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
+               newest_first=False, use_frontier=True, run_id=None):
+    """The cycle itself. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
     request (it raises MonitorStop on a kill flag). FATAL errors propagate; a bad thread is recorded and skipped."""
     try:
         dedup.reconcile_links(conn)  # L4-02: links a killed process never enqueued (cheap: only unmarked leaks)
@@ -122,7 +167,7 @@ def run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pa
         try:
             data = adopt_row_identity(thread_source(row), row)
             data.views, data.replies = row.views, row.replies
-            stored = dedup.store_thread(conn, site_id, data, origin="live")
+            stored = dedup.store_thread(conn, site_id, data, run_id, origin="live")
         except FATAL:
             raise
         except MonitorStop:

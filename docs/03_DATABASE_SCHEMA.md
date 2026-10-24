@@ -155,6 +155,13 @@
 | status | TEXT | -- running / completed / halted_block / failed
 | error_log | TEXT |
 
+**[builder, D-080] من يكتب هالجدول (الكود الفعلي):**
+* `mode='backfill_list'`: `core/backfill.py` (صف `running` بالبداية، وتحديث بـ`finally`).
+* `mode='live'`: **كل دورة مراقبة حية** (`core/live_monitor.run_cycle`): صف `running` عند البداية، وبـ`finally` (حتى عند الـstop): `completed` أو `halted_block` (حظر/CAPTCHA) أو `failed` (أي شيء ثاني، والسبب بـ`error_log` كـJSON). `leaks_found` = عدد الجدد الموجودين بالدورة، `leaks_new` = المخزَّن فعلاً. `raw_leaks.scrape_run_id` للتسريبات الجديدة = رقم هالصف.
+* عند بدء المونيتور (بعد أخذ القفل، فما في مونيتور حي غيره) أي صف `live` ما زال `running` = مونيتور مات (kill -9 / انقطاع كهرباء) فبيصير `failed` مع ملاحظة `stale` وبيتعبّى `finished_at`. صفوف الـbackfill ما بتنلمس.
+* `reveal_queue`: مسموح بالـCHECK لكن **ما في كاتب إله حالياً** (طبقة الرد/كشف المحتوى لا تكتب هون).
+* التسريبات اللي انخزنت قبل D-080 (مثلاً تسريبات البايلوت الأول الثلاثة) `scrape_run_id` عندها NULL ولا يُعاد ملؤها.
+
 ## `site_interactions`
 تتبّع أي إجراء كتابة فعلي على الموقع (الردود لكشف المحتوى المخفي).
 | الحقل | النوع | ملاحظات |
