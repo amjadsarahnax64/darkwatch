@@ -169,6 +169,25 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
             headers = {**request.headers, "accept-encoding": "identity"}  # no compression: the size on the wire is the real size
             response = route.fetch(max_redirects=0, headers=headers, timeout=NAV_TIMEOUT_MS)
             site_guard.note_real_response(data_dir, rid, response.status)
+            # D-089 (found by the real-Chromium test): a fulfilled 3xx makes Chromium follow the NEXT hops itself, outside this handler - unchecked, unledgered, uncapped. So every redirect
+            # is followed HERE: each hop's target passes the guard, is ledgered, and counts against MAIN_DOCUMENT_MAX_HOPS; only the final non-redirect answer is handed to the browser.
+            current, hops = url, 0
+            while response.status in REDIRECT_STATUSES and response.headers.get("location"):
+                hops += 1
+                if hops > config.MAIN_DOCUMENT_MAX_HOPS:
+                    if "redirects" not in state["logged"]:
+                        state["logged"].add("redirects")
+                        site_guard.ledger_append(data_dir, {"event": "tripwire", "phase": os.environ.get("DARKWATCH_LEDGER_PHASE", "live"), "kind": "redirects",
+                                                            "limit": config.MAIN_DOCUMENT_MAX_HOPS, "sub_requests_seen": hops, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+                    route.abort()
+                    return
+                current = urljoin(current, response.headers["location"])
+                site_guard.check_url_allowed(current, "GET", data_dir=data_dir, sample_mode=sample_mode, allow_login_post=allow_login_post)
+                rid = site_guard.note_real_request(current, data_dir, "GET", "sample capture" if sample_mode else "page read", rtype)
+                response = route.fetch(url=current, max_redirects=0, headers=headers, timeout=NAV_TIMEOUT_MS)
+                site_guard.note_real_response(data_dir, rid, response.status)
+            if main:
+                session.main_final_url = current                       # the browser still shows the first URL; fetch_page reports THIS one (the login-redirect rule needs it)
             try:
                 _check_size(response)  # headers first (a compressed bomb is refused before its body is touched)
                 _check_size(response, response.body())  # chunked answers declare no length: judge the bytes in hand too
@@ -177,10 +196,6 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
                     session.size_errors.append(str(exc))
                 route.abort()
                 return
-            location = response.headers.get("location")
-            if response.status in REDIRECT_STATUSES and location:
-                site_guard.check_url_allowed(urljoin(url, location), "GET", data_dir=data_dir,
-                                             sample_mode=sample_mode, allow_login_post=allow_login_post)
             route.fulfill(response=response)
         except (RealSiteRefused, site_guard.LedgerError) as exc:
             if is_nav:
@@ -362,6 +377,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
     try:
         session.violations.clear()
         session.size_errors.clear()
+        session.main_final_url = None
         if method == "GET":
             _install_route_guard(session, data_dir, sample_mode, allow_login_post)
             page = session.context.new_page()
@@ -378,7 +394,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
                     raise ResponseTooLarge(session.size_errors[0])
                 if session.violations:
                     raise RealSiteRefused(session.violations[0])
-                result_html, final_url = page.content(), page.url
+                result_html, final_url = page.content(), (getattr(session, "main_final_url", None) or page.url)
             finally:
                 page.close()
                 session.context.unroute("**/*")

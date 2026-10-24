@@ -228,6 +228,40 @@ def create_app(username="mockuser", credential="mock-credential-1"):
             return make_response(variant_png(name), 200, {"Content-Type": "image/png"})
         return make_response(b"\x89PNG", 200, {"Content-Type": "image/png"})
 
+    # ---- heavy pages for the real-Chromium route-guard test (D-089): sub-resources of every type, and redirect chains. Paths are NOT under /__mock so the request log sees them.
+    @app.get("/heavy")
+    def heavy_page():
+        n = int(request.args.get("scripts", 5))
+        scripts = "".join(f"<script src='/static/s{i}.js'></script>" for i in range(n))
+        imgs = "".join(f"<img src='/static/img{i}.png' width='1' height='1'>" for i in range(3))
+        body = ("<link rel='stylesheet' href='/static/a.css'>" + imgs + "<video src='/static/v.mp4' preload='auto' width='10' height='10'></video>"
+                + scripts + "<script>fetch('/static/x.json').catch(function(){});</script><p class='f'>Heavy synthetic page</p>")
+        return page("Heavy", body)
+
+    @app.get("/static/<name>")
+    def static_file(name):
+        if name == "a.css":
+            return make_response("@font-face{font-family:F;src:url(/static/f.woff2)} .f{font-family:F}", 200, {"Content-Type": "text/css"})
+        if name.endswith(".js"):
+            return make_response("window.__n=(window.__n||0)+1;", 200, {"Content-Type": "application/javascript"})
+        if name.endswith(".png"):
+            return make_response(b"\x89PNG\r\n\x1a\n", 200, {"Content-Type": "image/png"})
+        if name.endswith(".json"):
+            return make_response("{}", 200, {"Content-Type": "application/json"})
+        return make_response(b"x", 200, {"Content-Type": "application/octet-stream"})
+
+    @app.get("/redir/<int:n>")
+    def redirect_chain(n):
+        return redirect(f"/redir/{n - 1}") if n > 0 else page("Landing", "<p>Landing page</p>")
+
+    @app.get("/out1")
+    def out_first():                      # an open-redirect style chain: forum -> forum -> ANOTHER host
+        return redirect("/out2")
+
+    @app.get("/out2")
+    def out_second():
+        return redirect(request.args.get("to", "http://localhost:8765/heavy?scripts=1"))
+
     # ---- test-only control -------------------------------------------------------------------
     @app.post("/__mock/control")
     def control():
