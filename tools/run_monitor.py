@@ -243,7 +243,7 @@ def cmd_start(args):
         if site_guard.session_closed(data_dir, sid) or used >= args.session_max_reads or stored >= args.session_max_leaks or time.time() >= deadline:
             print(f"REFUSED: session {sid} is finished ({stored} leaks, {used} reads, or its time is over)")
             return 2
-        session_limits = {"max_leaks": args.session_max_leaks, "max_pages": args.session_max_pages, "baseline": int(baseline)}
+        session_limits = {"max_leaks": args.session_max_leaks, "max_pages": args.session_max_pages, "baseline": int(baseline), "id": args.session, "watch": bool(args.session_watch)}
     session_path = args.session_path or auth.session_path()
     probe = policy = None
     if session_limits is not None:
@@ -314,6 +314,7 @@ def main(argv=None):
     ap.add_argument("--session-max-leaks", type=int)
     ap.add_argument("--session-max-reads", type=int)
     ap.add_argument("--session-max-pages", type=int)
+    ap.add_argument("--session-watch", action="store_true", help="WATCH session: the first cycle only marks the newest rows as seen (no thread fetched), later cycles store only new threads")
     ap.add_argument("--session-allow-relogin", type=int, default=0, help="renewals allowed for this session (the signed session gate's value wins on the real site; ceiling core/config.py RELOGIN_MAX_PER_SESSION)")
     ap.add_argument("--reset-pilot", action="store_true", help="clear the pilot counters (owner only, after reviewing the pilot)")
     ap.add_argument("--notify-file", help="testing only: append alerts to this file instead of sending them to Discord")

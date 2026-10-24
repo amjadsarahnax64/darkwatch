@@ -1,5 +1,7 @@
 """What one monitor cycle does: session check -> live cycle (newest page, new threads, analysis ...) -> optionally ONE backfill slice
 that only uses what is left of the read budget (live always goes first and keeps BACKFILL_HOURLY_RESERVE requests of the hour)."""
+import json
+
 from core import backfill, checkpoints, config, live_monitor, request_budget, site_guard
 
 
@@ -26,8 +28,22 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
             left = max(0, int(session["max_leaks"]) - stored_so_far)
             if left == 0:
                 raise live_monitor.MonitorDone(f"session complete: {session['max_leaks']} leaks stored")
+            extra = {}
+            if session.get("watch"):
+                # D-092 --watch: the first cycle only marks the current newest rows as seen (no thread is fetched, nothing stored); later cycles store only what is new.
+                # The leak cap (counted from the database) and every other guard / cap are the same as in a normal session.
+                seen_key = f"watch_seen:{session['id']}"
+                raw = checkpoints.get(conn, seen_key)
+                if raw is None:
+                    live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), guard=guard, baseline_key=seen_key)
+                    return {"session": True, "watch": "baseline", "marked_seen": live.new_found, "live_pages": live.fetched_pages, "live_new": 0,
+                            "session_leaks_stored": stored_so_far, "live_errors": 0, "analysed": 0, "requests": counter["n"]}
+                try:
+                    extra["also_known"] = set(json.loads(raw))
+                except ValueError:
+                    raise ValueError("watch baseline unreadable: refusing to treat every row as new")
             live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard,
-                                          max_new=left, max_pages=int(session["max_pages"]), newest_first=True, use_frontier=False)
+                                          max_new=left, max_pages=int(session["max_pages"]), newest_first=True, use_frontier=False, **extra)
             stored_total = stored_so_far + live.stored
             summary = {"session": True, "live_pages": live.fetched_pages, "live_new": live.stored, "session_leaks_stored": stored_total,
                        "live_errors": len(live.errors), "analysed": live.analysed, "requests": counter["n"]}

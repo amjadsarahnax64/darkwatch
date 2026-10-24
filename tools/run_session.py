@@ -12,6 +12,7 @@ Every limit is enforced in code and cannot exceed the owner ceilings in core/con
   * --pages    list pages per cycle (newest first, never a walk back).
 The normal monitor interval applies. It closes the session gate in EVERY exit path (SESSION_DONE.flag) and prints an Arabic summary with numbers from the ledger and the database."""
 import argparse
+import json
 import os
 import signal
 import sqlite3
@@ -93,6 +94,23 @@ def _db_numbers(db_path, session_id, since_epoch):
     return out
 
 
+def _watch_numbers(db_path, session_id, since_epoch):
+    """(rows marked as seen by the baseline cycle, live cycles recorded since the start). Read-only."""
+    if not Path(db_path).is_file():
+        return 0, 0
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
+    try:
+        raw = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_seen:{session_id}",)).fetchone()
+        marked = len(json.loads(raw[0])) if raw else 0
+        since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(since_epoch))
+        cycles = conn.execute("SELECT COUNT(*) FROM scrape_runs WHERE mode = 'live' AND started_at >= ?", (since,)).fetchone()[0]
+        return marked, cycles
+    except (sqlite3.Error, ValueError):
+        return 0, 0
+    finally:
+        conn.close()
+
+
 def summary(args, data_dir, session_id, started, reason, exit_code):
     numbers = _db_numbers(args.db, session_id, started)
     docs = request_budget.total_used(data_dir, f"session:{session_id}")
@@ -113,9 +131,13 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
     if numbers["alerts"]:
         odd.append(f"تنبيهات جديدة بالجلسة: {numbers['alerts']} (راجع صفحة Alerts)")
     lim = limits(args)
+    watch_line = []
+    if args.watch:
+        marked, cycles = _watch_numbers(args.db, session_id, started)
+        watch_line = [f"وضع المراقبة (watch): علّمت {marked} موضوع كمشاهد بدون جلب بالدورة الأولى؛ عدد الدورات المسجلة: {cycles}"]
     rows = [f"الجلسة: {session_id}", f"المدة: {elapsed / 60:.1f} دقيقة من {lim['minutes']}", f"تسريبات انقرأت: {numbers['leaks']}/{lim['leaks']}",
             f"تسريبات اتحللت (صفوف تحليل جديدة): {numbers['analysed']}", f"قراءات document: {docs}/{lim['reads']}", lines,
-            f"تنبيهات: {numbers['alerts']}", f"تسريبات تحتاج انتباه (الكل): {numbers['attention']}", "الردود: مقفلة (الجلسة قراءة وتحليل فقط)",
+            *watch_line, f"تنبيهات: {numbers['alerts']}", f"تسريبات تحتاج انتباه (الكل): {numbers['attention']}", "الردود: مقفلة (الجلسة قراءة وتحليل فقط)",
             "البوابة: انسكّرت (SESSION_DONE.flag؛ PILOT_DONE.flag ما انلمس)", f"سبب الإنهاء: {reason[:120]}", "أشياء غير عادية: " + ("; ".join(odd) if odd else "ما في")]
     return "\n".join(rows), numbers, docs
 
@@ -127,6 +149,8 @@ def main(argv=None, runner=subprocess.run):
     ap.add_argument("--leaks", type=int, default=config.SESSION_DEFAULTS["leaks"])
     ap.add_argument("--reads", type=int, default=config.SESSION_DEFAULTS["reads"])
     ap.add_argument("--pages", type=int, default=config.SESSION_DEFAULTS["pages"])
+    ap.add_argument("--watch", action="store_true", help="WATCH mode: cycle every ~30 min within --minutes; the first cycle only marks the newest rows as seen (no thread fetched), later cycles store only NEW threads; "
+                                                          "the leak cap counts across cycles; every guard / cap is the same")
     ap.add_argument("--allow-relogin", type=int, default=0, help="REHEARSAL only: renewals allowed; on the real site the value signed into the session gate by the owner is used")
     ap.add_argument("--data-dir")
     ap.add_argument("--db")
@@ -158,10 +182,12 @@ def main(argv=None, runner=subprocess.run):
     for flag, value in (("--session-path", args.session_path), ("--notify-file", args.notify_file), ("--interval", args.interval), ("--first-delay-max", args.first_delay_max)):
         if value is not None:
             cmd += [flag, str(value)]
+    if args.watch:
+        cmd.append("--session-watch")
     if args.no_analysis:
         cmd.append("--no-analysis")
     started, code, reason = time.time(), None, "interrupted before the monitor ended"
-    print(f"session {session_id}: renewals allowed {int(info.get('allow_relogin', 0) or 0) if info else args.allow_relogin}; up to {args.minutes} min, {args.leaks} leaks, {args.reads} document reads, {args.pages} list page(s) per cycle; Ctrl-C stops it cleanly")
+    print(f"{'WATCH ' if args.watch else ''}session {session_id}: renewals allowed {int(info.get('allow_relogin', 0) or 0) if info else args.allow_relogin}; up to {args.minutes} min, {args.leaks} leaks, {args.reads} document reads, {args.pages} list page(s) per cycle; Ctrl-C stops it cleanly")
 
     def _terminate(signum, frame):            # kill / hangup must not skip the finally below: the session gate would stay open
         raise SystemExit(128 + signum)

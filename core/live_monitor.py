@@ -112,7 +112,11 @@ def run_cycle(conn, site_id, list_source, thread_source, **kw):
         run_id = conn.execute("INSERT INTO scrape_runs (site_id, mode, started_at, status) VALUES (?, 'live', ?, 'running')", (site_id, _now())).lastrowid
     status, note, result = "failed", {"note": "ended without a result"}, None
     try:
-        result = _run_cycle(conn, site_id, list_source, thread_source, run_id=run_id, **kw)
+        baseline_key = kw.pop("baseline_key", None)
+        if baseline_key:
+            result = _baseline(conn, site_id, list_source, run_id=run_id, baseline_key=baseline_key, **kw)
+        else:
+            result = _run_cycle(conn, site_id, list_source, thread_source, run_id=run_id, **kw)
         status, note = "completed", {"errors": [list(e) for e in result.errors[:50]]}
         return result
     except BlockedError as exc:
@@ -131,8 +135,20 @@ def run_cycle(conn, site_id, list_source, thread_source, **kw):
             pass
 
 
+def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=lambda: None, max_ids=500, **_ignored):
+    """D-092 `--watch`, FIRST cycle: read the newest list page and remember its rows as SEEN, without fetching a single thread and without storing anything (the later cycles store
+    only what appears afterwards). One document read. An empty page is an error (never 'nothing to watch')."""
+    guard()
+    rows = list_source(1).threads
+    if not rows:
+        raise ValueError("list page 1 without any thread rows (markup changed / error page / empty answer)")
+    ids = [r.source_post_id for r in rows][:max_ids]
+    checkpoints.set(conn, baseline_key, json.dumps(ids))
+    return CycleResult(fetched_pages=1, new_found=len(ids), stored=0)
+
+
 def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
-               newest_first=False, use_frontier=True, run_id=None):
+               newest_first=False, use_frontier=True, run_id=None, also_known=None):
     """The cycle itself. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
     request (it raises MonitorStop on a kill flag). FATAL errors propagate; a bad thread is recorded and skipped."""
     try:
@@ -151,6 +167,8 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
         return threads
 
     def known(source_post_id):
+        if also_known and source_post_id in also_known:         # D-092 --watch: rows marked "seen" by the baseline cycle are not new
+            return True
         return conn.execute("SELECT 1 FROM raw_leaks WHERE source_post_id = ?", (source_post_id,)).fetchone() is not None
 
     report = {}
