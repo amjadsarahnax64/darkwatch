@@ -7,7 +7,7 @@
 <tr><td>published</td><td>{{ leak.published_at }}</td></tr>
 <tr><td>origin</td><td>{{ leak.origin }}</td></tr>
 <tr><td>reply status</td><td>{{ leak.hidden_content_status }} {% if leak.reply_layer %}(layer: {{ leak.reply_layer }}){% endif %}{% if hidden_ph(leak.description, leak.hidden_content_status) %} <strong>hidden content (needs reply to reveal)</strong>: the site shows only a notice; nothing was analysed by a model{% endif %}</td></tr>
-<tr><td>source page (plain text, not a link)</td><td dir="ltr"><code>{{ leak.raw_url }}</code></td></tr>
+<tr><td>source page (plain text, not a link)</td><td dir="ltr"><code>{{ pii(leak.raw_url) }}</code></td></tr>
 <tr><td>download link (plain text, never opened)</td><td dir="ltr">{% if download_shown %}<code>{{ pii(download_shown) }}</code>{% else %}<span class="muted">none identified (no file-host link and no link after a "download" cue)</span>{% endif %}</td></tr>
 {% if leak.needs_manual_attention %}<tr><td>needs attention</td><td dir="auto">{{ pii(leak.reply_note) }}</td></tr>{% endif %}
 </table>
@@ -16,7 +16,7 @@
 <h3>Links found (quarantined, plain text only)</h3>
 {% if links %}<ul>{% for l in links %}<li dir="ltr"><code>{{ pii(url_clean(l.url)) }}</code> ({{ l.found_in }}{% if l.verdict %}, verdict: {{ l.verdict }}{% endif %}{% if l.review_reason %}, {{ l.review_reason }}: never benign, manual review{% endif %})</li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
 <h3>Images found (URLs as text, never fetched)</h3>
-{% if images %}<ul>{% for i in images %}<li dir="ltr"><code>{{ i }}</code></li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
+{% if images %}<ul>{% for i in images %}<li dir="ltr"><code>{{ pii(i) }}</code></li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
 <h3>Analyses</h3>
 {% if analyses and hidden_ph(leak.description, leak.hidden_content_status) %}<p class="banner"><strong>PARTIAL: from title/visible text only, content hidden</strong>: the model judged only the title, visible text, author, date and URL words; the hidden content was NOT seen.</p>{% endif %}
 {% for a in analyses %}<table class="kv analysis"><tr><td>pass</td><td>{{ a.pass_type }} ({{ a.analyzed_at }}, model <span dir="ltr">{{ a.model_used }}</span>)</td></tr>
@@ -25,7 +25,7 @@
 <tr><td>summary</td><td dir="auto">{{ pii(a.summary) }}</td></tr>
 <tr><td>reasoning</td><td dir="auto">{{ pii(a.palestine_reasoning) }}</td></tr>
 <tr><td>evidence (quote)</td><td dir="auto">{{ pii(a.evidence) }}</td></tr>
-<tr><td>companies / countries / data types</td><td dir="auto">{{ pii(a.companies_mentioned) }} / {{ a.countries }} / {{ a.data_types }}</td></tr>
+<tr><td>companies / countries / data types</td><td dir="auto">{{ pii(a.companies_mentioned) }} / {{ pii(a.countries) }} / {{ pii(a.data_types) }}</td></tr>
 <tr><td>watchlist matches</td><td dir="auto">{{ a.matched_watchlist_terms }}</td></tr></table>
 {% else %}<p class="muted">Not analysed yet.</p>{% endfor %}
 {% if deep %}<h3>Palestine deep analysis</h3><table class="kv">

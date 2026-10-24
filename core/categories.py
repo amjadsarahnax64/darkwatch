@@ -29,7 +29,7 @@ def normalize(raw):
     s = slug(raw)
     if not s:
         return "other"
-    dataish = re.search(r"leak|breach|dump|database|credential|account|data", s)
+    dataish = re.search(r"leak|breach|dump|database|credential|account|combo|stealer|logs?_|data", s)
     for pattern, value in _RULES:
         if value == "service_advertisement" and dataish:
             continue            # audit M1: "data_leak_advertising_platform", "selling_access_to_database", "leaked_tutorial_accounts" are leaks, never advertisements

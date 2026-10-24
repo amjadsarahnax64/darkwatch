@@ -281,7 +281,7 @@ def test_a_bumped_old_thread_is_skipped_counted_and_never_consumes_the_cap(env):
     fake.pages = [[47, 46, 5, 12, 45, 44] + list(range(40, 21, -1))]
     summary = watch_cycle(env, fake)(lambda: None)
     assert sorted(threads_fetched(fake)) == ["t-46", "t-47"] and summary["skipped_bumped"] == 2 and summary["skipped_total"] == 2        # t-5 and t-12 (seen again): distinct ids only
-    assert json.loads(checkpoints.get(conn, "watch_skipped:w1")) == ["t-12", "t-5"]
+    assert json.loads(checkpoints.get(conn, "watch_skipped:w1")) == ["t-5", "t-12"]
 
 
 def test_a_row_without_a_readable_thread_id_is_skipped_not_fetched(env):
@@ -328,3 +328,65 @@ def test_the_summary_reports_what_the_guard_skipped(tmp_path):
     checkpoints.set(conn, "watch_max_tid:s9", "99")
     conn.close()
     assert run_session._watch_numbers(str(path), "s9", 0)[0::2] == (2, 3) and run_session._watch_numbers(str(path), "s9", 0)[3] == "99"
+
+
+# ---- audit of D-098 (P1-H1, P1-M1, P1-L2)
+class FlakyThreads(FakeSite):
+    """Thread t-41 fails the first time it is fetched."""
+    def __init__(self, pages):
+        super().__init__(pages)
+        self.fail = {"t-41": 1}
+
+    def thread_source(self, row):
+        if self.fail.get(row.source_post_id, 0) > 0:
+            self.fail[row.source_post_id] -= 1
+            self.calls.append(("thread", row.source_post_id))
+            raise ValueError("HTTP 500")
+        return super().thread_source(row)
+
+
+def test_a_new_thread_whose_fetch_failed_is_retried_next_cycle_not_mislabelled_as_bumped(env):
+    conn, site, tmp = env
+    fake = FlakyThreads([list(range(40, 20, -1))])
+    watch_cycle(env, fake)(lambda: None)
+    fake.pages = [[42, 41] + list(range(40, 21, -1))]
+    s2 = watch_cycle(env, fake)(lambda: None)                                          # t-41 fails (500), t-42 is stored: the floor rises to 42
+    assert "t-42" in [r[0] for r in conn.execute("SELECT source_post_id FROM raw_leaks")] and "t-41" not in [r[0] for r in conn.execute("SELECT source_post_id FROM raw_leaks")]
+    assert s2["retrying"] == ["t-41"]
+    fake.calls.clear()
+    s3 = watch_cycle(env, fake)(lambda: None)
+    assert "t-41" in threads_fetched(fake) and s3["skipped_bumped"] == 0                # retried, stored, and NOT counted as skipped
+    assert "t-41" in [r[0] for r in conn.execute("SELECT source_post_id FROM raw_leaks")] and s3["retrying"] == []
+
+
+def test_a_thread_that_keeps_failing_is_given_up_after_three_attempts(env):
+    conn, site, tmp = env
+    fake = FlakyThreads([list(range(40, 20, -1))])
+    fake.fail = {"t-41": 99}
+    watch_cycle(env, fake)(lambda: None)
+    fake.pages = [[42, 41] + list(range(40, 21, -1))]
+    counts = []
+    for i in range(5):
+        fake.calls.clear()
+        fake.pages = [[43 + i, 42, 41] + list(range(40, 22, -1))]                      # a fresh thread each cycle so the cycle itself is not "all fetches failed"
+        watch_cycle(env, fake)(lambda: None)
+        counts.append(threads_fetched(fake).count("t-41"))
+    assert sum(counts) == 3 and counts[:3] == [1, 1, 1] and counts[3:] == [0, 0]
+
+
+def test_the_floor_is_never_below_the_baselines_own_highest_id_even_without_the_checkpoint(env):
+    conn, site, tmp = env
+    fake = FakeSite([list(range(40, 20, -1))])
+    watch_cycle(env, fake)(lambda: None)
+    conn.execute("DELETE FROM checkpoints WHERE key = 'watch_max_tid:w1'")            # a crash between the baseline and its floor checkpoint (or a session baselined before D-098)
+    conn.commit()
+    fake.calls.clear()
+    fake.pages = [[45, 12] + list(range(40, 21, -1))]
+    summary = watch_cycle(env, fake)(lambda: None)
+    assert summary["tid_floor"] == 40 and threads_fetched(fake) == ["t-45"] and summary["skipped_bumped"] == 1
+
+
+def test_the_skipped_list_keeps_the_highest_ids_when_it_is_capped(env):
+    from core import monitor_cycle
+    ids = [f"t-{i}" for i in (9, 10, 100, 2, 1000)]
+    assert sorted(ids, key=lambda i: (live_monitor.tid_of(i) or 0, i))[-2:] == ["t-100", "t-1000"]      # numeric order, not lexicographic ("t-9" > "t-100" as text)

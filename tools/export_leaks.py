@@ -15,6 +15,13 @@ from core import pii_mask  # noqa: E402
 FIELDS = ("id", "external_id", "title", "actor", "published_at", "origin", "hidden_content_status", "reply_layer", "geo", "category", "severity", "summary", "text_sample")
 
 
+def _cell(value):
+    """CSV formula injection: a text cell that starts with = + - @ (or a tab / CR) would run as a formula in a spreadsheet; a leading ' makes it plain text."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 def rows(db_path):
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
@@ -39,7 +46,7 @@ def main(argv=None):
         writer = csv.DictWriter(fh, fieldnames=FIELDS)
         writer.writeheader()
         for row in data:
-            writer.writerow({k: (row[k] if args.raw else pii_mask.mask(row[k])) for k in FIELDS})
+            writer.writerow({k: _cell(row[k] if args.raw else pii_mask.mask(row[k])) for k in FIELDS})
     Path(args.out).chmod(0o600)
     print(f"exported {len(data)} leaks to {args.out} ({'RAW - contains real personal data' if args.raw else 'personal data masked'})")
     return 0

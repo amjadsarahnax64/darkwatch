@@ -12,7 +12,7 @@ class RecordingHealth:
     def __init__(self): self.events = []
     def is_available(self, model): return True
     def record_success(self, model): self.events.append(("ok", model))
-    def record_failure(self, model, kind="other", error=""): self.events.append(("fail", model, kind))
+    def record_failure(self, model, kind="other", error="", item_key=None): self.events.append(("fail", model, kind))
 
 
 class _R:

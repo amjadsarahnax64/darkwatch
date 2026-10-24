@@ -6,6 +6,9 @@ import logging
 from core import backfill, checkpoints, config, live_monitor, request_budget, site_guard
 
 
+WATCH_MAX_FETCH_ATTEMPTS = 3      # a new thread whose fetch keeps failing is tried this many times, then given up (it stays visible in the log of errors)
+
+
 def _db_max_tid(conn):
     """The highest numeric thread id ('t-123') among the stored threads (0 when none)."""
     row = conn.execute("SELECT MAX(CAST(substr(source_post_id, 3) AS INTEGER)) FROM raw_leaks WHERE source_post_id GLOB 't-[0-9]*'").fetchone()
@@ -55,18 +58,34 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                 if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
                     raise ValueError("watch baseline unreadable: refusing to treat every row as new")
                 extra["also_known"] = set(ids)
-                floor = max(int(checkpoints.get(conn, max_key, 0) or 0), _db_max_tid(conn))      # FAIL-SAFE: a thread id not above the highest known one is skipped, never fetched
+                seen_tids = [t for t in (live_monitor.tid_of(i) for i in ids) if t is not None]
+                floor = max(int(checkpoints.get(conn, max_key, 0) or 0), _db_max_tid(conn), *seen_tids)      # FAIL-SAFE (also when the checkpoint is missing): the floor is never below the baseline's own highest id
                 extra["tid_floor"] = floor
+                retry_key = f"watch_retry:{session['id']}"
+                try:
+                    retry = {k: int(v) for k, v in json.loads(checkpoints.get(conn, retry_key) or "{}").items()}
+                except (ValueError, AttributeError, TypeError):
+                    retry = {}
+                extra["tid_retry"] = {k for k, n in retry.items() if n < WATCH_MAX_FETCH_ATTEMPTS}
             live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard,
                                           max_new=left, max_pages=int(session["max_pages"]), newest_first=True, use_frontier=False, **extra)
             stored_total = stored_so_far + live.stored
             skipped_note = {}
             if session.get("watch"):
                 prior = json.loads(checkpoints.get(conn, skipped_key) or "[]")
-                merged = sorted(set(prior) | set(live.skipped_ids))[-2000:]
+                merged = sorted(set(prior) | set(live.skipped_ids), key=lambda i: (live_monitor.tid_of(i) or 0, i))[-2000:]
+                failed_now = {e[0] for e in live.errors if live_monitor.tid_of(e[0]) is not None}       # new threads whose fetch failed: retried next cycle (up to WATCH_MAX_FETCH_ATTEMPTS)
+                keys = list({*retry, *failed_now})
+                stored_ids = {r[0] for r in conn.execute("SELECT source_post_id FROM raw_leaks WHERE source_post_id IN (%s)" % ",".join("?" * len(keys)), keys)} if keys else set()
+                new_retry = {k: v for k, v in retry.items() if k not in stored_ids}
+                for k in failed_now:
+                    new_retry[k] = new_retry.get(k, 0) + 1
+                checkpoints.set(conn, retry_key, json.dumps(dict(list(new_retry.items())[-200:])))
                 checkpoints.set(conn, skipped_key, json.dumps(merged))
                 checkpoints.set(conn, max_key, max(extra.get("tid_floor", 0), _db_max_tid(conn)))
-                skipped_note = {"skipped_bumped": live.skipped_bumped, "skipped_total": len(merged), "tid_floor": extra.get("tid_floor")}
+                skipped_note = {"skipped_bumped": live.skipped_bumped, "skipped_total": len(merged), "tid_floor": extra.get("tid_floor"), "retrying": sorted(new_retry)}
+                if live.skipped_bumped > 5 * max(1, live.stored):
+                    logging.getLogger("darkwatch.watch").warning("watch: the tid guard skipped %d thread(s) and %d were stored: if the floor looks wrong (one huge stored id?) check watch_max_tid", live.skipped_bumped, live.stored)
                 if live.skipped_bumped:
                     logging.getLogger("darkwatch.watch").info("watch: %d thread(s) skipped by the tid guard (thread id not above the highest known %s): %s",
                                                               live.skipped_bumped, extra.get("tid_floor"), ", ".join(live.skipped_ids[:10]))

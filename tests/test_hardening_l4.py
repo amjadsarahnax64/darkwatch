@@ -119,7 +119,7 @@ def test_L4_03_an_all_empty_chain_raises_the_content_error_and_a_real_outage_doe
     class Health:
         def is_available(self, n): return True
         def record_success(self, n): pass
-        def record_failure(self, *a): pass
+        def record_failure(self, *a, **kw): pass
     with pytest.raises(llm_client.LLMContentError):
         llm_client.call_llm("openai/gpt-oss-120b", [], 10, transport=empty, health=Health(), sleep=lambda s: None, sensitive=False)
 

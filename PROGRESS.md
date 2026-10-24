@@ -651,3 +651,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: suite 1204 passed in 534.50 s (REQUIRE_CHROMIUM=1); acceptance --upto 13 80/80; --phase 13 22/22; auditor 0 CRIT/1 HIGH fixed/3 MED fixed/5 LOW
 - Decisions: D-094 D-095 D-096
 - Next: STOP, owner
+
+## [2026-10-24 19:41] Phase 13 -- D-099 audit fixes: tid guard retry+floor, pii_mask hardening (linear t
+- What: D-099 audit fixes: tid guard retry+floor, pii_mask hardening (linear time, SQL/JSON/ws passwords, headers, dob), safe_urljoin, export formula guard, auditor reports saved
+- Files: core/pii_mask.py core/live_monitor.py core/monitor_cycle.py core/urltext.py adapters/darkforums/*.py tools/export_leaks.py dashboard/templates/leak.html tests/ evidence/auditor_reports_2026-10-24/
+- Tests: full suite 1265 passed + 2 fakes fixed (17 pass); acceptance upto13 79/80, phase13 21/22 (G15 only)
+- Decisions: D-099
+- Next: owner answers 3 questions; STOP

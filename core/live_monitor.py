@@ -162,7 +162,7 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
 
 
 def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
-               newest_first=False, use_frontier=True, run_id=None, also_known=None, tid_floor=None):
+               newest_first=False, use_frontier=True, run_id=None, also_known=None, tid_floor=None, tid_retry=None):
     """The cycle itself. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
     request (it raises MonitorStop on a kill flag). FATAL errors propagate; a bad thread is recorded and skipped."""
     try:
@@ -186,6 +186,8 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
             return True
         if conn.execute("SELECT 1 FROM raw_leaks WHERE source_post_id = ?", (source_post_id,)).fetchone() is not None:
             return True
+        if tid_retry and source_post_id in tid_retry:      # audit P1-H1: a NEW thread whose fetch failed earlier is retried, whatever the floor says (it was never stored)
+            return False
         if tid_floor is not None:             # D-098 (watch) FAIL-SAFE tid guard: a row whose thread id is not above the highest known one (or has no readable id) is SKIPPED, never fetched
             tid = tid_of(source_post_id)
             if tid is None or tid <= tid_floor:

@@ -11,6 +11,7 @@ FILE_HOSTS = ("mega.nz", "mega.co.nz", "mediafire.com", "gofile.io", "pixeldrain
               "sendspace.com", "1fichier.com", "wetransfer.com", "we.tl", "filedropper.com", "workupload.com", "send.cm", "files.fm", "krakenfiles.com", "zippyshare.com",
               "uploadhaven.com", "transfer.sh", "file.io", "catbox.moe", "anonymfile.com", "ufile.io", "dosya.co", "nitroflare.com", "rapidgator.net", "uploaded.net",
               "icedrive.net", "terabox.com", "4shared.com", "mixdrop.co", "gofile.me", "buzzheavier.com", "temp.sh", "limewire.com")
+_LABEL_CUE = re.compile(r"\b(?:download|dl|mirror|link|links)\b")
 CUES = ("download", "dl link", "dl:", "mirror", "link:", "links:", "get it", "file:", "sample:")
 
 
@@ -21,12 +22,24 @@ def trim(url):
 
 def find_urls(text):
     """Every http(s) URL of the text, trimmed, in order, without duplicates."""
-    seen = []
+    seen, found = [], set()
     for url in URL_IN_TEXT.findall(text or ""):
         url = trim(url)
-        if _hostname(url) and url not in seen:
+        if url not in found and _hostname(url):       # a set, not a list scan: 60,000 URLs in one post must stay linear (audit P3-L1)
+            found.add(url)
             seen.append(url)
     return seen
+
+
+def safe_urljoin(base, ref):
+    """urljoin that never raises on a hostile href (`http://[`, `//[::1` ...): None when it cannot be read (audit P3-H1)."""
+    from urllib.parse import urljoin
+    try:
+        joined = urljoin(base, ref)
+        urlparse(joined)
+        return joined
+    except ValueError:
+        return None
 
 
 def _hostname(url):
@@ -54,12 +67,12 @@ def pick_download_link(links, text, labels=None):
     """The link that looks like THE download: a known file-sharing host, or a link written right after a cue word (download / mirror / link:). Otherwise None - the first
     link of a post is usually the victim's own site, which is not a download."""
     low = (text or "").lower()
-    links = [u for u in (links or []) if isinstance(u, str) and not _suspicious(u)]
+    links = [u for u in (links or [])[:200] if isinstance(u, str) and not _suspicious(u)]          # only the first 200 links are considered (bounded work on a hostile post)
     for url in links:
         if _host_is_file_host(url):
             return url
-    for url in links:                        # an anchor whose own text says "download" / "mirror" / "link"
-        if any(cue in str((labels or {}).get(url, "")).lower() for cue in CUES + ("download", "dl")):
+    for url in links:                        # an anchor whose own text says "download" / "mirror" / "dl" / "link" as a WORD (audit P3-M1: "Middle East Bank" is not a cue)
+        if _LABEL_CUE.search(str((labels or {}).get(url, "")).lower()):
             return url
     for url in links:
         at = low.find(url.lower())

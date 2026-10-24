@@ -178,3 +178,28 @@ def test_duplicate_path_retries_links_after_a_crash(conn):
     dedup.store_thread(conn, site, sample_thread(links=[]))   # leak stored, links lost
     again = dedup.store_thread(conn, site, sample_thread(links=["https://example.invalid/f"]))
     assert again.status == "duplicate" and conn.execute("SELECT COUNT(*) FROM leak_links").fetchone()[0] == 1
+
+
+# ---- audit of D-094 second pass (P3-H1, P3-M1, P3-L1)
+@pytest.mark.parametrize("href", ["http://[", "//[::1", "http://a[b]c/", "http://[::1", "https://[bad"])
+def test_a_hostile_href_never_crashes_the_thread_parser(href):
+    page = (FIX / "real_like" / "thread_page.html").read_text(encoding="utf-8")
+    page = page.replace("</body>", f'<div class="post_body"><a href="{href}">download</a> <img src="{href}"></div></body>', 1).replace('href="http://example.invalid/more"', f'href="{href}"')
+    t = parse_thread_page(page, BASE + "Thread-Synthetic-9", NOW)             # must not raise ValueError
+    assert t is not None
+
+
+def test_a_word_inside_another_word_is_not_a_download_label():
+    from core.urltext import pick_download_link
+    assert pick_download_link(["http://shop.example/a"], "text", {"http://shop.example/a": "Middle East Bank"}) is None
+    assert pick_download_link(["http://shop.example/a"], "text", {"http://shop.example/a": "Download here"}) == "http://shop.example/a"
+
+
+def test_find_urls_and_pick_download_link_are_bounded_on_a_hostile_post():
+    import time
+    from core.urltext import find_urls, pick_download_link
+    text = " ".join(f"http://h{i}.example/p" for i in range(20000))
+    start = time.time()
+    find_urls(text)
+    pick_download_link(find_urls(text), text)
+    assert time.time() - start < 5

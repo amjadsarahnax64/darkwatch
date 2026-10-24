@@ -14,7 +14,7 @@ from adapters.darkforums import selectors
 from adapters.darkforums.dates import parse_forum_datetime
 from core import fetch
 
-from core.urltext import URL_IN_TEXT, find_urls, pick_download_link  # noqa: E402,F401 - one extractor for visible and hidden text (D-094)
+from core.urltext import URL_IN_TEXT, _hostname, find_urls, pick_download_link, safe_urljoin  # noqa: E402,F401 - one extractor for visible and hidden text (D-094)
 
 
 @dataclass
@@ -50,16 +50,16 @@ def _tid(soup, url):
 
 
 def _external_links(body, base_url):
-    own = urlparse(base_url).hostname
+    own = _hostname(base_url)
     seen = []
     for anchor in body.find_all("a", href=True):
-        href = urljoin(base_url, anchor["href"])
-        if urlparse(href).scheme in ("http", "https") and href not in seen:
+        href = safe_urljoin(base_url, anchor["href"])         # a hostile href (`http://[`) is skipped, never an exception that hides the whole thread (audit P3-H1)
+        if href and urlparse(href).scheme in ("http", "https") and href not in seen:
             seen.append(href)
     for url in find_urls(body.get_text(" ")):
         if url not in seen:
             seen.append(url)
-    return [u for u in seen if urlparse(u).hostname != own or "attachment" in u.lower()]
+    return [u for u in seen if _hostname(u) != own or "attachment" in u.lower()]
 
 
 def _hidden_status(post, sel):
@@ -94,13 +94,17 @@ def parse_thread_page(html, url, now=None, sel=None):
         posted_text = date_span.get("title") if date_span.get("title") and parse_forum_datetime(date_span.get("title"), now) \
             else " ".join(date_span.get_text(" ", strip=True).split())
     posted = parse_forum_datetime(posted_text, now)
-    images = [urljoin(url, i["src"]) for i in body.select("img[src]") if "smilie" not in " ".join(i.get("class") or [])]
+    images = [j for j in (safe_urljoin(url, i["src"]) for i in body.select("img[src]") if "smilie" not in " ".join(i.get("class") or [])) if j]
     links = _external_links(body, url)
-    labels = {urljoin(url, a["href"]): a.get_text(" ", strip=True) for a in body.find_all("a", href=True)}
+    labels = {}
+    for a in body.find_all("a", href=True):
+        joined = safe_urljoin(url, a["href"])
+        if joined and a.get_text(" ", strip=True) and joined not in labels:       # the first non-empty label of a link wins (audit P3-L2)
+            labels[joined] = a.get_text(" ", strip=True)
     return ThreadData(
         source_post_id=f"t-{tid}", tid=tid, url=url, title=title, prefix=prefix.get_text(strip=True) if prefix else "",
         author=author.get_text(" ", strip=True) if author else "",
-        author_url=urljoin(url, author["href"]) if author else "",
+        author_url=(safe_urljoin(url, author["href"]) or "") if author else "",
         posted_text=posted_text, posted_at=posted.isoformat(sep=" ") if posted else None,
         body_text="\n".join(line.strip() for line in body.get_text("\n").splitlines() if line.strip()),
         images=images, links=links, download_link=pick_download_link(links, body.get_text(" "), labels),
