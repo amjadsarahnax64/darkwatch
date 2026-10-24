@@ -124,7 +124,7 @@ def test_L5_04_dashboard_lists_show_the_total_and_reach_every_row(tmp_path):
         for i in range(230):
             conn.execute("INSERT INTO alerts (alert_type, severity, message, created_at) VALUES ('palestine_leak', 'normal', ?, datetime('now'))", (f"m{i}",))
     conn.close()
-    with RunningDashboard(str(path), str(tmp_path)) as d:
+    with RunningDashboard(str(path), str(tmp_path), port=0) as d:
         page1 = urllib.request.urlopen(d.url + "/alerts").read().decode()
         page2 = urllib.request.urlopen(d.url + "/alerts?page=2").read().decode()
     assert "Showing 1-200 of 230" in page1 and "Showing 201-230 of 230" in page2

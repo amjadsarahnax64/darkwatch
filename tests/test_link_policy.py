@@ -87,7 +87,7 @@ def test_needs_attention_and_the_leak_page_show_them_with_the_effective_verdict(
     finish(conn, "benign")
     link_review.process_links(conn)
     conn.commit()
-    with RunningDashboard(str(tmp_path / "l.db"), str(tmp_path)) as d:
+    with RunningDashboard(str(tmp_path / "l.db"), str(tmp_path), port=0) as d:
         att = urllib.request.urlopen(d.url + "/attention").read().decode()
         leak = urllib.request.urlopen(d.url + "/leaks/1").read().decode()
     assert "need manual review" in att and "bit.ly" in att and "suspicious" in att and "benign" not in att.split("Links that need manual review")[1]

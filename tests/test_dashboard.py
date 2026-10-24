@@ -65,7 +65,7 @@ def dash(seeded):
     path, base, _ = seeded
     try:
         running = server.RunningDashboard(path, base, port=8090)  # the real default port
-    except OSError:
+    except (OSError, SystemExit):                                       # build_server turns a busy port into SystemExit
         running = server.RunningDashboard(path, base, port=0)  # 8090 busy (the owner's own dashboard): any free local port
     with running as d:
         yield d

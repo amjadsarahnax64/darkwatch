@@ -41,7 +41,7 @@ def test_dashboard_attention_lists_manual_review_links_and_counts_every_list(tmp
     c.execute("UP" + "DATE leak_links SET status = 'success', needs_manual_review = 1, quarantine_kind = 'onion', final_verdict = 'unknown' WHERE id = ?", (row,))
     c.commit()
     c.close()
-    with RunningDashboard(str(tmp_path / "d.db"), str(tmp_path)) as d:
+    with RunningDashboard(str(tmp_path / "d.db"), str(tmp_path), port=0) as d:
         body = urllib.request.urlopen(d.url + "/attention").read().decode()
     assert "need manual review" in body and "abcdefghijklmnop.onion" in body and "1 link(s)" in body
 

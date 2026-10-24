@@ -227,7 +227,7 @@ def test_dashboard_overview_shows_waiting_and_degraded(conn, tmp_path):
     import urllib.request
     from dashboard.server import RunningDashboard
     path = conn.execute("PRAGMA database_list").fetchone()[2]
-    with RunningDashboard(path, str(tmp_path)) as d:
+    with RunningDashboard(path, str(tmp_path), port=0) as d:
         body = urllib.request.urlopen(d.url + "/").read().decode()
     assert "waiting for analysis" in body and "degraded label" in body
 

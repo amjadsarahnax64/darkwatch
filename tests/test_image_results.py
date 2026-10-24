@@ -180,6 +180,6 @@ def test_unreadable_and_disagreeing_images_have_their_own_durable_list_on_the_da
     image_results.process_images(conn)
     path = str(tmp_path / "ir.db")
     conn.commit()
-    with RunningDashboard(str(tmp_path / "ir.db"), str(tmp_path)) as d:
+    with RunningDashboard(str(tmp_path / "ir.db"), str(tmp_path), port=0) as d:
         body = urllib.request.urlopen(d.url + "/attention").read().decode()
     assert "could not be read reliably" in body and "unreadable" in body
