@@ -85,7 +85,10 @@ def run_once(data_dir, db_path, stale_minutes=10.0, cooldown_minutes=15.0, dry_r
             message = discord_notify.format_alert("CRITICAL", "monitor heartbeat lost", site=discord_notify.SITE_NAME, reason=text[:300])
             ok = (notify or discord_notify.send_alert)(message)
             alerted = ok is not False
-            state_path.write_text(json.dumps({"last_alert": now, "delivered": bool(alerted)}), encoding="utf-8")
+            try:
+                state_path.write_text(json.dumps({"last_alert": now, "delivered": bool(alerted)}), encoding="utf-8")
+            except OSError:                       # audit LOW: a state-file problem must never kill the watchdog (it would be a silent false negative)
+                text += " | (could not write the cooldown file)"
             text += " | Discord alert " + ("sent" if alerted else "NOT delivered")
         else:
             text += f" | alert suppressed (cooldown {cooldown_minutes:.0f} min)"

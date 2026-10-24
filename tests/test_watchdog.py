@@ -116,3 +116,12 @@ def test_a_killed_monitor_is_detected(tmp_path, mock):
             proc.kill()
             proc.wait()
         requests.post(mock.base_url + "/__mock/control", json={"offset": 0, "mode": "normal", "total_pages": 3}, timeout=5)
+
+
+def test_an_unwritable_cooldown_file_does_not_kill_the_watchdog(env):
+    conn, d, path = env
+    open_gate(d)
+    (d / watchdog.STATE_NAME).mkdir()                    # writing the state file will fail
+    sent = []
+    status, text, alerted = watchdog.run_once(d, path, stale_minutes=1, notify=lambda m: sent.append(m) or True, now=time.time() + 600)
+    assert status == "stale" and alerted and "could not write the cooldown file" in text

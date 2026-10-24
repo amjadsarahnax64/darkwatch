@@ -131,7 +131,14 @@ class Monitor:
         self._set("monitor_heartbeat", f"{self.clock():.0f}")
 
     def guard(self):
-        """Called before every cycle and every request: a stop flag or a stop request ends everything NOW."""
+        """Called before every cycle and every request: a stop flag or a stop request ends everything NOW. Also keeps the heartbeat alive during a long cycle (audit M2)."""
+        now = self.clock()
+        if now - getattr(self, "_last_beat", 0.0) >= 5.0:
+            self._last_beat = now
+            try:
+                self.heartbeat()
+            except Exception:  # noqa: BLE001 - a heartbeat problem never stops a request
+                pass
         flag = scan_flags(self.data_dir)
         if flag:
             raise MonitorStop(f"{flag} exists")

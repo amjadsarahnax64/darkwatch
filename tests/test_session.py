@@ -303,3 +303,42 @@ def test_the_document_read_cap_ends_the_session_and_is_counted_apart_from_the_pi
     assert code == 0 and "قراءات document: 3/3" in out
     assert request_budget.total_used(tmp_path, f"session:{done['session_id']}") == 3 and request_budget.total_used(tmp_path, "pilot") == 0
     assert count(tmp_path, "SELECT COUNT(*) FROM leaks") < 10                          # the cap, not the leak limit, stopped it
+
+
+# ---- audit H1: the session must be declared before the first guard check, or a real-host session could never start
+def test_run_monitor_session_on_a_real_host_passes_the_first_guard_with_an_open_session_gate(d, monkeypatch, capsys):
+    from tools import run_monitor
+    site_guard.ledger_append(d, {"event": "request", "id": "h", "historical": True, "host": "forum.example.invalid", "ts": "2026-10-17T16:38:00Z"})
+    site_guard.write_signed_flag(d, site_guard.SESSION_GATE_FLAG, {"session_id": "s1", "allow_relogin": 0})
+    ran = {}
+
+    class Stub:
+        def __init__(self, *a, deadline=None, **k):
+            ran["deadline"] = deadline
+
+        def install_signal_handlers(self):
+            pass
+
+        def run(self, max_cycles=None):
+            ran["active"] = site_guard.active_session()
+            return "finished: stub"
+    monkeypatch.setattr(run_monitor.scheduler, "Monitor", Stub)
+    code = run_monitor.main(["--start", "--session", "s1", "--db", str(d / "m.db"), "--data-dir", str(d), "--base-url", "https://forum.example.invalid"])
+    out = capsys.readouterr().out
+    assert code == 0 and "REFUSED" not in out and ran["active"] == "s1" and ran["deadline"] is not None
+    wrong = run_monitor.main(["--start", "--session", "s2", "--db", str(d / "m.db"), "--data-dir", str(d), "--base-url", "https://forum.example.invalid"])
+    assert wrong == 2
+
+
+def test_the_heartbeat_is_refreshed_by_guard_during_a_long_cycle(mon_env):
+    conn, tmp = mon_env
+    clock = Clock()
+    mon, alerts = make(tmp, conn, lambda g: {}, clock, deadline=None)
+    mon.guard()
+    first = float(mon._get("monitor_heartbeat"))
+    clock.now += 2
+    mon.guard()
+    assert float(mon._get("monitor_heartbeat")) == first                    # rate limited: not on every request
+    clock.now += 600
+    mon.guard()
+    assert float(mon._get("monitor_heartbeat")) == first + 602              # a cycle that runs for minutes still shows life

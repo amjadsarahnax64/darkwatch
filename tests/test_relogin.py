@@ -381,3 +381,24 @@ def test_open_pilot_gate_stores_the_owners_allow_relogin_in_the_signed_flag(site
     assert site_guard.session_info(site)["allow_relogin"] == 0                                                      # default 0
     assert open_pilot_gate.main(base + ["--session", "--allow-relogin", "1", "--open"], runner=runner) == 0
     assert site_guard.session_info(site)["allow_relogin"] == 1
+
+
+# ---- audit M4: an error / ban banner on the login page is not a plain expiry
+@pytest.mark.parametrize("banner", ["<div class='error'>Your account has been suspended.</div>", "<p>Too many failed attempts, try later</p>", "<div class=\"notice\">Please wait</div>",
+                                    "<p>This IP is banned</p>", "<span>access forbidden</span>"])
+def test_B_a_login_page_with_an_error_or_ban_banner_stays_a_block(tmp_path, banner):
+    mon, probe = fresh_monitor(tmp_path)
+    with pytest.raises(block_detector.BlockedError):
+        mon.check(obs(html=LOGIN_FORM.replace("<form", banner + "<form", 1)))
+    assert (tmp_path / "BLOCKED.flag").exists() and request_budget.total_used(tmp_path, "session_expired:neg") == 0
+
+
+def test_the_image_fetch_in_a_session_process_also_needs_the_session_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(site_guard, "real_host", lambda: "forum.example.invalid")
+    monkeypatch.setattr(site_guard, "_ACTIVE_SESSION", None)
+    site_guard.write_signed_flag(tmp_path, site_guard.SESSION_GATE_FLAG, {"session_id": "s1"})
+    site_guard.activate_session("s1")
+    rate_limiter.configure(tmp_path, scale=0.0)
+    with pytest.raises(site_guard.RealSiteRefused, match="session's own read counter"):
+        fetch.fetch_image_bytes("https://forum.example.invalid/a.png", data_dir=tmp_path)
+    rate_limiter.configure(None)

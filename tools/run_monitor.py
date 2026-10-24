@@ -180,6 +180,10 @@ def cmd_start(args):
     data_dir = Path(args.data_dir)
     if args.background:
         return start_background(args)
+    if args.session and not site_guard.is_loopback_host(urlparse(args.base_url).hostname):
+        info = site_guard.session_info(data_dir)                         # D-086 audit H1: the session must be declared BEFORE the first guard check, or the session gate can never open
+        if info is not None and info["session_id"] == args.session:
+            site_guard.activate_session(args.session)
     try:
         block_detector.guard_startup(data_dir)
         site_guard.check_url_allowed(args.base_url + "/", "GET", data_dir=data_dir)

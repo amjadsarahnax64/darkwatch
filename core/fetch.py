@@ -85,7 +85,11 @@ class BrowserSession:
     def save_state(self, path=None):
         target = Path(path) if path else self.session_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        self.context.storage_state(path=str(target))
+        old_umask = os.umask(0o077)          # the file is CREATED 0600 (cookies = the logged-in account), not chmod-ed afterwards
+        try:
+            self.context.storage_state(path=str(target))
+        finally:
+            os.umask(old_umask)
         target.chmod(0o600)  # cookies = the logged-in account
         try:
             from core import relogin
@@ -132,7 +136,7 @@ def _log_tripwire(state, reason, data_dir):
 
 
 def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
-    state = {"sub": 0, "aborted": 0, "logged": set()}     # one document = one fetch_page = one handler
+    state = {"sub": 0, "aborted": 0, "main": 0, "logged": set()}     # one document = one fetch_page = one handler
 
     def handler(route):
         request = route.request
@@ -145,6 +149,15 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
         try:
             site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
                                          allow_login_post=allow_login_post)
+            if main and not site_guard.is_loopback_host(urlparse(url).hostname):
+                state["main"] += 1
+                if state["main"] > 1 + config.MAIN_DOCUMENT_MAX_HOPS:      # redirects / JS or meta-refresh navigations are not extra document reads: they are bounded per read
+                    if "navigations" not in state["logged"]:
+                        state["logged"].add("navigations")
+                        site_guard.ledger_append(data_dir, {"event": "tripwire", "phase": os.environ.get("DARKWATCH_LEDGER_PHASE", "live"), "kind": "navigations",
+                                                            "limit": 1 + config.MAIN_DOCUMENT_MAX_HOPS, "sub_requests_seen": state["main"], "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+                    route.abort()
+                    return
             if not main and not site_guard.is_loopback_host(urlparse(url).hostname):
                 reason = _tripwire(state, data_dir)
                 if reason:
@@ -287,6 +300,8 @@ def fetch_image_bytes(url, *, session=None, session_path=None, data_dir=None, mo
     Returns (bytes, extension). Only png/jpeg/gif/webp up to MAX_IMAGE_BYTES; anything else raises NotAnImage / HttpStatusError."""
     block_detector.guard_all_flags(data_dir)
     site_guard.check_url_allowed(url, "GET", data_dir=data_dir)
+    if site_guard.active_session() and not site_guard.is_loopback_host(urlparse(url).hostname):
+        rate_limiter.require_session_cap(site_guard.active_session())
     monitor = monitor or _default_monitor(data_dir)
     rate_limiter.wait_turn("read")
     block_detector.guard_all_flags(data_dir)

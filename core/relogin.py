@@ -9,6 +9,7 @@ C  `renew_session`: PROACTIVE renewal at a cycle boundary - a fresh browser cont
 Cookie metadata: only NAMES and EXPIRY TIMES are ever read from the saved state (a sidecar `<session>.meta.json`, 0600); cookie values are never read, printed or stored elsewhere."""
 import json
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -16,6 +17,8 @@ from pathlib import Path
 from core import block_detector, config, request_budget, site_guard
 
 META_SUFFIX = ".meta.json"
+_NOTICE = re.compile(r"class\s*=\s*[\"'][^\"']*\b(error|alert|notice|warning|banned|suspend\w*|blocked|captcha)\b", re.I)
+_WORDS = re.compile(r"\b(banned|suspended|blocked|forbidden|invalid|incorrect|too many|locked|disabled|denied|captcha)\b", re.I)
 
 
 # ------------------------------------------------------------------ cookie metadata (names + expiry times, never values)
@@ -149,6 +152,8 @@ class ExpiryProbe:
         user, cred = str(self.sel.get("username_field", "username")).lower(), str(self.sel.get("password_field", "password")).lower()
         if not (f'name="{user}"' in low or f"name='{user}'" in low or f"name={user}" in low) or not (f'name="{cred}"' in low or f"name='{cred}'" in low or f"name={cred}" in low):
             return False                                                       # not the known login form: unknown page
+        if _NOTICE.search(low) or _WORDS.search(low):                           # an error / notice / ban banner on the login page (audit M4): not a plain expiry
+            return False
         verdict = block_detector.BlockDetector(status_streak_limit=0).observe({**obs, "logged_in": False, "html": html})
         if verdict["blocked"]:                                                  # CAPTCHA / challenge / block wording on that page: a block
             return False

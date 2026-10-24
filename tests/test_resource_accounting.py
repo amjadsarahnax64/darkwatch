@@ -149,3 +149,16 @@ def test_loopback_traffic_is_not_tripwired_or_ledgered(gate):
     for r in routes:
         h(r)
     assert all(r.log == ["fetch", "fulfill"] for r in routes) and not site_guard.ledger_path(gate).exists()
+
+
+# ---- D-087 (audit M1): redirects / navigations of ONE document read are bounded and ledgered
+def test_main_document_navigations_are_bounded_per_read(gate):
+    h = handler(gate)
+    routes = [Route(f"https://{FORUM}/hop{i}") for i in range(config.MAIN_DOCUMENT_MAX_HOPS + 3)]
+    for r in routes:
+        h(r)
+    ok = 1 + config.MAIN_DOCUMENT_MAX_HOPS
+    assert [r.log for r in routes[:ok]] == [["fetch", "fulfill"]] * ok and [r.log for r in routes[ok:]] == [["abort"]] * 2
+    trips = [r for r in lines(gate) if r["event"] == "tripwire"]
+    assert len(trips) == 1 and trips[0]["kind"] == "navigations"
+    assert sum(1 for r in lines(gate) if r["event"] == "request") == ok                  # the aborted ones never left and were never ledgered
