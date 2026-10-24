@@ -61,24 +61,19 @@ def never(*a, **k):
     raise AssertionError("the model must not be called")
 
 
-def test_a_placeholder_only_leak_is_not_sent_to_the_model(conn):
-    lid = add_leak(conn, "ph", TITLE, REAL)
+NOTICE = "Hidden Content\nYou must reply to this thread to view this content or\nupgrade your account.\nNote: Upgrade your account to see all hidden content on every post without replying."
+
+
+def test_a_post_with_nothing_visible_at_all_is_not_sent_to_the_model(conn):
+    lid = add_leak(conn, "ph", "", NOTICE)                               # D-081: no title and no visible text = the only code-only case
     res = leak_analyzer.run_preliminary(conn, [], call=never)
     assert res.analyzed == 1 and not res.failed
     row = conn.execute("SELECT * FROM leak_analysis WHERE leak_id = ?", (lid,)).fetchone()
     assert row["category"] == "hidden content only" and row["model_used"] is None and row["needs_reanalysis"] == 0 and row["geo_classification"] == "not_applicable"
+    assert hp.is_partial_summary(row["summary"])
     assert conn.execute("SELECT hidden_content_status FROM leaks WHERE id = ?", (lid,)).fetchone()[0] == "skipped_low_interest"
-    again = leak_analyzer.run_preliminary(conn, [], call=never)                  # idempotent
-    assert conn.execute("SELECT COUNT(*) FROM leak_analysis").fetchone()[0] == 1 and again.analyzed in (0, 1)
-
-
-def test_a_confirmed_watchlist_name_in_the_title_still_queues_it_without_a_model(conn):
-    entries = [{"name": "paltel", "aliases": [], "type": "telecom", "hint_only": False}]
-    lid = add_leak(conn, "ph2", "Paltel customers database", "Paltel customers\n" + REAL)
-    leak_analyzer.run_preliminary(conn, entries, call=never)
-    row = conn.execute("SELECT hidden_content_status, reply_layer FROM leaks WHERE id = ?", (lid,)).fetchone()
-    assert row[0] == "queued" and row[1] == "a_confirmed"
-    assert conn.execute("SELECT geo_classification FROM leak_analysis WHERE leak_id = ?", (lid,)).fetchone()[0] == "ambiguous"     # never `palestine` without a model
+    leak_analyzer.run_preliminary(conn, [], call=never)                  # idempotent
+    assert conn.execute("SELECT COUNT(*) FROM leak_analysis").fetchone()[0] == 1
 
 
 def test_placeholder_next_to_real_text_goes_to_the_model_without_the_notice(conn):
@@ -96,21 +91,23 @@ def test_placeholder_next_to_real_text_goes_to_the_model_without_the_notice(conn
 def test_the_reevaluation_tool_is_dry_by_default_idempotent_and_leaves_analysed_leaks(conn, tmp_path, capsys, monkeypatch):
     from tools import reevaluate_hidden
     monkeypatch.setattr(llm_client, "call_llm", never)
-    only = add_leak(conn, "t1", TITLE, REAL)
-    done = add_leak(conn, "t2", "other", REAL)
+    blank = add_leak(conn, "t1", "", NOTICE)
+    titled = add_leak(conn, "t2", TITLE, REAL)
+    done = add_leak(conn, "t3", "other", REAL)
     conn.execute("INSERT INTO leak_analysis (leak_id, pass_type, category, geo_classification, model_used, analyzed_at) VALUES (?, 'preliminary', 'x', 'not_applicable', 'm', '2026-01-01')", (done,))
     conn.execute("INSERT INTO leaks (site_id, external_id, title, description, origin) VALUES (?, 'n', 'plain', 'plain text', 'live')", (dedup.ensure_site(conn),))
     conn.commit()
     path = str(tmp_path / "a.db")
     assert reevaluate_hidden.main(["--db", path]) == 0
     out = capsys.readouterr().out
-    assert f"leak {only}: only_placeholder" in out and f"leak {done}: already_analysed" in out and "DRY RUN: 1 leak(s)" in out
+    assert f"leak {blank} (t1): nothing_visible" in out and f"leak {titled} (t2): needs_model" in out and f"leak {done} (t3): already_analysed" in out and "DRY RUN: 1 leak(s)" in out
     assert conn.execute("SELECT COUNT(*) FROM leak_analysis").fetchone()[0] == 1            # nothing written
-    assert reevaluate_hidden.main(["--db", path, "--apply"]) == 0
-    assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE leak_id = ?", (only,)).fetchone()[0] == 1
-    assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE leak_id = ?", (done,)).fetchone()[0] == 1       # untouched
+    assert reevaluate_hidden.main(["--db", path, "--apply"]) == 0                           # no --use-model: only the nothing-visible leak is written, no model call
+    assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE leak_id = ?", (blank,)).fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE leak_id = ?", (titled,)).fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE leak_id = ?", (done,)).fetchone()[0] == 1
     reevaluate_hidden.main(["--db", path, "--apply"])
-    assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE leak_id = ?", (only,)).fetchone()[0] == 1       # idempotent
+    assert conn.execute("SELECT COUNT(*) FROM leak_analysis WHERE leak_id = ?", (blank,)).fetchone()[0] == 1       # idempotent
 
 
 def test_the_dashboard_shows_the_hidden_content_badge_and_a_correct_monitor_breakdown(conn, tmp_path):

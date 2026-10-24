@@ -104,11 +104,12 @@ def window_text(text, limit=MAX_TEXT_CHARS):
     return text[:limit]
 
 
-def build_messages(title, body, match):
+def build_messages(title, body, match, hidden=False):
     hints = {"confirmed_watchlist": match.confirmed, "watchlist_hints": match.hints,
              "palestine_signals": match.context.palestine_signals, "israel_signals": match.context.israel_signals}
     post = window_text(f"{title}\n\n{body}").replace("POST>>>", "POST>> >")  # the post cannot close the delimiter
-    return [{"role": "system", "content": SYSTEM_PROMPT},
+    system = SYSTEM_PROMPT + (hidden_placeholder.HIDDEN_NOTE if hidden else "")
+    return [{"role": "system", "content": system},
             {"role": "user", "content": f"Code hints: {json.dumps(hints, ensure_ascii=False)}\n<<<POST\n{post}\nPOST>>>"}]
 
 
@@ -206,11 +207,14 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
     pass_type 'full' = the FULL text of a revealed leak (visible + hidden part): evidence required, no reply decision.
     reanalysis_of = the degraded analysis row (D-064): ONLY the primary model is asked, and the result is UPGRADE-ONLY (a lower label is never stored)."""
     call = call or llm_client.call_llm
-    if pass_type == "preliminary" and reanalysis_of is None and hidden_placeholder.only_placeholder(leak["title"], leak["description"]):
-        return analyze_placeholder_only(conn, leak, entries)      # D-077: the post is the site's "hidden content" notice: nothing to analyse, no model call
-    body = hidden_placeholder.strip(leak["description"] or "")    # the placeholder is never sent to a model as if it were content
+    if pass_type == "preliminary" and reanalysis_of is None and hidden_placeholder.nothing_visible(leak["title"], leak["description"]):
+        return analyze_placeholder_only(conn, leak, entries)      # D-077/D-081: the notice and NOTHING else (no title, no visible text): no model call
+    partial = hidden_placeholder.partial(leak["description"], leak["hidden_content_status"])
+    body = hidden_placeholder.strip(leak["description"] or "")    # the placeholder text is never sent to a model, not even as context
+    if partial and pass_type == "preliminary":                    # D-081: the model judges the visible part (title, visible text, author, date, URL words) and is told the rest is hidden
+        body = hidden_placeholder.visible_context(leak, body)
     match = watchlist.match(f"{leak['title'] or ''}\n{body}"[:MAX_MATCH_CHARS], entries)
-    messages = build_messages(leak["title"] or "", body, match)
+    messages = build_messages(leak["title"] or "", body, match, hidden=partial)
     if pass_type == "full":
         messages[0] = {"role": "system", "content": SYSTEM_PROMPT + " This is the FULL pass over the complete text including the part revealed by a "
                                                                  "reply: re-check the Israel signal too. `evidence` is MANDATORY: a short VERBATIM quote from the post."}
@@ -232,6 +236,9 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
         data = parse_analysis(reply, text=f"{leak['title'] or ''}\n{body}" if pass_type == "full" else None)
     except AnalysisFailed as exc:
         return Outcome("failed", leak["id"], reason=str(exc))
+    if partial:                                                   # D-081: the stored analysis says it never saw the hidden content
+        data["summary"] = hidden_placeholder.PARTIAL_MARK + (data.get("summary") or "")[:900]
+        data["evidence"] = hidden_placeholder.PARTIAL_MARK + ((data.get("evidence") or "") or hidden_placeholder.PARTIAL_ALERT_LABEL)[:400]
     israel_flag = data["israel_signal_flag"] or bool(match.context.israel_signals)  # an explicit mention in the text counts
     label = geo.classify_geo(data["palestine_confidence"], israel_flag)
     data.update(geo=label, israel_signal_flag=israel_flag, matched=match.confirmed, model=getattr(reply, "model_used", None) or chosen)   # the model that REALLY answered
@@ -286,11 +293,9 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
 
 
 def analyze_placeholder_only(conn, leak, entries):
-    """D-077: a post that is only the site's hidden-content placeholder (plus a title). NO model is called: the title and the little visible text are judged by CODE
-    (watchlist + strong Palestinian signals), the analysis row says so (category 'hidden content only', model NULL, needs_reanalysis 0), and the usual reply decision
-    is taken (a confirmed watchlist name or a hint queues it; otherwise it is archived). A code-only judgement never labels a leak `palestine`: the label is `ambiguous`
-    when a strong Palestinian signal is present (fail toward caution, logged for review) and `not_applicable` otherwise. Idempotent: a leak that already has a
-    preliminary analysis is left alone."""
+    """D-077 (narrowed by D-081): the post is the site's hidden-content notice and NOTHING else - no title, no visible text. Only then no model is called: there is nothing
+    to judge. The analysis row says so (category 'hidden content only', model NULL, needs_reanalysis 0), the geo label is `not_applicable` and the usual reply decision is
+    taken from code. A post with a title or any visible text goes to the model instead (analyze_leak). Idempotent: a leak that already has a preliminary analysis is left alone."""
     if conn.execute("SELECT 1 FROM leak_analysis WHERE leak_id = ? AND pass_type = 'preliminary' LIMIT 1", (leak["id"],)).fetchone():
         return Outcome("analyzed", leak["id"], None, None, "already analysed")
     visible = hidden_placeholder.remainder(leak["title"], leak["description"])
@@ -298,12 +303,43 @@ def analyze_placeholder_only(conn, leak, entries):
     label = geo.AMBIGUOUS if (match.confirmed or match.context.strong_signals) else geo.NOT_APPLICABLE
     data = {"category": "hidden content only", "palestine_confidence": 0.0, "israel_signal_flag": False, "israel_signal_confidence": None, "geo": label,
             "matched": match.confirmed, "model": None,
-            "summary": "only the site's hidden-content notice was posted: nothing to analyse, the model was NOT called; title judged by code only",
+            "summary": hidden_placeholder.PARTIAL_MARK + "only the site's hidden-content notice was posted (no title, no visible text): nothing to analyse, the model was NOT called",
             "evidence": ", ".join(match.confirmed[:5] + match.context.strong_signals[:5]) or None}
     _insert_analysis(conn, leak["id"], data, "preliminary")
     decision = reply_filter.decide(match, label, "low")
     reply_filter.apply_decision(conn, leak["id"], decision)
     return Outcome("analyzed", leak["id"], label, decision, "hidden content only")
+
+
+def is_code_only(row):
+    """A leak_analysis row written without a model for a hidden-content-only post."""
+    return row is not None and row["model_used"] is None and row["category"] == "hidden content only"
+
+
+def reanalyze_code_only(conn, leak, entries, *, call=None):
+    """D-081: run the MODEL on a leak that has no analysis, or only the code-only one (hidden-content-only post), judging the visible part. The code-only row is kept as history
+    (the newest row wins everywhere). If the leak's reply status was set by the code-only decision (archived) it is put back to `pending` first so that the model's decision
+    can apply (it may only queue or archive, as always); if the model cannot answer, the previous status is restored. Returns the Outcome."""
+    row = conn.execute("SELECT * FROM leak_analysis WHERE leak_id = ? AND pass_type = 'preliminary' ORDER BY analyzed_at DESC, id DESC LIMIT 1", (leak["id"],)).fetchone()
+    if row is not None and not is_code_only(row):
+        return Outcome("analyzed", leak["id"], row["geo_classification"], None, "already analysed by a model")
+    before = (leak["hidden_content_status"], leak["reply_layer"])
+    reset = row is not None and before[0] == reply_filter.ARCHIVED and before[1] == "archive"
+    if reset:
+        with conn:
+            conn.execute("UPDATE leaks SET hidden_content_status = 'pending', reply_layer = NULL WHERE id = ?", (leak["id"],))
+        leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (leak["id"],)).fetchone()
+    try:
+        outcome = analyze_leak(conn, leak, entries, call=call)
+    except BaseException:
+        outcome = None
+        raise
+    finally:
+        if reset and (outcome is None or outcome.status != "analyzed"):
+            with conn:
+                conn.execute("UPDATE leaks SET hidden_content_status = ?, reply_layer = ? WHERE id = ?", (*before, leak["id"]))
+    return outcome
+
 
 
 LABEL_RANK = {geo.NOT_APPLICABLE: 0, geo.ISRAEL_ONLY: 1, geo.AMBIGUOUS: 2, geo.PALESTINE: 3}

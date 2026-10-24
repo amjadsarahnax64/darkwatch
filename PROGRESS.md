@@ -595,3 +595,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: tests/test_scrape_runs_live.py 5 + tests/test_monitor.py all pass
 - Decisions: D-080
 - Next: part B: hidden-only leaks analysed by the model on the visible part
+
+## [2026-10-24 02:38] Phase 13 -- D-081 hidden-only leaks analysed by the model on the visible part (PAR
+- What: D-081 hidden-only leaks analysed by the model on the visible part (PARTIAL marker, labelled alert, dashboard badges), reevaluate_hidden --use-model
+- Files: core/hidden_placeholder.py core/leak_analyzer.py core/palestine_pipeline.py dashboard/ tools/reevaluate_hidden.py tests/test_hidden_partial.py tests/test_hidden_and_perms.py
+- Tests: tests/test_hidden_partial.py 13 passed; related suites 148 passed
+- Decisions: D-081
+- Next: backup, the single real run on leak 3, full suite, acceptance

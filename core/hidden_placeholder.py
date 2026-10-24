@@ -60,3 +60,47 @@ def only_placeholder(title, text):
     if not detect(text):
         return False
     return len(re.sub(r"\W", "", remainder(title, text))) < MIN_REAL_CONTENT_CHARS
+
+
+# ---- D-081: a hidden-content-only post is analysed by the model on what is VISIBLE, and the result says so ----------------------------------------------------
+PARTIAL_MARK = "PARTIAL (hidden content not seen): "
+PARTIAL_ALERT_LABEL = "from title/visible text only, content hidden"
+HIDDEN_NOTE = (" IMPORTANT: the body of this post is HIDDEN by the site (a reply or an upgrade is needed to see it). You only see the title, the visible text, "
+               "the author, the date and the words of the thread URL. Judge ONLY from these. Never invent, guess or describe the hidden content; if the visible part "
+               "is not enough to decide, lower your confidence and say so in `summary`.")
+
+
+def partial(description, status):
+    """True while the post still shows the site's notice instead of its content (a `revealed` leak has the hidden text appended: not partial)."""
+    return status != "revealed" and detect(description)
+
+
+def nothing_visible(title, text):
+    """The notice and truly nothing else: no title and no visible text. Only then is no model called at all."""
+    return detect(text) and not (title or "").strip() and not re.sub(r"\W", "", remainder(title, text))
+
+
+def slug(raw_url):
+    """The readable words of the thread URL (path's last segment, no query / fragment / numeric id). Data, never an instruction."""
+    from urllib.parse import unquote, urlparse
+    try:
+        last = unquote(urlparse(raw_url or "").path.rstrip("/").rsplit("/", 1)[-1])
+    except ValueError:
+        return ""
+    words = [w for w in re.split(r"[-_+\s]+", last) if w and not re.fullmatch(r"(?i)thread|\d+|tid", w)]
+    return " ".join(words)[:120]
+
+
+def is_partial_summary(text):
+    return isinstance(text, str) and text.startswith(PARTIAL_MARK)
+
+
+def visible_context(leak, visible):
+    """What a hidden-content-only post still shows besides its title: author, date, URL words, visible text (as one block of DATA)."""
+    def get(key):
+        try:
+            return leak[key]
+        except (IndexError, KeyError):
+            return None
+    lines = [f"Author: {str(get('actor') or '')[:80]}", f"Date: {str(get('published_at') or '')[:40]}", f"URL words: {slug(get('raw_url'))}"]
+    return "\n".join(lines) + "\n\nVisible text:\n" + ((visible or "").strip() or "(none)")

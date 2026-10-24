@@ -132,7 +132,7 @@ def create_app(db_path=None, data_dir=None, port=None):
         page, offset = list_page()
         with read() as c:
             where, args = ("AND a.state = ?", [state]) if state in alert_states.STATES else ("", [])
-            palestine = c.execute(f"SELECT a.*, l.title AS leak_title FROM alerts a LEFT JOIN leaks l ON l.id = a.leak_id "
+            palestine = c.execute(f"SELECT a.*, l.title AS leak_title, l.description AS leak_description, l.hidden_content_status AS leak_status FROM alerts a LEFT JOIN leaks l ON l.id = a.leak_id "
                                   f"WHERE a.alert_type = 'palestine_leak' {where} ORDER BY a.id DESC LIMIT {LIST_SIZE} OFFSET ?", [*args, offset]).fetchall()
             system = c.execute(f"SELECT a.* FROM alerts a WHERE a.alert_type != 'palestine_leak' {where} ORDER BY a.id DESC LIMIT {LIST_SIZE} OFFSET ?",
                                [*args, offset]).fetchall()
@@ -163,9 +163,9 @@ def create_app(db_path=None, data_dir=None, port=None):
     def urgent():
         page, offset = list_page()
         with read() as c:
-            palestine = c.execute("SELECT id, title, actor, published_at, origin, hidden_content_status FROM urgent_leaks "
+            palestine = c.execute("SELECT id, title, actor, published_at, origin, hidden_content_status, description FROM urgent_leaks "
                                   f"WHERE geo_classification = 'palestine' ORDER BY id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
-            israel = c.execute("SELECT id, title, actor, published_at, origin, hidden_content_status FROM urgent_leaks "
+            israel = c.execute("SELECT id, title, actor, published_at, origin, hidden_content_status, description FROM urgent_leaks "
                                f"WHERE geo_classification = 'israel_only' ORDER BY id DESC LIMIT {LIST_SIZE} OFFSET ?", (offset,)).fetchall()
             n_pal = c.execute("SELECT COUNT(*) FROM urgent_leaks WHERE geo_classification = 'palestine'").fetchone()[0]
             n_isr = c.execute("SELECT COUNT(*) FROM urgent_leaks WHERE geo_classification = 'israel_only'").fetchone()[0]

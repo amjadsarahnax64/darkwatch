@@ -10,7 +10,7 @@ import json
 import re
 from datetime import datetime, timezone
 
-from core import config, geo, llm_client
+from core import config, geo, hidden_placeholder, llm_client
 from core import block_detector, checkpoints, palestine_notify
 from core.live_monitor import MonitorStop
 from core.llm_client import LLMContentError, LLMUnavailableError
@@ -46,13 +46,14 @@ def evidence_in_text(evidence, text):
     return ev in body or fuzz.partial_ratio(ev[:200], body) >= 90
 
 
-def raise_alert(conn, leak, severity_score, *, data_dir=None):
+def raise_alert(conn, leak, severity_score, *, data_dir=None, partial=False):
     """One palestine_leak alert per leak (INSERT OR IGNORE + the unique index). Returns True if a new alert was created."""
     severity = "critical" if (severity_score or 0) >= CRITICAL_SEVERITY else "normal"
     title = re.sub(r"[<>\x00-\x1f]", " ", leak["title"] or "")[:150]  # plain text only (the dashboard must still escape it)
     with conn:
         cur = conn.execute("INSERT OR IGNORE INTO alerts (leak_id, alert_type, severity, message, created_at, acknowledged) VALUES (?, 'palestine_leak', ?, ?, ?, 0)",
-                           (leak["id"], severity, f"Palestinian leak detected: {title}", _now()))
+                           (leak["id"], severity, f"Palestinian leak detected ({hidden_placeholder.PARTIAL_ALERT_LABEL}): {title}" if partial
+                            else f"Palestinian leak detected: {title}", _now()))
         if cur.rowcount == 0 and severity == "critical":  # a later pass found it worse: upgrade, never downgrade
             conn.execute("UPDATE alerts SET severity = 'critical' WHERE leak_id = ? AND alert_type = 'palestine_leak' AND severity = 'normal'", (leak["id"],))
     if severity == "critical":
@@ -90,8 +91,14 @@ def _window(text):
 def run_pipeline(conn, leak, text, *, severity_score=None, call=None, model=None):
     """Alert + deep analysis for ONE palestine-labelled leak. Returns a dict {alert_new, deep: created|updated|failed|unavailable}."""
     call = call or llm_client.call_llm
-    result = {"alert_new": raise_alert(conn, leak, severity_score), "deep": "failed"}
-    messages = [{"role": "system", "content": DEEP_PROMPT},
+    try:
+        partial = hidden_placeholder.partial(leak["description"], leak["hidden_content_status"])
+    except (IndexError, KeyError):
+        partial = False
+    if partial:           # D-081: the site's notice is never sent; the model gets the visible part only and is told the rest is hidden; the alert says so
+        text = f"{leak['title'] or ''}\n\n" + hidden_placeholder.visible_context(leak, hidden_placeholder.strip(leak["description"] or ""))
+    result = {"alert_new": raise_alert(conn, leak, severity_score, partial=partial), "deep": "failed"}
+    messages = [{"role": "system", "content": DEEP_PROMPT + (hidden_placeholder.HIDDEN_NOTE if partial else "")},
                 {"role": "user", "content": "<<<POST\n" + _window(text).replace("POST>>>", "POST>> >") + "\nPOST>>>"}]
     try:
         reply = call(model or config.llm_text_chain()[0], messages, 1500, sensitive=True, validator=lambda t: bool(_parse_deep(t, text)))   # D-064: unusable JSON -> next model
@@ -109,6 +116,8 @@ def run_pipeline(conn, leak, text, *, severity_score=None, call=None, model=None
         cause, impact, entities, evidence = _parse_deep(reply, text)
     except DeepFailed:
         return result
+    if partial:
+        cause = (hidden_placeholder.PARTIAL_MARK + cause)[:2000]
     existed = conn.execute("SELECT 1 FROM palestine_deep_analysis WHERE leak_id = ?", (leak["id"],)).fetchone()
     with conn:
         if existed:  # a later (full) pass: update in place, never a second alert / row
