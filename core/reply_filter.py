@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from core.geo import AMBIGUOUS, ISRAEL_ONLY, PALESTINE
 
 QUEUED, ARCHIVED = "queued", "skipped_low_interest"
-LAYER_RANK = {"a_confirmed": 1, "b_palestine": 2, "b_lenient": 3, "c_israel_only": 4, "archive": 9}
+LAYER_RANK = {"a_confirmed": 1, "b_palestine": 2, "b_lenient": 3, "c_israel_only": 4, "d_partial": 5, "archive": 9}
 
 
 @dataclass

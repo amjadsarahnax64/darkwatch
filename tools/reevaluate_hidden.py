@@ -55,6 +55,7 @@ def main(argv=None):
     ap.add_argument("--db", required=True)
     ap.add_argument("--apply", action="store_true", help="write (default is a dry run)")
     ap.add_argument("--use-model", action="store_true", help="analyse the VISIBLE part with the text model (real calls with --apply)")
+    ap.add_argument("--apply-partial-rule", action="store_true", help="D-089: list (dry run) or, with --apply, QUEUE the already-archived hidden-content leaks whose visible part names no clear non-Palestinian geography")
     ap.add_argument("--leak", action="append", help="leak id or external id (repeatable)")
     args = ap.parse_args(argv)
     if not Path(args.db).is_file():
@@ -68,6 +69,24 @@ def main(argv=None):
         print(f"leak {leak_id} ({ext}): {action}  ({(title or '')[:60]!r})")
     if not rows:
         print("no matching leak carries the hidden-content placeholder")
+    if args.apply_partial_rule:
+        entries = watchlist.load_entries(conn)
+        todo_q = []
+        for leak in conn.execute("SELECT * FROM leaks ORDER BY id"):
+            if only and str(leak["id"]) not in only and leak["external_id"] not in only:
+                continue
+            verdict = leak_analyzer.stored_partial_rule(conn, leak, entries)
+            if verdict is None:
+                continue
+            print(f"leak {leak['id']} ({leak['external_id']}): partial rule -> {verdict[0]}  (countries {verdict[1]})")
+            if verdict[0] == "queue":
+                todo_q.append(leak["id"])
+        print(f"{'APPLY' if args.apply else 'DRY RUN'}: {len(todo_q)} leak(s) {'queued' if args.apply else 'would be queued'} (layer d_partial)")
+        if args.apply:
+            with conn:
+                for lid in todo_q:
+                    conn.execute("UPDATE leaks SET hidden_content_status = 'queued', reply_layer = 'd_partial' WHERE id = ? AND hidden_content_status = 'skipped_low_interest'", (lid,))
+        return 0
     code = [r for r in rows if r[3] == "nothing_visible"]
     model = [r for r in rows if r[3] in ("needs_model", "code_only_analysis")]
     if not args.apply:

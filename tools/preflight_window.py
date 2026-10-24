@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -25,7 +26,39 @@ def git(*args):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def run_checks(db_path, data_dir, session=False):
+def check_saved_session(path, info=None, now=None):
+    """(level, text) for `preflight --session`. OFFLINE: the file, its cookies and their known expiry (names and times only, never values). Whether the SERVER still accepts the session is
+    confirmed only by the first request of the session (then, with --allow-relogin 0, an invalid session ends the session at once). FAIL unless the owner allowed one re-login."""
+    from core import relogin
+    from adapters.darkforums import selectors
+    now = time.time() if now is None else now
+    allow = int((info or {}).get("allow_relogin", 0) or 0)
+    names = selectors.load().get("login_cookie_names", [])
+    problem = None
+    if not Path(path).is_file() or Path(path).stat().st_size == 0:
+        problem = "no saved session file"
+    else:
+        cookies = relogin.cookie_meta(path)
+        login = [c for c in cookies if c["name"] in names]
+        if not cookies:
+            problem = "the saved session file is corrupt or has no cookies"
+        elif not login:
+            problem = "the saved session has no login cookie"
+        else:
+            expired = [c["name"] for c in login if c["expires"] is not None and c["expires"] <= now]
+            if expired and len(expired) == len([c for c in login if c["expires"] is not None]) and all(c["expires"] is not None for c in login):
+                problem = f"the login cookie(s) {', '.join(expired)} are expired"
+    if problem is None:
+        meta = relogin.read_meta(path)
+        return "OK", (f"saved session looks usable offline (age {(now - meta['created_at']) / 86400:.2f} days, cookies {len(relogin.cookie_meta(path))}); the server's answer is known only at the first request" +
+                      ("; a re-login is allowed once (--allow-relogin 1)" if allow else ""))
+    how = "log in by hand with scripts/login_manual.py, or open the session gate with --allow-relogin 1 (then the session may log in once)"
+    if allow:
+        return "WARN", f"{problem}; --allow-relogin {allow} is set, so the session may log in once"
+    return "FAIL", f"{problem}: a supervised session does not log in by itself; {how}"
+
+
+def run_checks(db_path, data_dir, session=False, session_path=None):
     """Returns a list of (level, text)."""
     out = []
     add = lambda level, text: out.append((level, text))
@@ -74,7 +107,11 @@ def run_checks(db_path, data_dir, session=False):
     add("OK", f"read budget: {config.READ_MAX_PER_HOUR}/h, {config.READ_MAX_PER_DAY}/day; interval {config.LIVE_INTERVAL_SECONDS}s +-{int(config.LIVE_JITTER * 100)}%")
     sess = Path(values.get("SESSION_STORAGE_PATH") or "./data/darkforums_session.json")
     sess = sess if sess.is_absolute() else config.ROOT / sess
-    add("OK" if sess.is_file() else "WARN", "saved session exists" if sess.is_file() else "no saved session: the first start logs in automatically (cap 3 attempts)")
+    if session:      # D-089: a supervised session does not log in by itself (--allow-relogin 0): the saved session must exist and look usable
+        sess = Path(session_path) if session_path else sess
+        add(*check_saved_session(sess, site_guard.session_info(data_dir)))
+    else:
+        add("OK" if sess.is_file() else "WARN", "saved session exists" if sess.is_file() else "no saved session: the first start logs in automatically (cap 3 attempts)")
     free_gb = shutil.disk_usage(data_dir if Path(data_dir).is_dir() else config.ROOT).free / 1e9
     add("OK" if free_gb >= 1 else "FAIL", f"free disk: {free_gb:.1f} GB")
     tags = (git("tag") or "").split()
@@ -89,10 +126,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", default=str(db.DB_PATH))
     ap.add_argument("--data-dir")
-    ap.add_argument("--session", action="store_true", help="checks for a supervised session (PILOT_DONE.flag is expected)")
+    ap.add_argument("--session", action="store_true", help="checks for a supervised session (PILOT_DONE.flag is expected; the saved session must exist and look usable)")
+    ap.add_argument("--session-path", help="the saved session file to check (default: SESSION_STORAGE_PATH)")
     args = ap.parse_args(argv)
     data_dir = args.data_dir or str(Path(args.db).parent)
-    results = run_checks(args.db, data_dir, session=args.session)
+    results = run_checks(args.db, data_dir, session=args.session, session_path=args.session_path)
     for level, text in results:
         print(f"[{level:4}] {text}")
     fails = sum(level == "FAIL" for level, _ in results)

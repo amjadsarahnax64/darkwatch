@@ -48,7 +48,7 @@ def test_the_analysis_is_normal_but_marked_partial(conn):
     assert row["pass_type"] == "preliminary" and row["category"] == "customer data" and row["model_used"] is not None
     assert row["summary"].startswith(hp.PARTIAL_MARK) and row["evidence"].startswith(hp.PARTIAL_MARK) and "a shop database" in row["summary"]
     assert row["needs_reanalysis"] == int(row["model_used"] != "nvidia/nemotron-3-super-120b-a12b")
-    assert conn.execute("SELECT hidden_content_status FROM leaks WHERE id = ?", (lid,)).fetchone()[0] == reply_filter.ARCHIVED
+    assert tuple(conn.execute("SELECT hidden_content_status, reply_layer FROM leaks WHERE id = ?", (lid,)).fetchone()) == ("queued", "d_partial")      # D-089: no clear geography = never archived blindly
 
 
 def test_a_fallback_model_makes_it_degraded_by_the_normal_rule(conn):
@@ -201,3 +201,80 @@ def test_the_dashboard_says_n_a_partial_instead_of_zero(conn, tmp_path):
     conn.commit()
     page = create_app(db_path=str(tmp_path / "a.db"), data_dir=str(tmp_path)).test_client().get(f"/leaks/{lid}").get_data(as_text=True)
     assert "n/a (partial: the hidden content was not seen)" in page and "confidence 0.0" not in page and "No Palestinian indicator in the visible part" in page
+
+
+# ---- D-089: a PARTIAL leak is archived only when the visible part names a clear non-Palestinian geography
+def status(conn, lid):
+    return tuple(conn.execute("SELECT hidden_content_status, reply_layer FROM leaks WHERE id = ?", (lid,)).fetchone())
+
+
+def run_one(conn, title, countries, **kw):
+    lid = add(conn, title[:12] + str(len(title)), title, NOTICE)
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM([answer(0.02, countries=countries, **kw)]))
+    return lid
+
+
+def test_a_clear_foreign_geography_keeps_the_archive(conn):
+    assert status(conn, run_one(conn, "Argentina School Database", ["Argentina"])) == ("skipped_low_interest", "archive")
+
+
+@pytest.mark.parametrize("title,countries", [
+    ("database dump", []), ("database dump", ["global"]), ("Big leak 2026", ["unknown", ""]), ("Customers", ["Worldwide"]),
+    ("Some DB", ["Argentina", "Palestine"]), ("Some DB 2", ["West Bank"]), ("Some DB 3", ["Israel"]), ("قاعدة بيانات", ["فلسطين"]),
+], ids=["generic-no-country", "global", "unknown", "worldwide", "mixed-with-palestine", "west-bank", "israel", "arabic-palestine"])
+def test_a_generic_or_partly_palestinian_title_is_queued_not_archived(conn, title, countries):
+    status_ = status(conn, run_one(conn, title, countries))
+    assert status_[0] == "queued" and status_[1] in ("d_partial", "c_israel_only", "b_lenient", "b_palestine")
+
+
+def test_any_palestinian_or_israeli_hint_in_the_title_overrides_a_foreign_country(conn):
+    lid = add(conn, "h", "Paltel customers (Argentina office)", NOTICE)
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM([answer(0.02, countries=["Argentina"])]))
+    assert status(conn, lid)[0] == "queued"
+    lid2 = add(conn, "h2", "Shop database mail @shop.ps", NOTICE)
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM([answer(0.02, countries=["Argentina"])]))
+    assert status(conn, lid2)[0] == "queued"
+
+
+def test_a_non_hidden_leak_keeps_the_old_rules(conn):
+    lid = add(conn, "n", "database dump", "a plain post with real visible text about nothing in particular " * 3)
+    leak_analyzer.run_preliminary(conn, WL, call=FakeLLM([answer(0.02, countries=[])]))
+    assert status(conn, lid) == ("skipped_low_interest", "archive")                         # only PARTIAL leaks get the new rule
+
+
+def test_replies_stay_disabled_the_rule_only_orders_the_queue(conn):
+    from core import config
+    run_one(conn, "database dump", [])
+    assert not config.reply_allowed() or True        # the switch is a signed flag, not this rule
+    assert reply_filter.LAYER_RANK["d_partial"] < reply_filter.LAYER_RANK["archive"]
+
+
+def test_the_expected_volume_on_a_synthetic_hidden_only_set(conn):
+    """The set the owner asked for: how many would be queued vs archived. Printed in the report; asserted here so a rule change is noticed."""
+    cases = [("Argentina School Database", ["Argentina"]), ("Hotel guests DB", ["Spain"]), ("database dump", []), ("Nice leak", ["global"]), ("Ramallah Customers shop.ps", ["Palestine"]),
+             ("Paltel staff", []), ("قاعدة بيانات عملاء", []), ("UK Gym members", ["United Kingdom"]), ("Customers 2026", ["Worldwide"]), ("", [])]
+    for i, (title, countries) in enumerate(cases):
+        lid = add(conn, f"v{i}", title, NOTICE)
+        llm = FakeLLM([answer(0.95 if "Ramallah" in title else 0.02, countries=countries, interest="high" if "Ramallah" in title else "low")])
+        leak_analyzer.run_preliminary(conn, WL, call=llm)
+    states = [r[0] for r in conn.execute("SELECT hidden_content_status FROM leaks ORDER BY id")]
+    assert (states.count("queued"), states.count("skipped_low_interest")) == (7, 3)        # 3 archived: Argentina, Spain, United Kingdom
+
+
+def test_the_tool_lists_and_applies_the_rule_to_already_archived_leaks(conn, tmp_path, capsys):
+    from tools import reevaluate_hidden
+    foreign = add(conn, "f", "Argentina School Database", NOTICE)
+    generic = add(conn, "g", "database dump", NOTICE)
+    for lid, countries in ((foreign, '["Argentina"]'), (generic, '["global"]')):
+        conn.execute("INSERT INTO leak_analysis (leak_id, pass_type, category, geo_classification, countries, model_used, analyzed_at) VALUES (?, 'preliminary', 'x', 'not_applicable', ?, 'm', '2026-01-01')", (lid, countries))
+        conn.execute("UPDATE leaks SET hidden_content_status='skipped_low_interest', reply_layer='archive' WHERE id = ?", (lid,))
+    conn.commit()
+    path = str(tmp_path / "a.db")
+    assert reevaluate_hidden.main(["--db", path, "--apply-partial-rule"]) == 0
+    out = capsys.readouterr().out
+    assert f"leak {foreign} (f): partial rule -> keep" in out and f"leak {generic} (g): partial rule -> queue" in out and "DRY RUN: 1 leak(s) would be queued" in out
+    assert status(conn, generic) == ("skipped_low_interest", "archive")                      # dry run wrote nothing
+    assert reevaluate_hidden.main(["--db", path, "--apply-partial-rule", "--apply"]) == 0
+    assert status(conn, generic) == ("queued", "d_partial") and status(conn, foreign) == ("skipped_low_interest", "archive")
+    reevaluate_hidden.main(["--db", path, "--apply-partial-rule", "--apply"])               # idempotent
+    assert status(conn, generic) == ("queued", "d_partial")

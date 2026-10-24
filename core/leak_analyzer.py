@@ -285,6 +285,8 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
                              ("full pass no longer labels this leak palestine (alert kept): review", leak["id"]))
         return Outcome("analyzed", leak["id"], label, None, pipeline["deep"] if pipeline else "")
     decision = reply_filter.decide(match, label, data["reply_interest"])
+    if partial:
+        decision = partial_decision(decision, data.get("countries"), match)
     if match.weak_hint_only:  # never silently dropped: a silent negative log entry for the owner's review (names only)
         with conn:
             conn.execute("INSERT INTO geo_ambiguous_log (leak_id, created_at, source, palestine_confidence, israel_signal_confidence, evidence) "
@@ -310,7 +312,7 @@ def analyze_placeholder_only(conn, leak, entries):
             "summary": hidden_placeholder.PARTIAL_MARK + "only the site's hidden-content notice was posted (no title, no visible text): nothing to analyse, the model was NOT called",
             "evidence": ", ".join(match.confirmed[:5] + match.context.strong_signals[:5]) or None}
     _insert_analysis(conn, leak["id"], data, "preliminary")
-    decision = reply_filter.decide(match, label, "low")
+    decision = partial_decision(reply_filter.decide(match, label, "low"), [], match)       # nothing visible = no clear geography: queued, never archived blindly
     reply_filter.apply_decision(conn, leak["id"], decision)
     return Outcome("analyzed", leak["id"], label, decision, "hidden content only")
 
@@ -344,6 +346,48 @@ def reanalyze_code_only(conn, leak, entries, *, call=None):
                 conn.execute("UPDATE leaks SET hidden_content_status = ?, reply_layer = ? WHERE id = ?", (*before, leak["id"]))
     return outcome
 
+
+
+# ---- D-089 (owner decision on audit M3): a PARTIAL (hidden content) leak is never archived blindly --------------------------------------------------------------
+_PS_IL_NAMES = ("palestin", "west bank", "gaza", "israel", "jerusalem", "occupied", "فلسطين", "غزة", "الضفة", "إسرائيل", "اسرائيل", "القدس")
+_VAGUE_PLACES = {"global", "worldwide", "multiple", "various", "unknown", "n/a", "none", "international", "mixed", "other", "several", "many", "-", ""}
+
+
+def clear_non_palestinian(countries, match):
+    """True ONLY when the visible part names a real geography and every named place is outside Palestine / Israel, and code found no Palestinian or Israeli hint at all
+    (watchlist, context signals). Anything vaguer ("global", no country, a generic title like "database dump") is NOT clear."""
+    places = [str(c).strip().lower() for c in (countries or []) if isinstance(c, str)]
+    if not places or all(c in _VAGUE_PLACES for c in places):
+        return False
+    if any(any(t in c for t in _PS_IL_NAMES) for c in places):
+        return False
+    return not (match.confirmed or match.hints or match.weak_hint_only or match.context.palestine_signals or match.context.israel_signals)
+
+
+def partial_decision(decision, countries, match):
+    """The reply decision of a PARTIAL leak: an archive stays only when the visible part clearly names a non-Palestinian geography; otherwise it is queued (layer d_partial)."""
+    if decision.status == reply_filter.ARCHIVED and not clear_non_palestinian(countries, match):
+        return reply_filter.Decision(reply_filter.QUEUED, "d_partial",
+                                     "hidden content and the visible part names no clear non-Palestinian geography: never archived blindly (replies are disabled; this only orders the future queue)")
+    return decision
+
+
+
+def stored_partial_rule(conn, leak, entries):
+    """For a leak ALREADY analysed and archived whose body is still hidden: ("queue" | "keep", countries). `keep` = the visible part names a clear non-Palestinian geography.
+    Uses the stored analysis (its countries) and the visible text; no model call. None when the rule does not apply (not hidden, not archived by the code path)."""
+    if not hidden_placeholder.partial(leak["description"], leak["hidden_content_status"]) or leak["hidden_content_status"] != reply_filter.ARCHIVED or leak["reply_layer"] != "archive":
+        return None
+    row = conn.execute("SELECT countries FROM leak_analysis WHERE leak_id = ? AND pass_type = 'preliminary' ORDER BY analyzed_at DESC, id DESC LIMIT 1", (leak["id"],)).fetchone()
+    if row is None:
+        return None
+    try:
+        countries = json.loads(row[0] or "[]")
+    except ValueError:
+        countries = []
+    visible = hidden_placeholder.remainder(leak["title"], leak["description"])
+    match = watchlist.match(f"{leak['title'] or ''}\n{visible}"[:MAX_MATCH_CHARS], entries)
+    return ("keep" if clear_non_palestinian(countries, match) else "queue"), countries
 
 
 LABEL_RANK = {geo.NOT_APPLICABLE: 0, geo.ISRAEL_ONLY: 1, geo.AMBIGUOUS: 2, geo.PALESTINE: 3}

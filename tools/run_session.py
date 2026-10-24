@@ -69,7 +69,7 @@ def refusals(args, data_dir, session_id):
     if request_budget.total_used(data_dir, f"session:{session_id}") > 0:
         out.append(f"session {session_id} already used reads: start a new session")
     if real:
-        out += [f"preflight: {text}" for level, text in preflight_window.run_checks(args.db, str(data_dir), session=True) if level == "FAIL"]
+        out += [f"preflight: {text}" for level, text in preflight_window.run_checks(args.db, str(data_dir), session=True, session_path=args.session_path) if level == "FAIL"]
     return out
 
 

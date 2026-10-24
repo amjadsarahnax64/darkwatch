@@ -4,6 +4,7 @@ import json
 import os
 import random
 import sqlite3
+import time
 import subprocess
 import sys
 
@@ -105,7 +106,7 @@ def test_open_pilot_gate_session_opens_only_the_session_gate_and_leaves_PILOT_DO
 
 # ------------------------------------------------------------------ run_session refusals
 def args_for(d, *extra, real=False):
-    ns = run_session.argparse.Namespace(rehearsal=not real, minutes=60, leaks=10, reads=60, pages=1, data_dir=str(d), db=str(d / "x.db"),
+    ns = run_session.argparse.Namespace(session_path=None, rehearsal=not real, minutes=60, leaks=10, reads=60, pages=1, data_dir=str(d), db=str(d / "x.db"),
                                         base_url=config.SITE_BASE_URL if not real else "https://forum.example.invalid")
     for k, v in extra:
         setattr(ns, k, v)
@@ -342,3 +343,49 @@ def test_the_heartbeat_is_refreshed_by_guard_during_a_long_cycle(mon_env):
     clock.now += 600
     mon.guard()
     assert float(mon._get("monitor_heartbeat")) == first + 602              # a cycle that runs for minutes still shows life
+
+
+# ---- D-089: preflight --session refuses a missing / unusable saved session
+def write_state(path, cookies):
+    path.write_text(json.dumps({"cookies": cookies, "origins": []}))
+
+
+def ck(name, expires=-1):
+    return {"name": name, "value": "SECRET-VALUE-NEVER-PRINTED", "domain": ".x", "path": "/", "expires": expires, "httpOnly": True, "secure": True, "sameSite": "Lax"}
+
+
+def test_preflight_session_refuses_a_missing_or_unusable_saved_session(tmp_path, capsys):
+    from tools import preflight_window as pw
+    missing = tmp_path / "none.json"
+    level, text = pw.check_saved_session(missing)
+    assert level == "FAIL" and "no saved session file" in text and "scripts/login_manual.py" in text and "--allow-relogin 1" in text
+    bad = tmp_path / "bad.json"
+    bad.write_text("not json")
+    assert pw.check_saved_session(bad)[0] == "FAIL" and "corrupt" in pw.check_saved_session(bad)[1]
+    nologin = tmp_path / "nologin.json"
+    write_state(nologin, [ck("mybb[lastvisit]", time.time() + 1e6)])
+    assert pw.check_saved_session(nologin)[0] == "FAIL" and "no login cookie" in pw.check_saved_session(nologin)[1]
+    expired = tmp_path / "expired.json"
+    write_state(expired, [ck("mybbuser", time.time() - 10)])
+    assert pw.check_saved_session(expired)[0] == "FAIL" and "expired" in pw.check_saved_session(expired)[1]
+    good = tmp_path / "good.json"
+    write_state(good, [ck("mybbuser", time.time() + 1e6), ck("sid")])
+    level, text = pw.check_saved_session(good)
+    assert level == "OK" and "server's answer is known only at the first request" in text and "SECRET-VALUE" not in text
+
+
+def test_the_owners_allow_relogin_turns_the_refusal_into_a_warning(tmp_path):
+    from tools import preflight_window as pw
+    level, text = pw.check_saved_session(tmp_path / "none.json", {"session_id": "s", "allow_relogin": 1})
+    assert level == "WARN" and "may log in once" in text
+
+
+def test_the_preflight_command_and_run_session_stop_on_it(d, monkeypatch, capsys):
+    from tools import preflight_window as pw
+    results = pw.run_checks(str(d / "x.db"), str(d), session=True, session_path=str(d / "none.json"))
+    assert ("FAIL", next(t for lv, t in results if lv == "FAIL" and "no saved session file" in t)) in results
+    monkeypatch.setattr(run_session.preflight_window, "run_checks", pw.run_checks)
+    site_guard.ledger_append(d, {"event": "request", "id": "h", "historical": True, "host": "forum.example.invalid", "ts": "2026-10-17T16:38:00Z"})
+    open_session(d)
+    out = run_session.refusals(args_for(d, ("session_path", str(d / "none.json")), real=True), d, "s1")
+    assert any("preflight:" in r and "no saved session file" in r for r in out)

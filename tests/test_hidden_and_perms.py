@@ -71,7 +71,7 @@ def test_a_post_with_nothing_visible_at_all_is_not_sent_to_the_model(conn):
     row = conn.execute("SELECT * FROM leak_analysis WHERE leak_id = ?", (lid,)).fetchone()
     assert row["category"] == "hidden content only" and row["model_used"] is None and row["needs_reanalysis"] == 0 and row["geo_classification"] == "not_applicable"
     assert hp.is_partial_summary(row["summary"])
-    assert conn.execute("SELECT hidden_content_status FROM leaks WHERE id = ?", (lid,)).fetchone()[0] == "skipped_low_interest"
+    assert tuple(conn.execute("SELECT hidden_content_status, reply_layer FROM leaks WHERE id = ?", (lid,)).fetchone()) == ("queued", "d_partial")      # D-089: nothing visible = never archived blindly
     leak_analyzer.run_preliminary(conn, [], call=never)                  # idempotent
     assert conn.execute("SELECT COUNT(*) FROM leak_analysis").fetchone()[0] == 1
 
