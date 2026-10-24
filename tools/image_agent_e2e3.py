@@ -106,6 +106,7 @@ def strict_env(P, T, models, timeout="30"):
 
 def part_scripted():
     work = Path(tempfile.mkdtemp(prefix="dw_e2e3_s_"))
+    __import__("atexit").register(__import__("shutil").rmtree, work, True)
     img = work / "good.png"
     vr.pv.render(GOOD.split("\n"), pv.SANS, 34).save(img)
     servers = [ThreadingHTTPServer(("127.0.0.1", 0), Fake) for _ in range(2)]
@@ -197,6 +198,7 @@ def Image_blank(path):
 
 def part_real(models, url):
     work = Path(tempfile.mkdtemp(prefix="dw_e2e3_r_"))
+    __import__("atexit").register(__import__("shutil").rmtree, work, True)
     imgs = vr.build()
     report = {"work": str(work), "models": {}}
     for model in models:

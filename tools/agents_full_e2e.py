@@ -35,6 +35,9 @@ if _keep:                                     # evidence mode: everything stays 
     WORK.mkdir(parents=True, exist_ok=True)
 else:
     WORK = Path(tempfile.mkdtemp(prefix="dw_full_e2e_"))
+    import atexit
+    import shutil
+    atexit.register(shutil.rmtree, WORK, True)       # D-096: the hermetic temp dir (~140 MB each) is removed at exit; 36 leftovers once filled the 9.8 GB /tmp and failed a whole suite run
 DATA = WORK / "data"
 DATA.mkdir()
 # ---- fake servers FIRST: their ports go into the environment BEFORE core.config is imported ------------------------------------------------------------
