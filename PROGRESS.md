@@ -623,3 +623,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: suite 1015 passed in 448.19 s; acceptance --upto 13 80/80; --phase 13 22/22
 - Decisions: none
 - Next: STOP, owner
+
+## [2026-10-24 05:13] Phase 13 -- D-086..D-088: re-login B+C, session isolation, audit triage
+- What: D-086..D-088: re-login B+C, session isolation, audit triage
+- Files: core/relogin.py core/site_guard.py core/fetch.py core/scheduler.py tools/run_monitor.py tools/open_pilot_gate.py docs/ tests/
+- Tests: suite 1064 passed in 499.32 s; acceptance --upto 13 80/80; --phase 13 22/22; auditor 0 CRIT/1 HIGH fixed/4 MED/10 LOW
+- Decisions: D-086 D-087 D-088
+- Next: STOP, owner
