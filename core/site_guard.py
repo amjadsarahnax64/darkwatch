@@ -171,9 +171,30 @@ def session_closed(data_dir, session_id):
     return isinstance(done, dict) and done.get("session_id") == session_id
 
 
-def session_gate_open(data_dir=None):
+_ACTIVE_SESSION = None   # D-086: the session this PROCESS is running (set only by tools/run_monitor.py --session); other processes never get the session gate's permission
+
+
+def activate_session(session_id):
+    """Declare that THIS process is the supervised session `session_id` (run_monitor --session does it after checking the signed flag). Without it the open session flag
+    permits nothing in this process: run_monitor without --session, backfill, image fetch, capture tools or any direct fetch_page cannot ride on the session gate."""
+    global _ACTIVE_SESSION
+    _ACTIVE_SESSION = str(session_id) if session_id else None
+
+
+def active_session():
+    return _ACTIVE_SESSION
+
+
+def session_flag_open(data_dir=None):
+    """The OWNER's permission exists (signed, fresh, not closed by SESSION_DONE.flag) - used by the runner, the preflight and the watchdog. It permits nothing by itself."""
     info = session_info(data_dir)
     return info is not None and not session_closed(data_dir, info["session_id"])
+
+
+def session_gate_open(data_dir=None):
+    """The permission exists AND this process is that session: the only case where the session gate lets a request to the real forum out."""
+    info = session_info(data_dir)
+    return info is not None and not session_closed(data_dir, info["session_id"]) and _ACTIVE_SESSION == info["session_id"]
 
 
 def close_session(data_dir=None, reason="session complete", session_id=None, summary=None):

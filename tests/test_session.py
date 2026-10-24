@@ -19,6 +19,7 @@ from tools import run_session
 @pytest.fixture
 def d(tmp_path, monkeypatch):
     monkeypatch.setattr(site_guard, "real_host", lambda: "forum.example.invalid")
+    monkeypatch.setattr(site_guard, "_ACTIVE_SESSION", None)       # D-086: a test process is not a session unless it says so
     return tmp_path
 
 
@@ -31,6 +32,10 @@ def test_a_signed_session_gate_opens_the_forum_host_even_with_PILOT_DONE_present
     with pytest.raises(site_guard.RealSiteRefused):
         site_guard.check_url_allowed("https://forum.example.invalid/x", "GET", data_dir=d)
     open_session(d)
+    assert site_guard.session_flag_open(d) and not site_guard.gate_open(d)              # the owner's permission exists, but THIS process is not that session
+    with pytest.raises(site_guard.RealSiteRefused):
+        site_guard.check_url_allowed("https://forum.example.invalid/x", "GET", data_dir=d)
+    site_guard.activate_session("s1")
     assert site_guard.gate_open(d) and site_guard.session_info(d)["session_id"] == "s1"
     site_guard.check_url_allowed("https://forum.example.invalid/x", "GET", data_dir=d)
     with pytest.raises(site_guard.RealSiteRefused):                                              # still only the forum host, and still no writes from a read
@@ -51,6 +56,7 @@ def test_a_hand_made_or_foreign_session_flag_opens_nothing(d, tmp_path_factory):
 
 def test_the_session_gate_expires_after_6_hours(d, monkeypatch):
     open_session(d)
+    site_guard.activate_session("s1")
     real = site_guard.flag_age_seconds
     monkeypatch.setattr(site_guard, "flag_age_seconds", lambda data_dir, name, now=None: config.PILOT_GATE_TTL_S + 5)
     assert not site_guard.gate_open(d)
@@ -63,12 +69,15 @@ def test_close_session_closes_only_that_session_and_never_touches_PILOT_DONE(d):
     before = (d / site_guard.DONE_FLAG).read_text()
     open_session(d, "s1")
     site_guard.write_signed_flag(d, site_guard.REPLY_ON_FLAG, {})
+    site_guard.activate_session("s1")
+    assert site_guard.gate_open(d)
     site_guard.close_session(d, "owner stop", "s1", {"leaks": 2})
     assert not site_guard.gate_open(d) and not (d / site_guard.SESSION_GATE_FLAG).exists() and not (d / site_guard.REPLY_ON_FLAG).exists()
     done = json.loads((d / site_guard.SESSION_DONE_FLAG).read_text())
     assert done["session_id"] == "s1" and done["summary"] == {"leaks": 2} and (d / site_guard.DONE_FLAG).read_text() == before
     site_guard.close_session(d, "again", "s1")                                                   # idempotent
     open_session(d, "s2")                                                                        # a NEW session is not closed by the old SESSION_DONE.flag
+    site_guard.activate_session("s2")
     assert site_guard.gate_open(d) and site_guard.session_closed(d, "s1") and not site_guard.session_closed(d, "s2")
 
 
@@ -87,7 +96,7 @@ def test_open_pilot_gate_session_opens_only_the_session_gate_and_leaves_PILOT_DO
     assert not (d / site_guard.SESSION_GATE_FLAG).exists()
     assert open_pilot_gate.main(["--data-dir", str(d), "--session", "--with-reply", "--open"], runner=runner) == 2
     assert open_pilot_gate.main(["--data-dir", str(d), "--session", "--open"], runner=runner) == 0
-    assert site_guard.session_gate_open(d) and not (d / site_guard.GATE_FLAG).exists() and not (d / site_guard.REPLY_ON_FLAG).exists()
+    assert site_guard.session_flag_open(d) and not (d / site_guard.GATE_FLAG).exists() and not (d / site_guard.REPLY_ON_FLAG).exists()
     assert (d / site_guard.DONE_FLAG).exists()
     assert open_pilot_gate.main(["--data-dir", str(d), "--open"], runner=runner) == 1            # the PILOT gate still refuses because of PILOT_DONE.flag
     assert open_pilot_gate.main(["--data-dir", str(d), "--session", "--close"], runner=runner) == 0
@@ -261,6 +270,12 @@ def rehearse(tmp, *flags):
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
     try:
+        if not (tmp / "s.json").exists():          # a supervised session never logs in by itself (--allow-relogin 0): the saved session must exist, as it does for the owner
+            from adapters.darkforums import auth
+            from core import rate_limiter
+            rate_limiter.configure(tmp, scale=0.0)
+            auth.login(str(tmp / "s.json"), data_dir=tmp, notify=lambda m: None)
+            rate_limiter.configure(None)
         return run_session.main(["--rehearsal", "--data-dir", str(tmp), "--db", str(tmp / "mon.db"), "--no-analysis", "--interval", "1", "--first-delay-max", "0",
                                  "--session-path", str(tmp / "s.json"), *flags])
     finally:

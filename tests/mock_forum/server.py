@@ -148,7 +148,10 @@ def create_app(username="mockuser", credential="mock-credential-1"):
         if state["mode"] == "twofactor":
             return page("Verification", "<p>Enter your two-factor authentication code</p>")
         sid = secrets.token_hex(16)
-        state["sessions"].add(sid)
+        if state.get("single_session"):            # a new login invalidates every older session (some forums do)
+            state["sessions"].clear()
+        if not state.get("break_new_sessions"):    # option: the login "works" but the session it hands out is not valid
+            state["sessions"].add(sid)
         resp = redirect("/index.php")
         resp.set_cookie("mock_sid", sid, httponly=True, max_age=30 * 24 * 3600)
         return resp
@@ -229,7 +232,7 @@ def create_app(username="mockuser", credential="mock-credential-1"):
     @app.post("/__mock/control")
     def control():
         data = request.get_json(force=True)
-        for key in ("mode", "total_pages", "offset", "variants"):
+        for key in ("mode", "total_pages", "offset", "variants", "single_session", "break_new_sessions"):
             if key in data:
                 state[key] = data[key]
         if data.get("expire_sessions"):
@@ -264,7 +267,7 @@ class MockServer:
         self._server.shutdown()
 
     def reset(self):
-        self.state.update(mode="normal", total_pages=3, login_posts=0, offset=0)
+        self.state.update(mode="normal", total_pages=3, login_posts=0, offset=0, single_session=False, break_new_sessions=False)
         self.state["sessions"].clear()
         self.state["replies"].clear()
         self.state["replied"].clear()

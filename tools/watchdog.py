@@ -41,7 +41,7 @@ def heartbeat(db_path):
 
 def gate_opened_at(data_dir):
     """Epoch seconds of the open gate (session gate first, else pilot gate) or None when no gate is open."""
-    for name, is_open in ((site_guard.SESSION_GATE_FLAG, site_guard.session_gate_open), (site_guard.GATE_FLAG, site_guard.gate_open)):
+    for name, is_open in ((site_guard.SESSION_GATE_FLAG, site_guard.session_flag_open), (site_guard.GATE_FLAG, site_guard.gate_open)):
         if is_open(data_dir):
             age = site_guard.flag_age_seconds(data_dir, name)
             if age is not None:

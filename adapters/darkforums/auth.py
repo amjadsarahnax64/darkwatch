@@ -114,7 +114,7 @@ def _alert(db_path, alert_type, message, notify, discord=True):
 
 
 def login(path=None, *, base_url=None, data_dir=None, monitor=None, sel=None, headless=True,
-          db_path=None, notify=None, sleep=time.sleep):
+          db_path=None, notify=None, sleep=time.sleep, fresh=False, max_attempts=MAX_LOGIN_ATTEMPTS):
     """Automatic login from the environment, at most MAX_LOGIN_ATTEMPTS attempts, then save the session.
 
     Returns True on success. Raises BlockedError on a CAPTCHA/block (flag + alerts already done) and
@@ -125,12 +125,13 @@ def login(path=None, *, base_url=None, data_dir=None, monitor=None, sel=None, he
     sel = sel or selectors.load()
     user, cred = _credentials()
     last_problem = "no attempt made"
-    for attempt in range(1, MAX_LOGIN_ATTEMPTS + 1):
+    # D-086: `fresh` = a brand-new browser context (the saved session is neither loaded nor touched); `max_attempts=1` = no retry at all (renewal)
+    for attempt in range(1, min(max_attempts, MAX_LOGIN_ATTEMPTS) + 1):
         if login_failures(data_dir) >= MAX_LOGIN_ATTEMPTS:  # P5-C: the cap is global (across processes and restarts), not per call
             _alert(db_path, "script_stopped", f"automatic login refused: {MAX_LOGIN_ATTEMPTS} failed attempts since the last success; use login_manual.py", notify, discord=False)
             raise LoginNeedsManual(f"login cap reached ({MAX_LOGIN_ATTEMPTS} failed attempts since the last success): no request made")
         try:
-            with fetch.BrowserSession(path if os.path.isfile(path) else None, headless=headless) as session:
+            with fetch.BrowserSession(path if os.path.isfile(path) and not fresh else None, headless=headless) as session:
                 fetch.fetch_page(_url(base_url, sel["login_path"]), session=session, data_dir=data_dir, monitor=monitor)
                 result = fetch.fetch_page(
                     _url(base_url, sel["login_post_path"]), method="POST", session=session, data_dir=data_dir,
@@ -158,10 +159,11 @@ def login(path=None, *, base_url=None, data_dir=None, monitor=None, sel=None, he
         except Exception as exc:  # noqa: BLE001 - transient (network, timeout, 5xx): retry within the cap
             _note_login_failure(data_dir)
             last_problem = type(exc).__name__
-            if attempt < MAX_LOGIN_ATTEMPTS:
+            if attempt < min(max_attempts, MAX_LOGIN_ATTEMPTS):
                 sleep(RETRY_BACKOFF_S[0] * attempt)
-    _alert(db_path, "script_stopped", f"auto login failed {MAX_LOGIN_ATTEMPTS} times ({last_problem}); use login_manual.py", notify)
-    raise LoginNeedsManual(f"login failed after {MAX_LOGIN_ATTEMPTS} attempts ({last_problem})")
+    tried = min(max_attempts, MAX_LOGIN_ATTEMPTS)
+    _alert(db_path, "script_stopped", f"auto login failed {tried} time(s) ({last_problem}); use login_manual.py", notify)
+    raise LoginNeedsManual(f"login failed after {tried} attempt(s) ({last_problem})")
 
 
 def ensure_session(path=None, **kwargs):

@@ -34,6 +34,13 @@ def configure(data_dir=None, scale=1.0, pilot_cap=None, cap_kind="pilot"):
     return db_path()
 
 
+def require_session_cap(session_id):
+    """D-086: a process running a supervised session may read the real site ONLY through that session's own document-read cap."""
+    from core.site_guard import RealSiteRefused
+    if _state["cap_kind"] != f"session:{session_id}" or not _state["pilot_cap"]:
+        raise RealSiteRefused("the session gate permits reads only through the session's own read counter and cap (rate_limiter is not configured for it)")
+
+
 def db_path():
     return (_state["data_dir"] or config.DATA_DIR) / "rate_limiter.db"
 

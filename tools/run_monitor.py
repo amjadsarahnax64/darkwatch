@@ -13,6 +13,7 @@ Any block / 403 / 429 / CAPTCHA, BLOCKED.flag or data/KILL_*.flag stops everythi
 """
 import argparse
 import json
+import logging
 import os
 import signal
 import sqlite3
@@ -25,7 +26,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from adapters.darkforums import auth, reply, selectors  # noqa: E402
-from core import llm_client, block_detector, config, db, dedup, fetch, leak_analyzer, palestine_pipeline, rate_limiter, request_budget, scheduler, site_guard, watchlist  # noqa: E402
+from core import live_monitor, relogin, llm_client, block_detector, config, db, dedup, fetch, leak_analyzer, palestine_pipeline, rate_limiter, request_budget, scheduler, site_guard, watchlist  # noqa: E402
 from core import backfill_eta  # noqa: E402
 from core.monitor_cycle import make_cycle  # noqa: E402
 from tools import run_backfill  # noqa: E402
@@ -196,6 +197,7 @@ def cmd_start(args):
         if finished or leaks_done >= config.PILOT_MAX_LEAKS or reads_used >= config.PILOT_MAX_REQUESTS:
             print(f"REFUSED: the pilot is finished ({leaks_done} leaks, {reads_used} reads); review it, then --reset-pilot")
             return 2
+    allow_relogin = 0
     session_limits, deadline, cap, cap_kind = None, None, (config.PILOT_MAX_REQUESTS if args.pilot else None), "pilot"
     if args.session:
         if args.pilot:
@@ -210,6 +212,14 @@ def cmd_start(args):
                 return 2
         os.environ["DARKWATCH_LEDGER_PHASE"] = f"session:{args.session}"      # every real-site ledger line of this session carries its id
         cap, cap_kind = args.session_max_reads, f"session:{args.session}"
+        info = site_guard.session_info(data_dir)
+        if not loopback and (info is None or info["session_id"] != args.session):
+            print("REFUSED: no open session gate for this session id (the owner opens it with tools/open_pilot_gate.py --session --open)")
+            return 2
+        allow_relogin = max(0, min(int(args.session_allow_relogin or 0), config.RELOGIN_MAX_PER_SESSION))
+        if info is not None and info["session_id"] == args.session:
+            allow_relogin = min(allow_relogin, int(info.get("allow_relogin", 0) or 0))      # the owner's signed value is the ceiling
+        site_guard.activate_session(args.session)                                          # D-086: only THIS process may use the session gate
     rate_limiter.configure(data_dir, scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")) if loopback else 1.0, pilot_cap=cap, cap_kind=cap_kind)
     db.migrate_if_needed(args.db)
     conn = db.connect(args.db)
@@ -231,12 +241,24 @@ def cmd_start(args):
             return 2
         session_limits = {"max_leaks": args.session_max_leaks, "max_pages": args.session_max_pages, "baseline": int(baseline)}
     session_path = args.session_path or auth.session_path()
+    probe = policy = None
+    if session_limits is not None:
+        probe = relogin.ExpiryProbe(selectors.load(), data_dir, args.session)
+        policy = relogin.ReloginPolicy(data_dir, args.session, allow_relogin, session_reads_cap=args.session_max_reads)
     notifier = file_notifier(args.notify_file) if args.notify_file else None  # None = the normal Discord alert
 
     def cycle(guard):
         llm_client.INTERRUPT = guard  # a hung LLM call must not delay --stop or a KILL flag (L4-07)
-        strict = block_detector.BlockMonitor(data_dir=data_dir, notify=notifier, detector=block_detector.BlockDetector(status_streak_limit=0))
-        auth.ensure_session(session_path, base_url=args.base_url, data_dir=data_dir, monitor=strict, notify=notifier)
+        strict = block_detector.BlockMonitor(data_dir=data_dir, notify=notifier, detector=block_detector.BlockDetector(status_streak_limit=0), expiry_probe=probe)
+        if session_limits is None:
+            auth.ensure_session(session_path, base_url=args.base_url, data_dir=data_dir, monitor=strict, notify=notifier)
+        else:       # D-086: a supervised session checks the session at the boundary and renews / ends it by the owner's rules (B + C)
+            try:
+                note = relogin.ensure_session_supervised(session_path, policy=policy, probe=probe, base_url=args.base_url, data_dir=data_dir, monitor=strict,
+                                                         sel=selectors.load(), db_path=args.db, notify=notifier)
+                logging.getLogger("darkwatch.session").info("session check: %s", note)
+            except auth.LoginNeedsManual as exc:
+                raise live_monitor.SessionLost(f"login needs the owner ({exc})") from None
         with fetch.BrowserSession(session_path) as session:
             list_source, thread_source = run_backfill.make_sources(session, args.base_url, args.list_path, data_dir=data_dir, monitor=strict)
             return make_cycle(conn, site_id, list_source, thread_source, data_dir=data_dir, process_new=None if args.no_analysis else process_new_factory(args, data_dir),
@@ -288,6 +310,7 @@ def main(argv=None):
     ap.add_argument("--session-max-leaks", type=int)
     ap.add_argument("--session-max-reads", type=int)
     ap.add_argument("--session-max-pages", type=int)
+    ap.add_argument("--session-allow-relogin", type=int, default=0, help="renewals allowed for this session (the signed session gate's value wins on the real site; ceiling core/config.py RELOGIN_MAX_PER_SESSION)")
     ap.add_argument("--reset-pilot", action="store_true", help="clear the pilot counters (owner only, after reviewing the pilot)")
     ap.add_argument("--notify-file", help="testing only: append alerts to this file instead of sending them to Discord")
     args = ap.parse_args(argv)

@@ -104,6 +104,7 @@ def main(argv=None, runner=run):
     group.add_argument("--open", action="store_true")
     group.add_argument("--close", action="store_true")
     ap.add_argument("--session", action="store_true", help="open (or with --close, close) a SUPERVISED SESSION gate (SESSION_GATE_OPEN.flag, 6 h, never replies) instead of the pilot gate; PILOT_DONE.flag is left alone")
+    ap.add_argument("--allow-relogin", type=int, default=0, help=f"with --session: how many session renewals (re-logins) this session may make (default 0, max {config.RELOGIN_MAX_PER_SESSION}); stored in the signed gate flag")
     ap.add_argument("--with-reply", action="store_true", help="ALSO turn the reply switch on (stage 2 of the pilot, a separate owner decision; default: replies stay OFF)")
     args = ap.parse_args(argv)
     data_dir = Path(args.data_dir) if args.data_dir else config.DATA_DIR
@@ -113,6 +114,9 @@ def main(argv=None, runner=run):
     if args.close:
         print("closed:", site_guard.close_gate(data_dir, "closed by the owner"))
         return 0
+    if not 0 <= args.allow_relogin <= config.RELOGIN_MAX_PER_SESSION or (args.allow_relogin and not args.session):
+        print(f"REFUSED: --allow-relogin is only for --session and must be 0..{config.RELOGIN_MAX_PER_SESSION}")
+        return 2
     if args.session and args.with_reply:
         print("REFUSED: a supervised session never replies")
         return 2
@@ -129,8 +133,8 @@ def main(argv=None, runner=run):
     if args.session:
         head = runner(["git", "rev-parse", "HEAD"]).stdout.strip()
         session_id = "s" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-        gate = site_guard.write_signed_flag(data_dir, site_guard.SESSION_GATE_FLAG, {"session_id": session_id, "git_head": head, "checks": {n: t for n, ok, t in results}})
-        print("SESSION GATE OPEN:", gate, "| session id:", session_id, "| run: .venv/bin/python tools/run_session.py (replies stay OFF)")
+        gate = site_guard.write_signed_flag(data_dir, site_guard.SESSION_GATE_FLAG, {"session_id": session_id, "allow_relogin": args.allow_relogin, "git_head": head, "checks": {n: t for n, ok, t in results}})
+        print("SESSION GATE OPEN:", gate, "| session id:", session_id, "| renewals allowed:", args.allow_relogin, "| run: .venv/bin/python tools/run_session.py (replies stay OFF)")
         return 0
     gate, reply = open_gate(data_dir, results, runner, with_reply=args.with_reply)
     print("GATE OPEN:", gate, "| reply switch:", reply or "OFF (replies disabled; --with-reply for stage 2)")

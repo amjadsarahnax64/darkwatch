@@ -127,6 +127,7 @@ def main(argv=None, runner=subprocess.run):
     ap.add_argument("--leaks", type=int, default=config.SESSION_DEFAULTS["leaks"])
     ap.add_argument("--reads", type=int, default=config.SESSION_DEFAULTS["reads"])
     ap.add_argument("--pages", type=int, default=config.SESSION_DEFAULTS["pages"])
+    ap.add_argument("--allow-relogin", type=int, default=0, help="REHEARSAL only: renewals allowed; on the real site the value signed into the session gate by the owner is used")
     ap.add_argument("--data-dir")
     ap.add_argument("--db")
     ap.add_argument("--base-url")
@@ -153,14 +154,14 @@ def main(argv=None, runner=subprocess.run):
             print(" -", r)
         return 2
     cmd = [sys.executable, "tools/run_monitor.py", "--start", "--session", session_id, "--session-max-minutes", str(args.minutes), "--session-max-leaks", str(args.leaks),
-           "--session-max-reads", str(args.reads), "--session-max-pages", str(args.pages), "--db", args.db, "--data-dir", str(data_dir), "--base-url", args.base_url]
+           "--session-max-reads", str(args.reads), "--session-max-pages", str(args.pages), "--session-allow-relogin", str(int(info.get("allow_relogin", 0) or 0) if info else args.allow_relogin), "--db", args.db, "--data-dir", str(data_dir), "--base-url", args.base_url]
     for flag, value in (("--session-path", args.session_path), ("--notify-file", args.notify_file), ("--interval", args.interval), ("--first-delay-max", args.first_delay_max)):
         if value is not None:
             cmd += [flag, str(value)]
     if args.no_analysis:
         cmd.append("--no-analysis")
     started, code, reason = time.time(), None, "interrupted before the monitor ended"
-    print(f"session {session_id}: up to {args.minutes} min, {args.leaks} leaks, {args.reads} document reads, {args.pages} list page(s) per cycle; Ctrl-C stops it cleanly")
+    print(f"session {session_id}: renewals allowed {int(info.get('allow_relogin', 0) or 0) if info else args.allow_relogin}; up to {args.minutes} min, {args.leaks} leaks, {args.reads} document reads, {args.pages} list page(s) per cycle; Ctrl-C stops it cleanly")
 
     def _terminate(signum, frame):            # kill / hangup must not skip the finally below: the session gate would stay open
         raise SystemExit(128 + signum)

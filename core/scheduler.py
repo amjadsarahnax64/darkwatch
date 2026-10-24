@@ -25,7 +25,7 @@ from pathlib import Path
 
 from core import checkpoints, config, discord_notify
 from core.block_detector import BlockedError, KillFlagError
-from core.live_monitor import FATAL, MonitorDone, MonitorStop, SessionTimeUp, mark_stale_runs
+from core.live_monitor import FATAL, MonitorDone, MonitorStop, SessionExpired, SessionTimeUp, mark_stale_runs
 from core.request_budget import BudgetExhausted, PilotCapReached
 from core.site_guard import RealSiteRefused
 
@@ -234,6 +234,8 @@ class Monitor:
                 if outcome == "ok":
                     failures = 0
                     wait = next_delay(self.rng, self.interval, self.jitter)
+                elif outcome == "expired":      # D-086: the login session expired inside the cycle: the cycle ended cleanly, the alert is recorded; the next cycle decides (renewal or end)
+                    wait = next_delay(self.rng, self.interval, self.jitter)
                 elif outcome == "failed":
                     failures += 1
                     if failures >= self.failure_limit:
@@ -284,6 +286,21 @@ class Monitor:
             result = self.cycle_fn(self.guard)
         except (BlockedError, RealSiteRefused, MonitorStop, MonitorDone):
             raise
+        except SessionExpired as exc:
+            message = f"session expired in the middle of a cycle ({exc}); the cycle ended cleanly, no block"
+            log.warning(message)
+            self._set("monitor_last_error", "session_expired")
+            self._set("monitor_last_cycle_at", _iso(started))
+            try:
+                with self.conn:
+                    self.conn.execute("INSERT INTO alerts (alert_type, severity, message, created_at) VALUES ('session_expired', 'critical', ?, datetime('now'))", (message,))
+            except sqlite3.Error:
+                pass
+            try:
+                self.notify(discord_notify.format_alert("CRITICAL", "session expired", reason=message))
+            except Exception:  # noqa: BLE001 - an alert failure never hides the event
+                pass
+            return "expired"
         except PilotCapReached as exc:
             self._set("monitor_last_cycle_at", _iso(started))
             raise MonitorDone(str(exc)) from None

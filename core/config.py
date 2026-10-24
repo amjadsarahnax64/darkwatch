@@ -144,6 +144,13 @@ SUBRESOURCE_MAX_PER_HOUR = 3000
 # D-083: supervised sessions after the pilot (tools/run_session.py). DEFAULTS, and the CEILINGS the owner's flags can never exceed (enforced in code).
 SESSION_DEFAULTS = {"minutes": 60, "leaks": 10, "reads": 60, "pages": 1}
 SESSION_CEILINGS = {"minutes": 240, "leaks": 50, "reads": 200, "pages": 3}
+# D-086: session renewal (B + C proactive). Hard caps: ONE renewal per supervised session (owner opt-in --allow-relogin N, default 0, N <= RELOGIN_MAX_PER_SESSION), at most
+# one per hour and RELOGIN_MAX_PER_DAY per rolling 24 h (kind `relogin` in request_budget.db), on top of the global login-failure cap (auth.MAX_LOGIN_ATTEMPTS = 3).
+RELOGIN_MAX_PER_SESSION = 1
+RELOGIN_MAX_PER_DAY = 2
+RELOGIN_AGE_THRESHOLD_S = 14 * 86400   # renew a session older than this at a cycle boundary. NOT a measured server limit: the real session was valid at 6.19 days (docs/AUTO_RELOGIN_PROPOSAL.md)
+RELOGIN_LEAD_S = 86400                 # renew when the earliest persistent login-cookie expiry is closer than this
+RELOGIN_MIN_READS_LEFT = 5             # a renewal costs 3 document reads (login page, POST, verification): never started with fewer left in the session
 PILOT_MAX_PAGES = 1  # the pilot reads only the newest list page: it never walks back and never backfills
 
 # --- images of REAL leaks (owner decision 5, D-040): hard caps, every analysis logged ----------------------------------------------

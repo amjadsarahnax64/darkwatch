@@ -14,6 +14,7 @@ DEFAULTS = {
     "remember_field": "remember",
     "protected_path": "/usercp.php",
     "logged_in_marker": "member.php?action=logout",
+    "login_cookie_names": ["mybbuser", "sid", "mock_sid"],   # D-086: cookies whose expiry matters for renewal (names only are ever read, never values)
     "invalid_login_text": ["Invalid username or password"],
     "twofactor_text": ["two-factor", "2fa", "verification code"],
     "hidden_content_css": [],

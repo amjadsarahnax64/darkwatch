@@ -87,6 +87,11 @@ class BrowserSession:
         target.parent.mkdir(parents=True, exist_ok=True)
         self.context.storage_state(path=str(target))
         target.chmod(0o600)  # cookies = the logged-in account
+        try:
+            from core import relogin
+            relogin.write_meta(target)       # D-086: creation time + cookie NAMES and EXPIRY TIMES (never values) next to the file
+        except Exception:  # noqa: BLE001 - metadata is a convenience; the session itself is saved
+            pass
         return target
 
 
@@ -324,6 +329,8 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
     block_detector.guard_all_flags(data_dir)
     site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
                                  allow_login_post=allow_login_post, write_ok=(kind == "reply"))
+    if site_guard.active_session() and not site_guard.is_loopback_host(urlparse(url).hostname):
+        rate_limiter.require_session_cap(site_guard.active_session())      # D-086: no real-site read outside the session counters and caps
     if kind == "reply" and config.is_killed("reply"):
         raise SwitchOff("KILL_REPLY.flag exists")
     if kind == "reply" and not site_guard.is_loopback_host(urlparse(url).hostname) and not config.reply_allowed():

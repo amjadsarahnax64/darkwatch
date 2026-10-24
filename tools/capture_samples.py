@@ -53,6 +53,10 @@ def plan(list_path=LIST_PATH_DEFAULT):
 def check_preconditions(lock_file=None, data_dir=None, ws=None):
     """Raise CaptureStop unless tags, site lock and BLOCKED.flag state allow a real capture."""
     ws = Path(ws) if ws else ROOT.parent
+    base = Path(data_dir) if data_dir else config.DATA_DIR
+    if (base / site_guard.DONE_FLAG).exists() or (base / site_guard.GATE_FLAG).exists() or (base / site_guard.SESSION_GATE_FLAG).exists():
+        # D-086: the phase-6 capture is a retired pre-gate path (no gate, no session counters). Once a pilot or a session exists it is refused: reads then go through the gates only.
+        raise CaptureStop("the phase-6 sample capture is over (a pilot / session gate or PILOT_DONE.flag exists): real-site reads now go through the gates and their caps only")
     tags = subprocess.run(["git", "tag", "-l"], cwd=ROOT, capture_output=True, text=True).stdout.split()
     missing = [t for t in REQUIRED_TAGS if t not in tags]
     if missing:

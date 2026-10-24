@@ -227,13 +227,17 @@ def handle_block(reason, *, url="", data_dir=None, db_path=None, notify=None, pr
 class BlockMonitor:
     """Detector + effects. check(obs) must be called for every response; raises BlockedError on a block."""
 
-    def __init__(self, data_dir=None, db_path=None, notify=None, detector=None):
+    def __init__(self, data_dir=None, db_path=None, notify=None, detector=None, expiry_probe=None):
         self.data_dir, self.db_path, self.notify = data_dir, db_path, notify
         self.detector = detector or BlockDetector()
+        self.expiry_probe = expiry_probe        # D-086: callable(obs) -> bool; True only when ALL the strict session-expiry conditions hold (core/relogin.ExpiryProbe)
 
     def check(self, obs):
         guard_startup(self.data_dir)
         result = self.detector.observe(obs)
+        if result["blocked"] and result["reason"] == "unexpected_login_redirect_with_valid_session" and self.expiry_probe is not None and self.expiry_probe(obs):
+            from core.live_monitor import SessionExpired            # local import: live_monitor imports this module
+            raise SessionExpired("session expired in the middle of a cycle")      # NOT a block: no BLOCKED.flag, no block alert
         if result["blocked"]:
             handle_block(result["reason"], url=obs.get("url", ""), data_dir=self.data_dir,
                          db_path=self.db_path, notify=self.notify)

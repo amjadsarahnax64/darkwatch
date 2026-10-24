@@ -17,7 +17,6 @@ from core.request_budget import BudgetExhausted
 from core.site_guard import RealSiteRefused
 
 FRONTIER_KEY = "live_gap_next_page"  # where an unfinished gap walk continues (0 = no open gap)
-FATAL = (BlockedError, RealSiteRefused, BudgetExhausted)  # stop the whole monitor; never counted as an item failure
 
 
 class MonitorDone(Exception):
@@ -28,8 +27,20 @@ class MonitorStop(RuntimeError):
     """A kill flag / stop request appeared: stop everything at once."""
 
 
+class SessionExpired(Exception):
+    """D-086 (B): the login session expired in the MIDDLE of a cycle - recognised by strict conditions (core/relogin.ExpiryProbe), never a block. Ends the cycle cleanly
+    (the scheduler records a `session_expired` alert); it is not an item failure and it never writes BLOCKED.flag."""
+
+
+class SessionLost(MonitorStop):
+    """D-086: the session is gone and may not (or could not) be renewed (--allow-relogin exhausted, re-login refused / failed): the supervised session ends, loudly."""
+
+
 class SessionTimeUp(MonitorStop):
     """D-083: the owner-set maximum duration of a supervised session is over. A stop like any other (it interrupts a running analysis cleanly), but not an alarm."""
+
+
+FATAL = (BlockedError, RealSiteRefused, BudgetExhausted, SessionExpired)  # stop the whole monitor; never counted as an item failure
 
 
 @dataclass
