@@ -95,18 +95,22 @@ def _db_numbers(db_path, session_id, since_epoch):
 
 
 def _watch_numbers(db_path, session_id, since_epoch):
-    """(rows marked as seen by the baseline cycle, live cycles recorded since the start). Read-only."""
+    """(rows marked as seen by the baseline cycle, live cycles recorded since the start, threads skipped by the tid guard, the tid floor). Read-only."""
     if not Path(db_path).is_file():
-        return 0, 0
+        return 0, 0, 0, None
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
     try:
-        raw = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_seen:{session_id}",)).fetchone()
-        marked = len(json.loads(raw[0])) if raw else 0
+        def value(key):
+            row = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"{key}:{session_id}",)).fetchone()
+            return row[0] if row else None
+        marked = len(json.loads(value("watch_seen") or "[]"))
+        skipped = len(json.loads(value("watch_skipped") or "[]"))
+        floor = value("watch_max_tid")
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(since_epoch))
         cycles = conn.execute("SELECT COUNT(*) FROM scrape_runs WHERE mode = 'live' AND started_at >= ?", (since,)).fetchone()[0]
-        return marked, cycles
+        return marked, cycles, skipped, floor
     except (sqlite3.Error, ValueError):
-        return 0, 0
+        return 0, 0, 0, None
     finally:
         conn.close()
 
@@ -133,8 +137,9 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
     lim = limits(args)
     watch_line = []
     if args.watch:
-        marked, cycles = _watch_numbers(args.db, session_id, started)
-        watch_line = [f"وضع المراقبة (watch): علّمت {marked} موضوع كمشاهد بدون جلب بالدورة الأولى؛ عدد الدورات المسجلة: {cycles}"]
+        marked, cycles, skipped, floor = _watch_numbers(args.db, session_id, started)
+        watch_line = [f"وضع المراقبة (watch): علّمت {marked} موضوع كمشاهد بدون جلب بالدورة الأولى؛ عدد الدورات المسجلة: {cycles}",
+                      f"مواضيع تجاهلها حارس الـtid (رقم موضوع مش أعلى من أعلى رقم معروف {floor}؛ ما انجلبت ولا انخزنت): {skipped}  [افتراض من بياناتنا (12 من 12)، مش ضمان من الموقع]"]
     rows = [f"الجلسة: {session_id}", f"المدة: {elapsed / 60:.1f} دقيقة من {lim['minutes']}", f"تسريبات انقرأت: {numbers['leaks']}/{lim['leaks']}",
             f"تسريبات اتحللت (صفوف تحليل جديدة): {numbers['analysed']}", f"قراءات document: {docs}/{lim['reads']}", lines,
             *watch_line, f"تنبيهات: {numbers['alerts']}", f"تسريبات تحتاج انتباه (الكل): {numbers['attention']}", "الردود: مقفلة (الجلسة قراءة وتحليل فقط)",

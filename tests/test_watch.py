@@ -258,3 +258,73 @@ def test_a_baseline_whose_list_page_sits_behind_a_redirect_hop_is_one_read_and_s
     docs = [r for r in site_guard.ledger_read(site) if r["event"] == "request" and r.get("resource_type") == "document" and r.get("phase") == "session:wr"]
     assert len(docs) >= 2
     conn.close()
+
+
+# ---- D-098: the fail-safe tid guard
+def watch_cycle(env, fake, max_leaks=50, watch=True):
+    return cycle_for(env, fake, max_leaks=max_leaks, watch=watch)
+
+
+def test_a_bumped_old_thread_is_skipped_counted_and_never_consumes_the_cap(env):
+    conn, site, tmp = env
+    fake = FakeSite([list(range(40, 20, -1))])
+    watch_cycle(env, fake)(lambda: None)                                              # baseline: seen t-21..t-40, floor 40
+    assert checkpoints.get(conn, "watch_max_tid:w1") == "40"
+    fake.calls.clear()
+    fake.pages = [[45, 44, 12] + list(range(40, 21, -1))]                              # two new threads + an OLD thread (t-12) bumped to the top by a reply
+    summary = watch_cycle(env, fake)(lambda: None)
+    assert sorted(threads_fetched(fake)) == ["t-44", "t-45"] and summary["live_new"] == 2
+    assert summary["skipped_bumped"] == 1 and summary["skipped_total"] == 1 and summary["tid_floor"] == 40
+    assert json.loads(checkpoints.get(conn, "watch_skipped:w1")) == ["t-12"] and checkpoints.get(conn, "watch_max_tid:w1") == "45"
+    assert summary["session_leaks_stored"] == 2                                       # the bumped thread did not use the cap
+    fake.calls.clear()
+    fake.pages = [[47, 46, 5, 12, 45, 44] + list(range(40, 21, -1))]
+    summary = watch_cycle(env, fake)(lambda: None)
+    assert sorted(threads_fetched(fake)) == ["t-46", "t-47"] and summary["skipped_bumped"] == 2 and summary["skipped_total"] == 2        # t-5 and t-12 (seen again): distinct ids only
+    assert json.loads(checkpoints.get(conn, "watch_skipped:w1")) == ["t-12", "t-5"]
+
+
+def test_a_row_without_a_readable_thread_id_is_skipped_not_fetched(env):
+    from adapters.darkforums.list_scraper import ListPage, ThreadRow
+    conn, site, tmp = env
+    fake = FakeSite([list(range(40, 20, -1))])
+    watch_cycle(env, fake)(lambda: None)
+    odd = FakeSite([[]])
+    odd.list_source = lambda n: ListPage(threads=[ThreadRow("x-abc", "abc", "http://x/abc", "odd", views=1, replies=0), *fake.list_source(1).threads], current_page=1)
+    odd.thread_source = fake.thread_source
+    odd.calls = fake.calls
+    fake.calls.clear()
+    summary = make_cycle(conn, site, odd.list_source, odd.thread_source, data_dir=tmp,
+                         session={"max_leaks": 50, "max_pages": 1, "baseline": 0, "id": "w1", "watch": True})(lambda: None)
+    assert threads_fetched(fake) == [] and summary["skipped_bumped"] == 1 and json.loads(checkpoints.get(conn, "watch_skipped:w1")) == ["x-abc"]
+
+
+def test_the_floor_also_comes_from_the_stored_threads(env):
+    conn, site, tmp = env
+    fake = FakeSite([list(range(40, 20, -1))])
+    watch_cycle(env, fake)(lambda: None)
+    dedup_thread = FakeSite([[200]]).thread_source(type("R", (), {"source_post_id": "t-200", "tid": "200", "url": "http://x/200", "title": "t 200"})())
+    dedup.store_thread(conn, site, dedup_thread, origin="live")                       # something stored with a much higher id (e.g. by another path)
+    fake.pages = [[199, 150, 41] + list(range(40, 21, -1))]
+    summary = watch_cycle(env, fake)(lambda: None)
+    assert summary["tid_floor"] == 200 and threads_fetched(fake) == [] and summary["skipped_bumped"] == 3
+
+
+def test_the_guard_is_only_for_watch_sessions(env):
+    conn, site, tmp = env
+    fake = FakeSite([[12, 11, 10]])
+    with pytest.raises(live_monitor.MonitorDone):
+        watch_cycle(env, fake, max_leaks=3, watch=False)(lambda: None)
+    assert sorted(threads_fetched(fake)) == ["t-10", "t-11", "t-12"]                  # a normal session fetches whatever is new to it
+
+
+def test_the_summary_reports_what_the_guard_skipped(tmp_path):
+    from tools import run_session
+    path = tmp_path / "s.db"
+    db.init_db(path)
+    conn = db.connect(path)
+    checkpoints.set(conn, "watch_seen:s9", json.dumps(["t-1", "t-2"]))
+    checkpoints.set(conn, "watch_skipped:s9", json.dumps(["t-5", "t-6", "t-7"]))
+    checkpoints.set(conn, "watch_max_tid:s9", "99")
+    conn.close()
+    assert run_session._watch_numbers(str(path), "s9", 0)[0::2] == (2, 3) and run_session._watch_numbers(str(path), "s9", 0)[3] == "99"

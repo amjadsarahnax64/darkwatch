@@ -116,7 +116,7 @@ def test_call_llm_records_an_empty_reply_in_model_health(tmp_path):
     with pytest.raises(llm_client.LLMContentError):
         llm_client.call_llm(ALLOWED, [{"role": "user", "content": "x"}], chain=[ALLOWED], transport=empty, health=health, sleep=lambda s: None)
     row = sqlite3.connect(tmp_path / "h.db").execute("SELECT consecutive_failures, last_error FROM model_health WHERE model = ?", (ALLOWED,)).fetchone()
-    assert row == (1, "empty_reply")
+    assert row[0] == 1 and row[1].startswith("empty_reply")
 
 
 def test_the_probe_records_every_outcome_in_model_health(tmp_path, monkeypatch):
@@ -303,3 +303,48 @@ def test_an_anchor_labelled_download_wins_over_a_later_plain_link():
     links = ["http://example.invalid/dl/file.zip", "http://example.invalid/more"]
     assert urltext.pick_download_link(links, "download see http://example.invalid/more", {links[0]: "download"}) == links[0]
     assert urltext.pick_download_link(links, "see http://example.invalid/more", {links[0]: "click here"}) is None
+
+
+# ---- D-098: empty replies count per DISTINCT item
+def test_the_same_item_answering_empty_again_adds_no_strike(tmp_path):
+    health = model_health.ModelHealth(tmp_path / "h.db")
+    for _ in range(6):
+        health.record_failure("m", "empty", "empty_reply", item_key="aaaa1111")
+    assert health.is_available("m")
+    row = sqlite3.connect(tmp_path / "h.db").execute("SELECT consecutive_failures, last_error FROM model_health WHERE model='m'").fetchone()
+    assert row == (1, "empty_reply:aaaa1111")
+
+
+def test_three_distinct_items_answering_empty_sideline_the_model_and_a_success_resets(tmp_path):
+    health = model_health.ModelHealth(tmp_path / "h.db")
+    for key in ("k1", "k2", "k1", "k3"):
+        health.record_failure("m", "empty", "empty_reply", item_key=key)
+    assert not health.is_available("m")
+    health.record_success("m")
+    assert health.is_available("m")
+    health.record_failure("m", "empty", "empty_reply", item_key="k1")                    # after a success the old keys are forgotten
+    assert sqlite3.connect(tmp_path / "h.db").execute("SELECT consecutive_failures FROM model_health WHERE model='m'").fetchone()[0] == 1
+
+
+def test_a_different_failure_kind_in_between_resets_the_distinct_set(tmp_path):
+    health = model_health.ModelHealth(tmp_path / "h.db")
+    health.record_failure("m", "empty", "empty_reply", item_key="k1")
+    health.record_failure("m", "timeout", "ReadTimeout")
+    health.record_failure("m", "empty", "empty_reply", item_key="k1")
+    assert sqlite3.connect(tmp_path / "h.db").execute("SELECT consecutive_failures FROM model_health WHERE model='m'").fetchone()[0] == 3
+
+
+def test_call_llm_counts_a_poison_prompt_once_however_often_it_is_retried(tmp_path):
+    health = model_health.ModelHealth(tmp_path / "h.db")
+    ALLOWED = "nvidia/nemotron-3-super-120b-a12b"
+
+    def empty(*a, **k):
+        raise llm_client.EmptyReply("empty content")
+    for _ in range(5):                                                                     # the same leak, every cycle
+        with pytest.raises(llm_client.LLMContentError):
+            llm_client.call_llm(ALLOWED, [{"role": "user", "content": "the poison post"}], chain=[ALLOWED], transport=empty, health=health, sleep=lambda s: None)
+    assert health.is_available(ALLOWED)
+    for text in ("post a", "post b"):                                                      # two more DIFFERENT posts: poison + a + b = 3 distinct items
+        with pytest.raises(llm_client.LLMContentError):
+            llm_client.call_llm(ALLOWED, [{"role": "user", "content": text}], chain=[ALLOWED], transport=empty, health=health, sleep=lambda s: None)
+    assert not health.is_available(ALLOWED)                                                # poison, a and b = 3 distinct items = 3 strikes

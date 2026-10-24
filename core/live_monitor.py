@@ -7,6 +7,7 @@ at most LIVE_MAX_GAP_PAGES pages and LIVE_MAX_NEW_THREADS threads per cycle; wha
 Idempotent: INSERT OR IGNORE + rowcount in dedup.store_thread, analysis only for leaks without one.
 """
 import json
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -52,6 +53,17 @@ class CycleResult:
     deferred: int = 0
     errors: list = field(default_factory=list)  # (source_post_id, exception class) - the cycle continues
     analysed: int = 0
+    skipped_ids: list = field(default_factory=list)   # D-098 (watch): rows skipped by the tid guard (not fetched, not stored)
+
+    @property
+    def skipped_bumped(self):
+        return len(self.skipped_ids)
+
+
+def tid_of(source_post_id):
+    """The numeric thread id of 't-123', else None."""
+    match = re.fullmatch(r"t-(\d+)", str(source_post_id or ""))
+    return int(match.group(1)) if match else None
 
 
 def catch_up(fetch_items, key, is_known, max_pages, start_page=1, report=None):
@@ -150,7 +162,7 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
 
 
 def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
-               newest_first=False, use_frontier=True, run_id=None, also_known=None):
+               newest_first=False, use_frontier=True, run_id=None, also_known=None, tid_floor=None):
     """The cycle itself. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
     request (it raises MonitorStop on a kill flag). FATAL errors propagate; a bad thread is recorded and skipped."""
     try:
@@ -160,6 +172,7 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
     max_new = config.LIVE_MAX_NEW_THREADS if max_new is None else max_new
     max_pages = config.LIVE_MAX_GAP_PAGES if max_pages is None else max_pages
     result = CycleResult()
+    skipped = set()
 
     def fetch_rows(page_no):
         guard()
@@ -171,7 +184,14 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
     def known(source_post_id):
         if also_known and source_post_id in also_known:         # D-092 --watch: rows marked "seen" by the baseline cycle are not new
             return True
-        return conn.execute("SELECT 1 FROM raw_leaks WHERE source_post_id = ?", (source_post_id,)).fetchone() is not None
+        if conn.execute("SELECT 1 FROM raw_leaks WHERE source_post_id = ?", (source_post_id,)).fetchone() is not None:
+            return True
+        if tid_floor is not None:             # D-098 (watch) FAIL-SAFE tid guard: a row whose thread id is not above the highest known one (or has no readable id) is SKIPPED, never fetched
+            tid = tid_of(source_post_id)
+            if tid is None or tid <= tid_floor:
+                skipped.add(source_post_id)
+                return True
+        return False
 
     report = {}
     result.fetched_pages, rows = catch_up(fetch_rows, lambda r: r.source_post_id, known, max_pages, report=report)
@@ -193,6 +213,7 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
     elif frontier:
         checkpoints.set(conn, FRONTIER_KEY, 0)  # the gap is closed
     result.new_found = len(rows)
+    result.skipped_ids = sorted(skipped)
     # normal: oldest first, so ids are stored in publication order; pilot: the NEWEST ones (rows are newest first), then oldest of those first
     todo = list(reversed(rows[:max_new])) if newest_first else list(reversed(rows))
     result.deferred = max(0, len(rows) - max_new)

@@ -172,6 +172,15 @@ def _classify(exc):
     return "other"
 
 
+def _item_key(messages):
+    """A short hash of the prompt: the identity of the ITEM being analysed, for model health only (no text is stored)."""
+    import hashlib
+    try:
+        return hashlib.sha256(json.dumps(messages, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
+    except (TypeError, ValueError):
+        return None
+
+
 def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, transport=None, sleep=time.sleep,
              health=None, base_url=None, attempts=None, timeout=None, validator=None):
     """Return the reply text. `model` is required and is tried first, then the rest of the chain in order.
@@ -242,7 +251,7 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
             except model_ledger.ModelCallCapReached as exc:    # the per-session cap of real calls is used up: nothing more is sent to any model of this proxy
                 raise LLMUnavailableError(str(exc)) from None
             except EmptyReply as exc:  # no point retrying quickly; D-094: RECORDED in model_health (kind `empty`: 3 in a row = 2 minutes out), a success resets it
-                health.record_failure(name, "empty", "empty_reply")
+                health.record_failure(name, "empty", "empty_reply", item_key=_item_key(messages))
                 errors.append(f"{name}: {exc}")
                 break
             except requests.RequestException as exc:

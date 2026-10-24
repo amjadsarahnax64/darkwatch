@@ -1,8 +1,15 @@
 """What one monitor cycle does: session check -> live cycle (newest page, new threads, analysis ...) -> optionally ONE backfill slice
 that only uses what is left of the read budget (live always goes first and keeps BACKFILL_HOURLY_RESERVE requests of the hour)."""
 import json
+import logging
 
 from core import backfill, checkpoints, config, live_monitor, request_budget, site_guard
+
+
+def _db_max_tid(conn):
+    """The highest numeric thread id ('t-123') among the stored threads (0 when none)."""
+    row = conn.execute("SELECT MAX(CAST(substr(source_post_id, 3) AS INTEGER)) FROM raw_leaks WHERE source_post_id GLOB 't-[0-9]*'").fetchone()
+    return int(row[0] or 0)
 
 
 def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_new=None, ensure_session=None,
@@ -34,8 +41,11 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                 # The leak cap (counted from the database) and every other guard / cap are the same as in a normal session.
                 seen_key = f"watch_seen:{session['id']}"
                 raw = checkpoints.get(conn, seen_key)
+                max_key, skipped_key = f"watch_max_tid:{session['id']}", f"watch_skipped:{session['id']}"
                 if raw is None:
                     live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), guard=guard, baseline_key=seen_key)
+                    page_tids = [t for t in (live_monitor.tid_of(i) for i in json.loads(checkpoints.get(conn, seen_key) or "[]")) if t is not None]
+                    checkpoints.set(conn, max_key, max([_db_max_tid(conn), *page_tids]))
                     return {"session": True, "watch": "baseline", "marked_seen": live.new_found, "live_pages": live.fetched_pages, "live_new": 0,
                             "session_leaks_stored": stored_so_far, "live_errors": 0, "analysed": 0, "requests": counter["n"]}
                 try:
@@ -45,10 +55,22 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                 if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
                     raise ValueError("watch baseline unreadable: refusing to treat every row as new")
                 extra["also_known"] = set(ids)
+                floor = max(int(checkpoints.get(conn, max_key, 0) or 0), _db_max_tid(conn))      # FAIL-SAFE: a thread id not above the highest known one is skipped, never fetched
+                extra["tid_floor"] = floor
             live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard,
                                           max_new=left, max_pages=int(session["max_pages"]), newest_first=True, use_frontier=False, **extra)
             stored_total = stored_so_far + live.stored
-            summary = {"session": True, "live_pages": live.fetched_pages, "live_new": live.stored, "session_leaks_stored": stored_total,
+            skipped_note = {}
+            if session.get("watch"):
+                prior = json.loads(checkpoints.get(conn, skipped_key) or "[]")
+                merged = sorted(set(prior) | set(live.skipped_ids))[-2000:]
+                checkpoints.set(conn, skipped_key, json.dumps(merged))
+                checkpoints.set(conn, max_key, max(extra.get("tid_floor", 0), _db_max_tid(conn)))
+                skipped_note = {"skipped_bumped": live.skipped_bumped, "skipped_total": len(merged), "tid_floor": extra.get("tid_floor")}
+                if live.skipped_bumped:
+                    logging.getLogger("darkwatch.watch").info("watch: %d thread(s) skipped by the tid guard (thread id not above the highest known %s): %s",
+                                                              live.skipped_bumped, extra.get("tid_floor"), ", ".join(live.skipped_ids[:10]))
+            summary = {**skipped_note, "session": True, "live_pages": live.fetched_pages, "live_new": live.stored, "session_leaks_stored": stored_total,
                        "live_errors": len(live.errors), "analysed": live.analysed, "requests": counter["n"]}
             if stored_total >= int(session["max_leaks"]):
                 raise live_monitor.MonitorDone(f"session complete: {session['max_leaks']} leaks stored")
