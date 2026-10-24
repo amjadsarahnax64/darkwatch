@@ -454,3 +454,16 @@ def test_real_watch_without_confirmation_stops_before_any_request(tmp_path, caps
     code = run_session.main(["--watch", "--data-dir", str(tmp_path), "--db", str(tmp_path / "x.db")], runner=never)
     out = capsys.readouterr().out
     assert code == 2 and "WATCH PLAN" in out and "NOT CONFIRMED" in out
+
+
+def test_cycle_range_survives_a_zero_interval_and_the_jitter_widens_the_upper_bound():
+    zero = _args()
+    zero.interval = 0
+    assert run_session.cycle_range(zero)[0] >= 1
+    assert run_session.cycle_range(_args())[1] == 4 > 90 * 60 // 1800            # the -20% jitter allows a 4th cycle (3 without it)
+
+
+def test_ctrl_c_at_the_prompt_is_a_no():
+    def boom(_):
+        raise KeyboardInterrupt
+    assert run_session.confirmed(_args(), input_fn=boom, isatty=True) is False

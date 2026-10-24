@@ -117,7 +117,7 @@ def _watch_numbers(db_path, session_id, since_epoch):
 
 def cycle_range(args):
     """(fewest, most) monitor cycles that fit in --minutes: the first one after 0..first_delay_max s, then one every interval +-jitter."""
-    interval = float(args.interval) if args.interval is not None else float(config.LIVE_INTERVAL_SECONDS)
+    interval = max(1.0, float(args.interval) if args.interval is not None else float(config.LIVE_INTERVAL_SECONDS))
     first = float(args.first_delay_max) if args.first_delay_max is not None else float(config.MONITOR_RESTART_DELAY_MAX)
     total = args.minutes * 60.0
     fewest = 1 + max(0, int((total - first) // (interval * (1 + config.LIVE_JITTER))))
@@ -134,7 +134,7 @@ def plan_text(args, session_id, allow_relogin):
     top = most * per_cycle
     mode = "WATCH" if args.watch else "SESSION"
     rows = [f"=== {mode} PLAN (nothing has been requested yet) ===", f"session id: {session_id}",
-            f"duration: up to {args.minutes} min  | cycles expected: {fewest} to {most} (first one within {int(args.first_delay_max if args.first_delay_max is not None else config.MONITOR_RESTART_DELAY_MAX)} s, then every ~{int((args.interval if args.interval is not None else config.LIVE_INTERVAL_SECONDS) / 60)} min +-{int(config.LIVE_JITTER * 100)}%)",
+            f"duration: up to {args.minutes} min  | cycles expected: {fewest} to {most} (if the monitor did not stop within the last ~36 min on this DB; first one within {int(args.first_delay_max if args.first_delay_max is not None else config.MONITOR_RESTART_DELAY_MAX)} s, then every ~{int((args.interval if args.interval is not None else config.LIVE_INTERVAL_SECONDS) / 60)} min +-{int(config.LIVE_JITTER * 100)}%)",
             f"leak cap: {args.leaks} new leaks stored (counted across cycles; reaching it ends the session)",
             f"read cap: {args.reads} document reads (own counter; the hourly {config.READ_MAX_PER_HOUR} / daily {config.READ_MAX_PER_DAY} budget applies on top; every retry of a failed thread is a read)",
             f"list pages per cycle: {args.pages}  | reads per cycle without new threads: {per_cycle} (session check + list)",
@@ -156,7 +156,7 @@ def confirmed(args, input_fn=input, isatty=None):
         return False
     try:
         return input_fn("type yes to start: ").strip().lower() == "yes"
-    except EOFError:
+    except (EOFError, KeyboardInterrupt):
         return False
 
 
@@ -228,7 +228,7 @@ def main(argv=None, runner=subprocess.run):
     if args.watch or args.plan:
         print(plan_text(args, session_id, allow_now))
     if args.plan:
-        print("would be REFUSED: " + "; ".join(reasons) if reasons else "no refusal: the run would start (after the confirmation)")
+        print("would be REFUSED: " + "; ".join(reasons) if reasons else "no refusal: the run would start" + (" (after the typed confirmation)" if args.watch and not args.rehearsal else ""))
         return 2 if reasons else 0
     if reasons:
         print("SESSION REFUSED:")

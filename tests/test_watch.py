@@ -148,6 +148,11 @@ def test_run_session_watch_end_to_end_stores_only_the_threads_that_arrive(tmp_pa
     log = requests.get(mock.base_url + "/__mock/state", timeout=5).json()["log"]
     fetched = [p for m, p in log if m == "GET" and p.startswith("/Thread-Synthetic-")]
     assert code == 0 and "WATCH session" in out and "session complete: 2 leaks stored" in out and "تسريبات انقرأت: 2/2" in out
+    import sqlite3
+    c = sqlite3.connect(request_budget.path_for(tmp_path))
+    used = c.execute("SELECT n FROM lifetime_counters WHERE kind LIKE 'session:%'").fetchone()[0]
+    c.close()
+    assert used >= len(fetched) + 2                                  # production fetch_page charged the session counter for the thread fetches AND the session check + list (audit M2)
     assert "علّمت 20 موضوع كمشاهد بدون جلب" in out and len(fetched) == 2                       # 20 rows seen, exactly the 2 new ones fetched
     done = json.loads((tmp_path / site_guard.SESSION_DONE_FLAG).read_text())
     used = request_budget.total_used(tmp_path, f"session:{done['session_id']}")

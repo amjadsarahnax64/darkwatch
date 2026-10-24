@@ -605,3 +605,9 @@ Template:
 - Export: spreadsheet-formula prefix neutralised (`'`). leak.html: raw_url, images, countries, data types now pass through pii().
 - urltext/thread_scraper/reply: `safe_urljoin` (a hostile href never raises), word-boundary label cue, linear find_urls, 200-link cap; categories `dataish` += combo|stealer|logs_ (bare `data` kept pending the owner).
 - OWNER QUESTIONS: (1) keep retrying failed new threads regardless of the guard (done); (2) accept that prose like "a@b.com: please" masks the word after the colon; (3) remove bare `data` from the non-leak exemption?
+
+### D-100 [2026-10-25] Owner order: retry-read tests, `--watch` pre-run plan, first real --watch checklist (auditor 0 CRIT/0 HIGH/2 MED/6 LOW)
+- Tests: a retried thread is a real read on the session cap and the hourly budget and stops at 3 attempts (tests/test_watch.py); the e2e watch test now asserts production fetch_page charged the session counter (audit M2).
+- `run_session.py`: `plan_text` printed for `--watch`, `--plan` (prints + what would be refused, no request/file), typed `yes` confirmation for a REAL --watch (`--yes` skips; no terminal = NO; Ctrl-C = NO). Plan numbers are arithmetic on code, not a measurement of --watch on the real site.
+- Auditor fixes: caveat that the first cycle is later if the monitor stopped < ~36 min earlier on the same DB (M1); `--interval 0` no ZeroDivision; Ctrl-C at the prompt; checklist ledger figure 195 and where `retrying` appears. Mutation check by the auditor: 8 of 9 killed; survivor = jitter in the upper bound (now tested).
+- OWNER QUESTIONS: (1) apply the typed confirmation to non-watch real sessions too? (2) a minimum `--interval` for real runs?

@@ -665,3 +665,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: test_watch+test_session 57 passed
 - Decisions: D-100 pending auditor
 - Next: auditor (D-087) on checklist/plan, then full suite + acceptance
+
+## [2026-10-25 00:57] Phase 13 -- D-100 auditor fixes, suite 1276
+- What: D-100 auditor fixes, suite 1276
+- Files: tools/run_session.py docs/SESSION_CHECKLIST.md tests/ DECISIONS_LOCAL.md evidence/auditor_reports_2026-10-24/08*
+- Tests: suite 1276 passed
+- Decisions: D-100
+- Next: acceptance gates; STOP
