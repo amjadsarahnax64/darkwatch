@@ -63,7 +63,7 @@ def test_thread_parser_real_like_fixture():
     assert t.author == "synth7" and t.posted_at == "2026-10-14 02:12:00"
     assert "Records: 1200" in t.body_text and "alice" in t.body_text
     assert t.images == [BASE + "leak_7.png"]
-    assert t.links == ["http://example.invalid/dl/file.zip", "http://example.invalid/more"] and t.download_link == t.links[0]
+    assert t.links == ["http://example.invalid/dl/file.zip", "http://example.invalid/more"] and t.download_link == "http://example.invalid/dl/file.zip"      # the anchor labelled "download" (D-094)
     assert t.hidden_content_status == "pending"
 
 

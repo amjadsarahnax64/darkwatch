@@ -106,7 +106,7 @@ def test_circuit_breaker_skips_dead_model_then_retries_after_cooldown(tmp_path):
     assert health.is_available("m1")
 
 
-def test_empty_reply_is_not_charged_to_health(tmp_path):
+def test_empty_reply_is_recorded_but_does_not_sideline_a_model_by_itself(tmp_path):
     health = make_health(tmp_path)
 
     def transport(base, model, msgs, mt, to):
@@ -116,7 +116,8 @@ def test_empty_reply_is_not_charged_to_health(tmp_path):
     assert llm_client.call_llm("m1", [], sensitive=False, chain=["m1", "m2"], transport=transport, health=health, sleep=lambda s: None) == "fine"
     assert health.is_available("m1")
     from core import db
-    assert db.connect(tmp_path / "h.db").execute("SELECT COUNT(*) FROM model_health WHERE model='m1'").fetchone()[0] == 0
+    row = db.connect(tmp_path / "h.db").execute("SELECT consecutive_failures, status FROM model_health WHERE model='m1'").fetchone()
+    assert tuple(row) == (1, "healthy")           # D-094: an empty reply IS recorded now (kind `empty`), but one refusal never takes a model out
 
 
 def test_health_fails_open(tmp_path):

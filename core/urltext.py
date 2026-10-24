@@ -50,13 +50,16 @@ def _host_is_file_host(url):
     return any(host == h or host.endswith("." + h) for h in FILE_HOSTS)
 
 
-def pick_download_link(links, text):
+def pick_download_link(links, text, labels=None):
     """The link that looks like THE download: a known file-sharing host, or a link written right after a cue word (download / mirror / link:). Otherwise None - the first
     link of a post is usually the victim's own site, which is not a download."""
     low = (text or "").lower()
     links = [u for u in (links or []) if isinstance(u, str) and not _suspicious(u)]
     for url in links:
         if _host_is_file_host(url):
+            return url
+    for url in links:                        # an anchor whose own text says "download" / "mirror" / "link"
+        if any(cue in str((labels or {}).get(url, "")).lower() for cue in CUES + ("download", "dl")):
             return url
     for url in links:
         at = low.find(url.lower())

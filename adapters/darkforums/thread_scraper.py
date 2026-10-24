@@ -96,13 +96,14 @@ def parse_thread_page(html, url, now=None, sel=None):
     posted = parse_forum_datetime(posted_text, now)
     images = [urljoin(url, i["src"]) for i in body.select("img[src]") if "smilie" not in " ".join(i.get("class") or [])]
     links = _external_links(body, url)
+    labels = {urljoin(url, a["href"]): a.get_text(" ", strip=True) for a in body.find_all("a", href=True)}
     return ThreadData(
         source_post_id=f"t-{tid}", tid=tid, url=url, title=title, prefix=prefix.get_text(strip=True) if prefix else "",
         author=author.get_text(" ", strip=True) if author else "",
         author_url=urljoin(url, author["href"]) if author else "",
         posted_text=posted_text, posted_at=posted.isoformat(sep=" ") if posted else None,
         body_text="\n".join(line.strip() for line in body.get_text("\n").splitlines() if line.strip()),
-        images=images, links=links, download_link=pick_download_link(links, body.get_text(" ")),
+        images=images, links=links, download_link=pick_download_link(links, body.get_text(" "), labels),
         hidden_content_status=_hidden_status(post, sel))
 
 

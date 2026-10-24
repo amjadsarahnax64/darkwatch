@@ -297,3 +297,9 @@ def test_the_export_is_created_0600_even_with_a_permissive_umask(conn, tmp_path)
     finally:
         os.umask(old)
     assert oct((tmp_path / "e.csv").stat().st_mode & 0o777) == "0o600"
+
+
+def test_an_anchor_labelled_download_wins_over_a_later_plain_link():
+    links = ["http://example.invalid/dl/file.zip", "http://example.invalid/more"]
+    assert urltext.pick_download_link(links, "download see http://example.invalid/more", {links[0]: "download"}) == links[0]
+    assert urltext.pick_download_link(links, "see http://example.invalid/more", {links[0]: "click here"}) is None
