@@ -630,3 +630,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: suite 1064 passed in 499.32 s; acceptance --upto 13 80/80; --phase 13 22/22; auditor 0 CRIT/1 HIGH fixed/4 MED/10 LOW
 - Decisions: D-086 D-087 D-088
 - Next: STOP, owner
+
+## [2026-10-24 11:55] Phase 13 -- D-089..D-091: partial-leak rule, preflight session check, real-Chromiu
+- What: D-089..D-091: partial-leak rule, preflight session check, real-Chromium test + redirect bypass fix, audit triage
+- Files: core/fetch.py core/leak_analyzer.py core/countries.py core/relogin.py tools/preflight_window.py tools/reevaluate_hidden.py docs/ tests/
+- Tests: suite 1112 passed in 502.73 s (REQUIRE_CHROMIUM=1, no skips); acceptance --upto 13 and --phase 13 see below
+- Decisions: D-089 D-090 D-091
+- Next: STOP, owner
