@@ -1,4 +1,4 @@
-"""Export the leaks (id, title, author, date, status, geo, category, summary) to CSV with personal data MASKED (D-094): e-mails, phones, cards, passwords, hashes. Raw text stays in the
+"""Export the leaks (id, title, author, date, status, geo, category, summary, text sample) to CSV with personal data MASKED (D-094): e-mails, phones, cards, passwords, hashes. Raw text stays in the
 database; `--raw` is the only way to export it unmasked and it prints a warning. Read-only.
   .venv/bin/python tools/export_leaks.py --db data/darkwatch.db --out leaks.csv [--raw]"""
 import argparse
@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import pii_mask  # noqa: E402
 
-FIELDS = ("id", "external_id", "title", "actor", "published_at", "origin", "hidden_content_status", "reply_layer", "geo", "category", "severity", "summary")
+FIELDS = ("id", "external_id", "title", "actor", "published_at", "origin", "hidden_content_status", "reply_layer", "geo", "category", "severity", "summary", "text_sample")
 
 
 def rows(db_path):
@@ -21,7 +21,7 @@ def rows(db_path):
     try:
         return [dict(r) for r in conn.execute(
             "SELECT l.id, l.external_id, l.title, l.actor, l.published_at, l.origin, l.hidden_content_status, l.reply_layer, "
-            "a.geo_classification AS geo, a.category, a.severity_score AS severity, a.summary FROM leaks l "
+            "a.geo_classification AS geo, a.category, a.severity_score AS severity, a.summary, substr(l.description, 1, 2000) AS text_sample FROM leaks l "
             "LEFT JOIN leak_analysis a ON a.id = (SELECT id FROM leak_analysis WHERE leak_id = l.id ORDER BY analyzed_at DESC, id DESC LIMIT 1) ORDER BY l.id")]
     finally:
         conn.close()
