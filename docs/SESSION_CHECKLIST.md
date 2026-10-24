@@ -13,7 +13,7 @@
 | 2 | `ls data/*.flag` | `PILOT_DONE.flag` موجود (طبيعي، **لا تحذفه**). ما في `BLOCKED.flag` ولا `KILL_*.flag` ولا `REPLY_ON.flag` ولا `SESSION_GATE_OPEN.flag` قديم | `BLOCKED/KILL`: اقرأ سببه واحذفه بنفسك بعد ما تفهمه. `REPLY_ON.flag`: احذفه (الجلسة ما بتردّ) |
 | 3 | `curl -s http://127.0.0.1:8080/v1/models` | JSON (ما تلمس البروكسي؛ لو مش شغّال التحليل بيتأجل والتسريبات بتنخزن) | البروكسي واقف: كمّل بـ`--no-analysis` فقط لو بدك قراءة بلا تحليل (أو أجّل) |
 | 4 | `.venv/bin/python tools/backup_db.py --db data/darkwatch.db` | `backup` + `integrity ok` | لا تكمّل بدون نسخة |
-| 5 | `.venv/bin/python tools/preflight_window.py --db data/darkwatch.db --data-dir data --session` | كل السطور OK/WARN وآخرها `READY` (سطر "PILOT_DONE.flag present ... not touched") | `FAIL`: صلّحه |
+| 5 | `.venv/bin/python tools/preflight_window.py --db data/darkwatch.db --data-dir data --session` | كل السطور OK/WARN وآخرها `READY`؛ سطر **"saved session looks usable offline (age N days...)"**؛ سطر "PILOT_DONE.flag present ... not touched" | **`FAIL ... no saved session file / corrupt / no login cookie / expired`**: الجلسة الإشرافية ما بتسجّل دخول لحالها؛ سجّل دخول يدوي `.venv/bin/python scripts/login_manual.py` (بنافذة ظاهرة)، أو افتح بوابة الجلسة بـ`--allow-relogin 1` (بيصير WARN وبتسمح بدخول واحد). ملاحظة: الفحص **بدون شبكة**؛ قبول السيرفر للجلسة بيتأكد بأول طلب، ولو رفضها بتنتهي الجلسة فوراً مع `--allow-relogin 0` |
 | 6 | `bash ../scripts/site_lock.sh status` | `free` | محجوز/BLOCKED: لا تكمّل |
 | 7 | **تجربة جافة:** `.venv/bin/python tools/open_pilot_gate.py --session` | `[OK]` لكل البنود + `all checks green (dry run: nothing written; use --open)` (بيشغّل `acceptance --upto 13`: دقائق) | `[FAIL]`: صلّح؛ `GATE STAYS CLOSED` |
 | 8 | **افتح بوابة الجلسة (إنت بس):** `.venv/bin/python tools/open_pilot_gate.py --session --open` (للجلسة الأولى بدون `--allow-relogin`؛ لاحقاً `--allow-relogin 1` بيسمح بتجديد واحد) | `SESSION GATE OPEN: ... | session id: s2026...` (6 ساعات) | — |
@@ -22,7 +22,7 @@
 ## ب) أثناء الجلسة
 | # | الأمر | المتوقع | إذا فشل |
 |---|---|---|---|
-| 10 | `.venv/bin/python tools/run_session.py --minutes 45 --leaks 5 --reads 40` (الجلسة الأولى المقترحة) | يطبع ledger ثم `session s...: up to 60 min...` ثم `monitor output: data/logs/session-<id>.log`؛ بيبقى شغّال لحد ما حد يوصل | `SESSION REFUSED:` + الأسباب: صلّح وأعد (لا بوابة/انتهت 6 س، ledger ناقص، فلاغ، قراءات مستعملة) |
+| 10 | `.venv/bin/python tools/run_session.py --minutes 45 --leaks 5 --reads 40` (الجلسة الأولى المقترحة؛ لتجربة سلوك الانتظار 30 دقيقة استعمل `--leaks 20` لأنو `--leaks 5` بتنهي الجلسة بعد الدورة الأولى: `docs/SESSION_WATCH_PROPOSAL.md`) | يطبع ledger ثم `session s...: up to 60 min...` ثم `monitor output: data/logs/session-<id>.log`؛ بيبقى شغّال لحد ما حد يوصل | `SESSION REFUSED:` + الأسباب: صلّح وأعد (لا بوابة/انتهت 6 س، ledger ناقص، فلاغ، قراءات مستعملة) |
 | 11 | بنافذة ثالثة: `tail -f data/logs/session-<id>.log` و`.venv/bin/python tools/run_monitor.py --status --db data/darkwatch.db` | أسطر دورات المونيتور، وقراءات document بالزيادة | `cycle failed`: اقرأ السبب؛ 3 فشلات متتالية = توقف + تنبيه |
 | 12 | اللوحة `http://127.0.0.1:8090/monitor` | قراءات الجلسة، سطور الـledger = documents + فرعي (حوالي 15 لكل صفحة)، عدّاد المصائد | عدّاد مصائد > 0: عادي لو صفحة ثقيلة؛ كتير: وقّف وراجع |
 | 13 | **إيقاف نظيف:** Ctrl-C بنافذة `run_session` (مرة وحدة) | التحليل الجاري بينقطع بنظافة (`interrupted` بالـledger، والتسريب بالطابور مع ملاحظة بـ"Needs attention")، ثم الملخص | لا تضغط مرتين ولا `kill -9` إلا للضرورة: بعده البوابة بتضل مفتوحة (انظر ج) |
