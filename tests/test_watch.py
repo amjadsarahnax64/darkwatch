@@ -390,3 +390,72 @@ def test_the_skipped_list_keeps_the_highest_ids_when_it_is_capped(env):
     from core import monitor_cycle
     ids = [f"t-{i}" for i in (9, 10, 100, 2, 1000)]
     assert sorted(ids, key=lambda i: (live_monitor.tid_of(i) or 0, i))[-2:] == ["t-100", "t-1000"]      # numeric order, not lexicographic ("t-9" > "t-100" as text)
+
+
+# ---- owner order 2026-10-25: a RETRIED thread is a real read (session cap + hourly/daily budget) and stops at 3 attempts
+class ReadingFlaky(FlakyThreads):
+    """Every list page and every thread fetch goes through rate_limiter.wait_turn('read'), exactly as core/fetch.py does."""
+    def list_source(self, *a, **k):
+        rate_limiter.wait_turn("read")
+        return super().list_source(*a, **k)
+
+    def thread_source(self, row):
+        rate_limiter.wait_turn("read")
+        return super().thread_source(row)
+
+
+def _hour_rows(tmp):
+    import sqlite3
+    c = sqlite3.connect(request_budget.path_for(tmp))
+    try:
+        return c.execute("SELECT COUNT(*) FROM request_log").fetchone()[0]
+    finally:
+        c.close()
+
+
+def test_each_retry_of_a_failed_thread_is_a_read_against_the_session_cap_and_the_hourly_budget_and_stops_at_three(env):
+    conn, site, tmp = env
+    rate_limiter.configure(tmp, scale=0.0, pilot_cap=100, cap_kind="session:w1")
+    fake = ReadingFlaky([list(range(40, 20, -1))])
+    fake.fail = {"t-41": 99}                                                                 # keeps failing
+    fake.pages = [list(range(40, 20, -1))]
+    watch_cycle(env, fake)(lambda: None)                                                     # baseline: 1 list read
+    assert request_budget.total_used(tmp, "session:w1") == 1 == _hour_rows(tmp)
+    per_cycle = []
+    for i in range(5):
+        fake.calls.clear()
+        fake.pages = [[43 + i, 42, 41] + list(range(40, 22, -1))]
+        before = request_budget.total_used(tmp, "session:w1")
+        watch_cycle(env, fake)(lambda: None)
+        per_cycle.append((request_budget.total_used(tmp, "session:w1") - before, threads_fetched(fake).count("t-41")))
+    # cycle 1 of the loop: list + t-42 + t-43 + t-41 (first attempt) ; then each later cycle: list + the fresh thread (+ t-41 while attempts remain)
+    assert [t41 for _, t41 in per_cycle] == [1, 1, 1, 0, 0]                                 # exactly 3 attempts in total
+    assert [reads - t41 for reads, t41 in per_cycle][1:] == [2, 2, 2, 2]                    # list + fresh thread; the retry is the extra read when present
+    assert [reads for reads, _ in per_cycle][1:3] == [3, 3] and [reads for reads, _ in per_cycle][3:] == [2, 2]
+    assert request_budget.total_used(tmp, "session:w1") == _hour_rows(tmp)                  # the same reads are in the hourly / daily log
+    rate_limiter.configure(None)
+
+
+def test_a_retry_stops_at_the_session_read_cap_and_at_the_hourly_cap(env, monkeypatch):
+    from core import config
+    conn, site, tmp = env
+    fake = ReadingFlaky([list(range(40, 20, -1))])
+    fake.fail = {"t-41": 99}
+    rate_limiter.configure(tmp, scale=0.0, pilot_cap=100, cap_kind="session:w1")
+    watch_cycle(env, fake)(lambda: None)                                                     # 1 read
+    fake.pages = [[42, 41] + list(range(40, 21, -1))]
+    watch_cycle(env, fake)(lambda: None)                                                     # list + t-42 + t-41 (fails) = 3 reads -> 4
+    used = request_budget.total_used(tmp, "session:w1")
+    assert used == 4
+    # session cap: exactly used + 1 read left -> the list page takes it, the retry of t-41 must be refused
+    rate_limiter.configure(tmp, scale=0.0, pilot_cap=used + 1, cap_kind="session:w1")
+    fake.pages = [[42, 41] + list(range(40, 21, -1))]
+    with pytest.raises(request_budget.PilotCapReached):
+        watch_cycle(env, fake)(lambda: None)
+    assert request_budget.total_used(tmp, "session:w1") == used + 1                          # nothing above the cap was counted or fetched
+    # hourly cap: same story with the rolling budget
+    rate_limiter.configure(tmp, scale=0.0, pilot_cap=100, cap_kind="session:w1")
+    monkeypatch.setattr(config, "READ_MAX_PER_HOUR", _hour_rows(tmp) + 0)
+    with pytest.raises(request_budget.BudgetExhausted):
+        watch_cycle(env, fake)(lambda: None)
+    rate_limiter.configure(None)

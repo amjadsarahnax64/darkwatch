@@ -115,6 +115,51 @@ def _watch_numbers(db_path, session_id, since_epoch):
         conn.close()
 
 
+def cycle_range(args):
+    """(fewest, most) monitor cycles that fit in --minutes: the first one after 0..first_delay_max s, then one every interval +-jitter."""
+    interval = float(args.interval) if args.interval is not None else float(config.LIVE_INTERVAL_SECONDS)
+    first = float(args.first_delay_max) if args.first_delay_max is not None else float(config.MONITOR_RESTART_DELAY_MAX)
+    total = args.minutes * 60.0
+    fewest = 1 + max(0, int((total - first) // (interval * (1 + config.LIVE_JITTER))))
+    most = 1 + int(total // (interval * (1 - config.LIVE_JITTER)))
+    return fewest, most
+
+
+def plan_text(args, session_id, allow_relogin):
+    """The pre-run summary the owner confirms (printed before any request). Numbers: the limits come from the arguments / core.config; the read estimate is arithmetic on the code's cycle shape
+    (per cycle: 1 session check + `pages` list page(s) + 1 per thread fetched), NOT a measurement of --watch on the real site."""
+    fewest, most = cycle_range(args)
+    per_cycle = 1 + args.pages
+    base = fewest * per_cycle
+    top = most * per_cycle
+    mode = "WATCH" if args.watch else "SESSION"
+    rows = [f"=== {mode} PLAN (nothing has been requested yet) ===", f"session id: {session_id}",
+            f"duration: up to {args.minutes} min  | cycles expected: {fewest} to {most} (first one within {int(args.first_delay_max if args.first_delay_max is not None else config.MONITOR_RESTART_DELAY_MAX)} s, then every ~{int((args.interval if args.interval is not None else config.LIVE_INTERVAL_SECONDS) / 60)} min +-{int(config.LIVE_JITTER * 100)}%)",
+            f"leak cap: {args.leaks} new leaks stored (counted across cycles; reaching it ends the session)",
+            f"read cap: {args.reads} document reads (own counter; the hourly {config.READ_MAX_PER_HOUR} / daily {config.READ_MAX_PER_DAY} budget applies on top; every retry of a failed thread is a read)",
+            f"list pages per cycle: {args.pages}  | reads per cycle without new threads: {per_cycle} (session check + list)",
+            f"expected reads with NO new thread: {base} to {top}; each new thread adds 1 (a failed one is retried in a later cycle, 3 attempts at most); the cap above stops everything",
+            f"expected ledger lines: about {15 * base} to {15 * (top + args.leaks)} (about 15 per read, from the first session: 181 lines / 12 reads)",
+            f"re-login allowed: {allow_relogin} (0 = the session ends when the login expires)", "replies: locked (read + text analysis only)",
+            "tid guard: ON in --watch (a thread id not above the highest known one is skipped and counted; an assumption from our data, not a site guarantee)" if args.watch else "tid guard: not used (not --watch)",
+            "first --watch cycle: marks the newest rows as seen, fetches NO thread, stores nothing" if args.watch else "first cycle stores the newest threads at once",
+            "stop: Ctrl-C once (clean), or --minutes / --leaks / --reads, or any BLOCKED/KILL flag"]
+    return "\n".join(rows)
+
+
+def confirmed(args, input_fn=input, isatty=None):
+    """Real-site run: the owner confirms the plan. `--yes` skips the question; without a terminal and without `--yes` the answer is NO."""
+    if args.yes:
+        return True
+    tty = sys.stdin.isatty() if isatty is None else isatty
+    if not tty:
+        return False
+    try:
+        return input_fn("type yes to start: ").strip().lower() == "yes"
+    except EOFError:
+        return False
+
+
 def summary(args, data_dir, session_id, started, reason, exit_code):
     numbers = _db_numbers(args.db, session_id, started)
     docs = request_budget.total_used(data_dir, f"session:{session_id}")
@@ -156,6 +201,8 @@ def main(argv=None, runner=subprocess.run):
     ap.add_argument("--pages", type=int, default=config.SESSION_DEFAULTS["pages"])
     ap.add_argument("--watch", action="store_true", help="WATCH mode: cycle every ~30 min within --minutes; the first cycle only marks the newest rows as seen (no thread fetched), later cycles store only NEW threads; "
                                                           "the leak cap counts across cycles; every guard / cap is the same")
+    ap.add_argument("--plan", action="store_true", help="print the pre-run plan and what would be refused, then exit WITHOUT any request")
+    ap.add_argument("--yes", action="store_true", help="start the real-site run without the typed confirmation of the plan")
     ap.add_argument("--allow-relogin", type=int, default=0, help="REHEARSAL only: renewals allowed; on the real site the value signed into the session gate by the owner is used")
     ap.add_argument("--data-dir")
     ap.add_argument("--db")
@@ -176,11 +223,20 @@ def main(argv=None, runner=subprocess.run):
             args.base_url = os.environ.get(config.SITE_REAL_BASE_URL_ENV, "")
     info = None if args.rehearsal else site_guard.session_info(data_dir)
     session_id = info["session_id"] if info else ("rehearsal" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) if args.rehearsal else "none")
+    allow_now = int(info.get("allow_relogin", 0) or 0) if info else args.allow_relogin
     reasons = refusals(args, data_dir, session_id)
+    if args.watch or args.plan:
+        print(plan_text(args, session_id, allow_now))
+    if args.plan:
+        print("would be REFUSED: " + "; ".join(reasons) if reasons else "no refusal: the run would start (after the confirmation)")
+        return 2 if reasons else 0
     if reasons:
         print("SESSION REFUSED:")
         for r in reasons:
             print(" -", r)
+        return 2
+    if args.watch and not args.rehearsal and not confirmed(args):
+        print("NOT CONFIRMED: nothing was requested (the session gate stays open until it expires; close it with open_pilot_gate.py --session --close if you will not run). Use --yes or type yes at the prompt.")
         return 2
     cmd = [sys.executable, "tools/run_monitor.py", "--start", "--session", session_id, "--session-max-minutes", str(args.minutes), "--session-max-leaks", str(args.leaks),
            "--session-max-reads", str(args.reads), "--session-max-pages", str(args.pages), "--session-allow-relogin", str(int(info.get("allow_relogin", 0) or 0) if info else args.allow_relogin), "--db", args.db, "--data-dir", str(data_dir), "--base-url", args.base_url]

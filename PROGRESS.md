@@ -658,3 +658,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: full suite 1265 passed + 2 fakes fixed (17 pass); acceptance upto13 79/80, phase13 21/22 (G15 only)
 - Decisions: D-099
 - Next: owner answers 3 questions; STOP
+
+## [2026-10-25 00:35] Phase 13 -- owner order 2026-10-25: retry-read-cap tests, run_session --watch pre-
+- What: owner order 2026-10-25: retry-read-cap tests, run_session --watch pre-run plan (--plan, typed confirmation, --yes), SESSION_CHECKLIST section E
+- Files: tests/test_watch.py tests/test_session.py tools/run_session.py docs/SESSION_CHECKLIST.md
+- Tests: test_watch+test_session 57 passed
+- Decisions: D-100 pending auditor
+- Next: auditor (D-087) on checklist/plan, then full suite + acceptance

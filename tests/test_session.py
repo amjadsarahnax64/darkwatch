@@ -399,3 +399,58 @@ def test_the_preflight_command_and_run_session_stop_on_it(d, monkeypatch, capsys
     open_session(d)
     out = run_session.refusals(args_for(d, ("session_path", str(d / "none.json")), real=True), d, "s1")
     assert any("preflight:" in r and "no saved session file" in r for r in out)
+
+
+# ---- owner order 2026-10-25: pre-run plan for --watch, --plan, typed confirmation
+def _args(*flags):
+    import argparse
+    ns = argparse.Namespace(minutes=90, leaks=5, reads=40, pages=1, watch=True, interval=None, first_delay_max=None, yes=False, plan=False, allow_relogin=0)
+    for f in flags:
+        k, v = f.split("=")
+        setattr(ns, k, type(getattr(ns, k))(v) if not isinstance(getattr(ns, k), bool) else v == "True")
+    return ns
+
+
+def test_plan_text_states_minutes_cycles_caps_reads_and_relogin_for_90_minutes():
+    text = run_session.plan_text(_args(), "s1", 0)
+    assert run_session.cycle_range(_args()) == (3, 4)
+    for part in ("up to 90 min", "cycles expected: 3 to 4", "leak cap: 5", "read cap: 40", "expected reads with NO new thread: 6 to 8", "re-login allowed: 0", "replies: locked", "tid guard: ON", "fetches NO thread"):
+        assert part in text
+    assert "NOT a measurement" not in text and "nothing has been requested" in text
+
+
+def test_plan_text_changes_with_the_numbers():
+    text = run_session.plan_text(_args("minutes=60", "leaks=10", "reads=60", "pages=2"), "s2", 1)
+    assert run_session.cycle_range(_args("minutes=60")) == (2, 3)
+    assert "leak cap: 10" in text and "read cap: 60" in text and "re-login allowed: 1" in text and "reads per cycle without new threads: 3" in text
+
+
+def test_confirmation_needs_yes_flag_or_a_typed_yes_and_no_terminal_means_no():
+    assert run_session.confirmed(_args("yes=True")) is True
+    assert run_session.confirmed(_args(), input_fn=lambda _: "yes", isatty=True) is True
+    assert run_session.confirmed(_args(), input_fn=lambda _: "y", isatty=True) is False
+    assert run_session.confirmed(_args(), input_fn=lambda _: "yes", isatty=False) is False
+
+
+def test_plan_flag_prints_and_exits_without_running_anything(tmp_path, capsys):
+    def never(*a, **k):
+        raise AssertionError("the monitor must not start with --plan")
+    code = run_session.main(["--rehearsal", "--watch", "--plan", "--data-dir", str(tmp_path), "--db", str(tmp_path / "x.db"), "--minutes", "90", "--leaks", "5", "--reads", "40"], runner=never)
+    out = capsys.readouterr().out
+    assert "WATCH PLAN" in out and "cycles expected: 3 to 4" in out and code in (0, 2)
+    assert not list(tmp_path.glob("*.flag")) and not (tmp_path / "logs").exists()
+
+
+def test_real_watch_without_confirmation_stops_before_any_request(tmp_path, capsys, monkeypatch):
+    from core import site_guard
+    monkeypatch.setattr(site_guard, "real_host", lambda *a, **k: "x")
+    monkeypatch.setattr(site_guard, "session_info", lambda d: {"session_id": "s1", "allow_relogin": 0})
+    monkeypatch.setattr(run_session, "refusals", lambda *a, **k: [])
+    monkeypatch.setenv("SITE_REAL_BASE_URL", "https://real.example/")
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(""))           # not a terminal
+
+    def never(*a, **k):
+        raise AssertionError("the monitor must not start without the confirmation")
+    code = run_session.main(["--watch", "--data-dir", str(tmp_path), "--db", str(tmp_path / "x.db")], runner=never)
+    out = capsys.readouterr().out
+    assert code == 2 and "WATCH PLAN" in out and "NOT CONFIRMED" in out
