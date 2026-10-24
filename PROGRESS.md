@@ -616,3 +616,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: tests/test_session.py + tests/test_watchdog.py 24 passed; full suite next
 - Decisions: D-082 D-083 D-084 D-085
 - Next: full suite, acceptance --upto 13 and --phase 13, STOP
+
+## [2026-10-24 04:04] Phase 13 -- final gates after D-082..D-085
+- What: final gates after D-082..D-085
+- Files: docs/TESTING_EVIDENCE.md RESUME.md tests/
+- Tests: suite 1015 passed in 448.19 s; acceptance --upto 13 80/80; --phase 13 22/22
+- Decisions: none
+- Next: STOP, owner
