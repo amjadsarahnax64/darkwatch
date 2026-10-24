@@ -163,7 +163,7 @@ def login(path=None, *, base_url=None, data_dir=None, monitor=None, sel=None, he
                 sleep(RETRY_BACKOFF_S[0] * attempt)
     tried = min(max_attempts, MAX_LOGIN_ATTEMPTS)
     _alert(db_path, "script_stopped", f"auto login failed {tried} time(s) ({last_problem}); use login_manual.py", notify)
-    raise LoginNeedsManual(f"login failed after {tried} attempt(s) ({last_problem})")
+    raise LoginNeedsManual(f"login failed after {tried} attempts ({last_problem})")
 
 
 def ensure_session(path=None, **kwargs):

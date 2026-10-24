@@ -1,6 +1,7 @@
 # قائمة جلسة مراقبة بإشراف (بعد البايلوت) - بالعربي
 
 > الجلسة = **قراءة + تحليل نص فقط**، الردود مقفلة. تُشغَّل بـ`tools/run_session.py` وبوابتها **منفصلة** (`SESSION_GATE_OPEN.flag`)؛ `PILOT_DONE.flag` **ما بينحذف ولا بينلمس**.
+> **أول جلسة (اقتراح): جلسة أصغر** `--minutes 45 --leaks 5 --reads 40`، و**`--allow-relogin 0`** (الافتراضي): لا تجديد ولا دخول آلي؛ إذا انتهت الجلسة بتنتهي الجلسة بتنبيه. الجلسة المحفوظة لازم تكون موجودة وصالحة قبل البدء (الجلسة الإشرافية ما بتسجّل دخول لحالها بدون `--allow-relogin 1`). التجديد (D-086): `docs/AUTO_RELOGIN_PROPOSAL.md`.
 > الحدود (كلها بالكود، وسقوفها بـ`core/config.py`): مدة 60 دقيقة (أقصى 240)، تسريبات جديدة 10 (أقصى 50)، قراءات document 60 (أقصى 200)، صفحات قائمة لكل دورة 1 (أقصى 3). المصائد الفرعية (60 لكل صفحة، 3000 بالساعة) شغّالة دائماً.
 > للتحضير العام (نسخ احتياطي، الباتشات، `.env`، البروكسيات) استعمل **`docs/PILOT_CHECKLIST.md` الخطوات 1-12** كما هي؛ هون بس اللي بيختلف. كل الأوامر من `cd /home/Tesla/DarkWebProject/build_claude`.
 > إذا أي خطوة فشلت: **وقّف**، وشوف عمود "إذا فشل".
@@ -15,13 +16,13 @@
 | 5 | `.venv/bin/python tools/preflight_window.py --db data/darkwatch.db --data-dir data --session` | كل السطور OK/WARN وآخرها `READY` (سطر "PILOT_DONE.flag present ... not touched") | `FAIL`: صلّحه |
 | 6 | `bash ../scripts/site_lock.sh status` | `free` | محجوز/BLOCKED: لا تكمّل |
 | 7 | **تجربة جافة:** `.venv/bin/python tools/open_pilot_gate.py --session` | `[OK]` لكل البنود + `all checks green (dry run: nothing written; use --open)` (بيشغّل `acceptance --upto 13`: دقائق) | `[FAIL]`: صلّح؛ `GATE STAYS CLOSED` |
-| 8 | **افتح بوابة الجلسة (إنت بس):** `.venv/bin/python tools/open_pilot_gate.py --session --open` | `SESSION GATE OPEN: ... | session id: s2026...` (6 ساعات) | — |
+| 8 | **افتح بوابة الجلسة (إنت بس):** `.venv/bin/python tools/open_pilot_gate.py --session --open` (للجلسة الأولى بدون `--allow-relogin`؛ لاحقاً `--allow-relogin 1` بيسمح بتجديد واحد) | `SESSION GATE OPEN: ... | session id: s2026...` (6 ساعات) | — |
 | 9 | **بنافذة ثانية:** `.venv/bin/python tools/watchdog.py --db data/darkwatch.db` (أو `--once --dry-run` للتجربة) | سطر كل دقيقة `[ok]`/`[waiting]` | `[stale]` = المونيتور صامت (انظر ج) |
 
 ## ب) أثناء الجلسة
 | # | الأمر | المتوقع | إذا فشل |
 |---|---|---|---|
-| 10 | `.venv/bin/python tools/run_session.py` (أو مع حدود: `--minutes 45 --leaks 5 --reads 40`) | يطبع ledger ثم `session s...: up to 60 min...` ثم `monitor output: data/logs/session-<id>.log`؛ بيبقى شغّال لحد ما حد يوصل | `SESSION REFUSED:` + الأسباب: صلّح وأعد (لا بوابة/انتهت 6 س، ledger ناقص، فلاغ، قراءات مستعملة) |
+| 10 | `.venv/bin/python tools/run_session.py --minutes 45 --leaks 5 --reads 40` (الجلسة الأولى المقترحة) | يطبع ledger ثم `session s...: up to 60 min...` ثم `monitor output: data/logs/session-<id>.log`؛ بيبقى شغّال لحد ما حد يوصل | `SESSION REFUSED:` + الأسباب: صلّح وأعد (لا بوابة/انتهت 6 س، ledger ناقص، فلاغ، قراءات مستعملة) |
 | 11 | بنافذة ثالثة: `tail -f data/logs/session-<id>.log` و`.venv/bin/python tools/run_monitor.py --status --db data/darkwatch.db` | أسطر دورات المونيتور، وقراءات document بالزيادة | `cycle failed`: اقرأ السبب؛ 3 فشلات متتالية = توقف + تنبيه |
 | 12 | اللوحة `http://127.0.0.1:8090/monitor` | قراءات الجلسة، سطور الـledger = documents + فرعي (حوالي 15 لكل صفحة)، عدّاد المصائد | عدّاد مصائد > 0: عادي لو صفحة ثقيلة؛ كتير: وقّف وراجع |
 | 13 | **إيقاف نظيف:** Ctrl-C بنافذة `run_session` (مرة وحدة) | التحليل الجاري بينقطع بنظافة (`interrupted` بالـledger، والتسريب بالطابور مع ملاحظة بـ"Needs attention")، ثم الملخص | لا تضغط مرتين ولا `kill -9` إلا للضرورة: بعده البوابة بتضل مفتوحة (انظر ج) |
@@ -31,7 +32,8 @@
 |---|---|
 | `[stale]` من الـwatchdog + تنبيه Discord | افحص `tail data/logs/session-<id>.log`. إذا المونيتور مات (kill/كراش): `.venv/bin/python tools/open_pilot_gate.py --session --close` **لإغلاق البوابة**، وبعدين راجع. القاعدة تتحدث لحالها (الصف `running` بيصير `failed` stale عند التشغيل التالي) |
 | `BLOCKED.flag` / CAPTCHA / 403 / 429 | **توقف كامل**. ما تحذف الفلاغ قبل ما تفهم السبب. الجلسة بتنسكّر لحالها |
-| `session_expired` / انتهت جلسة الدخول | حالياً بتوقف الدورة بحظر كاذب محتمل (L5-11)؛ شوف `docs/AUTO_RELOGIN_PROPOSAL.md`. دخول يدوي: `scripts/login_manual.py` |
+| `session_expired` (انتهاء وسط الدورة) | تنبيه بدون `BLOCKED.flag`؛ الدورة بتنتهي والجلسة بتكمّل للدورة التالية، وهناك: مع `--allow-relogin 0` بتنتهي الجلسة (`stopped: the session expired and may not be renewed`)؛ دخول يدوي: `scripts/login_manual.py` ثم جلسة جديدة. الانتهاء الثاني بنفس الجلسة = حظر (قاعدة التصنيف) |
+| فشل التجديد (2FA / CAPTCHA / كلمة سر مرفوضة / شبكة) | توقف كامل بدون محاولة ثانية (`session renewal failed`)؛ الجلسة المحفوظة القديمة ما انلمست (نسخ `.bak-*` بجانبها 0600 لو تم تبديل) |
 | وصلت حدّاً (`finished: session complete` / `قراءات document N/N` / المدة) | طبيعي: الملخص بيطبع الأرقام وبيكتب `SESSION_DONE.flag` |
 | ما انكتب الملخص / فشل `SESSION_DONE.flag` | `.venv/bin/python tools/open_pilot_gate.py --session --close` |
 
