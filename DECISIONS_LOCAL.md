@@ -614,3 +614,4 @@ Template:
 
 ### D-101 [2026-10-25] OWNER: typed confirmation for EVERY real session; real-host --interval minimum 1200 s
 - `run_session.py`: plan printed + `type yes` (or `--yes`) for every non-rehearsal session; `--interval` < `config.REAL_MIN_INTERVAL_S` (1200) is refused by `refusals()` and by `run_monitor.cmd_start` against any non-loopback host; mock/rehearsal exempt; default stays 1800 s +-20%. Tests in tests/test_session.py (4). SESSION_CHECKLIST section E rewritten with the three-terminal order W1-W7.
+- D-101 audit (e7013a4): 0 CRIT/0 HIGH/2 MED/4 LOW. Fixed: nan interval, W6 log wording, doc states the jitter (-20% => gaps down to 960 s with base 1200), known gap (run_monitor --session direct / run_pilot have no typed confirmation) documented. OWNER QUESTIONS: floor 1200 or 1500 once jitter counts; enforce the confirmation inside the signed gate / run_monitor; run_pilot also asks yes.

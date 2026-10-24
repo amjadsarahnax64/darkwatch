@@ -58,7 +58,7 @@
 > الخطوات 1-6 من القسم (أ) كما هي (git نظيف، فلاغات، backup، `preflight_window.py --session`، `site_lock`). **الجلسة المحفوظة لازم تكون صالحة** (`--allow-relogin 0`).
 
 ## الأوامر بالترتيب (3 نوافذ terminal، كلها من `cd /home/Tesla/DarkWebProject/build_claude`)
-> **التأكيد بـ`yes` (D-101) بيطبَّق على كل جلسة حقيقية (`--watch` وغير `--watch`)**، والـ`--interval` بالتشغيل الحقيقي ما بينزل عن **1200 ثانية** (الافتراضي 1800 ±20%). الـrehearsal على الـmock معفي من الاثنين.
+> **التأكيد بـ`yes` (D-101) بيطبَّق على كل جلسة بتبدأها `tools/run_session.py` (`--watch` وغير `--watch`)**. ثغرة معروفة: لو شغّلت `tools/run_monitor.py --start --session <id>` مباشرة ما في تأكيد (البوابة الموقّعة لسا مطلوبة)؛ و`tools/run_pilot.py` ما إله تأكيد (البايلوت منتهي: `PILOT_DONE.flag`). استعمل `run_session.py` فقط، والـ`--interval` بالتشغيل الحقيقي ما بينزل عن **1200 ثانية كقيمة أساس** (الافتراضي 1800 ±20% = 1440-2160 ث). **انتبه:** الـjitter −20% يعني مع `--interval 1200` الفاصل الفعلي ممكن ينزل لحد 960 ث؛ الحد مفروض على القيمة الأساس مش على كل فاصل. الـrehearsal على الـmock معفي من الاثنين.
 
 | # | أي نافذة | الأمر | شو بيظهر / المتوقع |
 |---|---|---|---|
@@ -67,7 +67,7 @@
 | W3 | **نافذة 2** | `.venv/bin/python tools/watchdog.py --db data/darkwatch.db` | سطر كل دقيقة `[ok]`/`[waiting]`؛ `[stale]` = المونيتور صامت |
 | W4 | نافذة 1 | `.venv/bin/python tools/run_session.py --watch --minutes 90 --leaks 5 --reads 40 --plan` | يطبع الخطة (دقائق، دورات 3-4، سقف 5، قراءات 40، 6-8 قراءات متوقعة، relogin 0، ردود مقفلة) ثم `no refusal: the run would start (after the typed confirmation)`؛ أو `would be REFUSED: ...` فتصلّح. **ولا طلب** |
 | W5 | نافذة 1 | `.venv/bin/python tools/run_session.py --watch --minutes 90 --leaks 5 --reads 40` | يعيد طباعة الخطة وبيسأل `type yes to start:`. اكتب `yes` فقط إذا الأرقام مناسبة؛ غير هيك `NOT CONFIRMED` وما بيصير ولا طلب. بعد yes: `WATCH session s...: ...` ثم `monitor output: data/logs/session-<id>.log` وبيضل شغّال |
-| W6 | **نافذة 3** | `tail -f data/logs/session-<id>.log` (الـid من W5) ، وأحياناً `.venv/bin/python tools/run_monitor.py --status --db data/darkwatch.db` | أسطر الدورات (`cycle ok:` فيها `retrying`)، سطر `darkwatch.watch` لو الحارس تخطى شي؛ الدورة الأولى `watch: baseline` (مفيش thread) |
+| W6 | **نافذة 3** | `tail -f data/logs/session-<id>.log` (الـid من W5) ، وأحياناً `.venv/bin/python tools/run_monitor.py --status --db data/darkwatch.db` | أسطر الدورات (`cycle ok:` فيها `retrying`)، سطر `darkwatch.watch` لو الحارس تخطى شي؛ الدورة الأولى سطر `cycle ok:` فيه JSON `"watch": "baseline"` و`marked_seen` (مفيش thread) |
 | W7 | نافذة 1 | **Ctrl-C مرة وحدة** إذا بدك توقف مبكراً (أو انتظر النهاية الطبيعية) | الملخص العربي ثم إغلاق البوابة؛ بعدها افحص حسب "شو تتأكد منه بعد الجلسة" |
 
 ## السقوف المقترحة ولماذا

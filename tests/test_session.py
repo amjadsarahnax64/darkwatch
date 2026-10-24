@@ -521,3 +521,16 @@ def test_run_monitor_refuses_a_short_interval_against_a_real_host_but_not_the_mo
     assert run_monitor.main([*base, "--base-url", "https://real.example/", "--interval", "600"]) == 2
     assert "below the real-site minimum 1200" in capsys.readouterr().out
     assert config.REAL_MIN_INTERVAL_S == 1200 and config.LIVE_INTERVAL_SECONDS == 1800
+
+
+def test_interval_floor_covers_background_pilot_and_nan_and_exempts_the_mock(tmp_path, capsys):
+    import argparse
+    from tools import run_monitor
+    for extra in (["--background"], ["--pilot"], []):
+        assert run_monitor.main(["--start", *extra, "--db", str(tmp_path / "m.db"), "--data-dir", str(tmp_path), "--base-url", "https://real.example/", "--interval", "600"]) == 2
+        assert "below the real-site minimum" in capsys.readouterr().out
+    assert run_monitor.main(["--start", "--db", str(tmp_path / "m.db"), "--data-dir", str(tmp_path), "--base-url", "https://real.example/", "--interval", "nan"]) == 2
+    assert "below the real-site minimum" in capsys.readouterr().out
+    args = argparse.Namespace(rehearsal=False, minutes=60, leaks=10, reads=60, pages=1, base_url="https://real.example/", interval=float("nan"), session_path=None, db=str(tmp_path / "d.db"), watch=False)
+    from tools import run_session as rs
+    assert any("minimum" in r for r in rs.refusals(args, tmp_path, "s1"))

@@ -56,7 +56,7 @@ def refusals(args, data_dir, session_id):
             out.append(f"{exc} - run tools/backfill_real_site_ledger.py first")
         else:
             print(f"(rehearsal) {exc}")
-    if real and getattr(args, "interval", None) is not None and args.interval < config.REAL_MIN_INTERVAL_S:
+    if real and getattr(args, "interval", None) is not None and not (args.interval >= config.REAL_MIN_INTERVAL_S):
         out.append(f"--interval {args.interval:g} s is below the real-site minimum {config.REAL_MIN_INTERVAL_S} s (core/config.py REAL_MIN_INTERVAL_S)")
     if real:
         info = site_guard.session_info(data_dir)

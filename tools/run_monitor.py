@@ -185,7 +185,7 @@ def process_new_factory(args, data_dir):
 
 def cmd_start(args):
     data_dir = Path(args.data_dir)
-    if args.interval is not None and args.interval < config.REAL_MIN_INTERVAL_S and not site_guard.is_loopback_host(urlparse(args.base_url).hostname):
+    if args.interval is not None and not (args.interval >= config.REAL_MIN_INTERVAL_S) and not site_guard.is_loopback_host(urlparse(args.base_url).hostname):
         print(f"REFUSED: --interval {args.interval:g} s is below the real-site minimum {config.REAL_MIN_INTERVAL_S} s (core/config.py REAL_MIN_INTERVAL_S)")
         return 2
     if args.background:
