@@ -374,6 +374,15 @@ def ledger_breakdown(data_dir=None, phase=None):
             "tripwires": sum(1 for r in rows if r.get("event") == "tripwire")}
 
 
+def last_session(data_dir=None):
+    """The content of SESSION_DONE.flag (session id, closed_at, reason, numbers) or None."""
+    try:
+        done = json.loads((_base(data_dir) / SESSION_DONE_FLAG).read_text(encoding="utf-8"))
+        return done if isinstance(done, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 def real_site_summary(data_dir=None):
     """D-077 (Monitor page): the real-site contact numbers, each named for what it is. Never raises (a missing ledger gives available=False).
     historical = the phase-6 contacts of 2026-10-17; requests = every other ledger request line; documents = the pilot's DOCUMENT reads (the counter the caps use);

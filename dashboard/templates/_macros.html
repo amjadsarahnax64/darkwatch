@@ -1,4 +1,4 @@
-{% macro leak_link(id, title) %}<a href="{{ url_for('leak_detail', leak_id=id) }}" dir="auto">{{ title or ('leak #' ~ id) }}</a>{% endmacro %}
+{% macro leak_link(id, title) %}<a href="{{ url_for('leak_detail', leak_id=id) }}" dir="auto">{{ pii(title) or ('leak #' ~ id) }}</a>{% endmacro %}
 {% macro state_badge(state) %}<span class="badge state-{{ state }}">{{ state }}</span>{% endmacro %}
 {% macro state_form(alert, csrf) %}
 <form method="post" action="{{ url_for('alert_state', alert_id=alert['id']) }}" class="inline">

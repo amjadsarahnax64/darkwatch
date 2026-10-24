@@ -73,12 +73,19 @@ def cmd_status(args):
         p_leaks, p_reads, p_done = pilot_state(args, data_dir)
         if p_leaks or p_reads or p_done:
             print(f"pilot: {p_leaks}/{config.PILOT_MAX_LEAKS} leaks, {p_reads}/{config.PILOT_MAX_REQUESTS} reads" + (" - FINISHED" if p_done else ""))
-        real_n, real_last = request_budget.count_real(data_dir)
-        print(f"requests to a REAL (non-loopback) host recorded by the site layer: {real_n}"
-              + (" - must be 0 before the pilot gate is opened" if real_n else " (none)"))
+        real = site_guard.real_site_summary(data_dir)
+        if real["available"]:
+            print(f"real-site contacts: {real['historical']} historical (phase 6) + pilot/session document reads {real['pilot_documents']}/{real['pilot_cap']} (pilot counter) ; "
+                  f"ledger lines since then {real['requests']} = {real['documents']} document + {real['subresources']} sub-resource ({'inferred' if real['inferred'] else 'typed'}), tripwires {real['tripwires']}")
+        else:
+            real_n, _real_last = request_budget.count_real(data_dir)
+            print(f"requests to a REAL (non-loopback) host recorded by the site layer: {real_n} (ledger unavailable)")
         by_type = request_budget.count_real_by_type(data_dir)
         if by_type:
             print(f"  by resource type: {by_type} (document reads are the unit of the caps; the rest are sub-resources a browser loads with a page)")
+        last = site_guard.last_session(data_dir)
+        if last:
+            print(f"last supervised session: {last.get('session_id')} closed {last.get('closed_at')} - {str(last.get('reason'))[:100]} - {last.get('summary')}")
     flag = scheduler.scan_flags(data_dir)
     if flag:
         print("STOP FLAG PRESENT:", flag)

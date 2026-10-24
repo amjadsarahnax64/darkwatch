@@ -5,12 +5,12 @@
 <section id="palestine-alerts"><h3>Palestine alerts</h3>
 {{ m.pager(pg_pal, 'alerts', selected) }}
 {% if palestine %}<table><tr><th>#</th><th>severity</th><th>state</th><th>message</th><th>leak</th><th>created</th><th>review</th></tr>
-{% for a in palestine %}<tr class="sev-{{ a.severity }}"><td>{{ a.id }}</td><td>{{ a.severity }}</td><td>{{ m.state_badge(a.state) }}</td><td dir="auto">{{ a.message }}{% if hidden_ph(a.leak_description, a.leak_status) %} <strong>PARTIAL: from title/visible text only, content hidden</strong>{% endif %}</td>
+{% for a in palestine %}<tr class="sev-{{ a.severity }}"><td>{{ a.id }}</td><td>{{ a.severity }}</td><td>{{ m.state_badge(a.state) }}</td><td dir="auto">{{ pii(a.message) }}{% if hidden_ph(a.leak_description, a.leak_status) %} <strong>PARTIAL: from title/visible text only, content hidden</strong>{% endif %}</td>
 <td>{% if a.leak_id %}{{ m.leak_link(a.leak_id, a.leak_title) }}{% endif %}</td><td>{{ a.created_at }}</td><td>{{ m.state_form(a, csrf) }}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">None.</p>{% endif %}</section>
 <section id="system-alerts"><h3>System alerts</h3>
 {{ m.pager(pg_sys, 'alerts', selected) }}
 {% if system %}<table><tr><th>#</th><th>type</th><th>severity</th><th>state</th><th>message</th><th>created</th><th>review</th></tr>
-{% for a in system %}<tr><td>{{ a.id }}</td><td>{{ a.alert_type }}</td><td>{{ a.severity }}</td><td>{{ m.state_badge(a.state) }}</td><td dir="auto">{{ a.message }}</td><td>{{ a.created_at }}</td><td>{{ m.state_form(a, csrf) }}</td></tr>{% endfor %}</table>
+{% for a in system %}<tr><td>{{ a.id }}</td><td>{{ a.alert_type }}</td><td>{{ a.severity }}</td><td>{{ m.state_badge(a.state) }}</td><td dir="auto">{{ pii(a.message) }}</td><td>{{ a.created_at }}</td><td>{{ m.state_form(a, csrf) }}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">None.</p>{% endif %}</section>
 {% endblock %}

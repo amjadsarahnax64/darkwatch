@@ -5,6 +5,7 @@ import re
 
 CATEGORIES = ("data_leak", "data_breach", "credentials", "financial_data", "identity_documents", "personal_data", "educational_data", "healthcare_data", "data_broker",
               "service_advertisement", "hidden_content_only", "other")
+NON_LEAK = frozenset({"service_advertisement"})        # D-094: a post that is not a leak of data (an ad for a service / tool) never enters the reply queue
 _RULES = (          # first match wins; checked on the slug (lower case, words joined by _)
     (r"hidden_content", "hidden_content_only"),
     (r"advert|promo|services?_(offer|for_sale)|selling_(tool|access)|for_sale_tool|tutorial", "service_advertisement"),
@@ -32,3 +33,7 @@ def normalize(raw):
         if re.search(pattern, s):
             return value
     return "other"
+
+
+def is_non_leak(raw):
+    return normalize(raw) in NON_LEAK

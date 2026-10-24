@@ -11,7 +11,9 @@ Thresholds are PROPOSED (spec OPEN-8, not confirmed by the owner), modelled on t
   timeout       3      2 min
   connection    3      2 min
   other         5      5 min
-Empty / refused replies are never charged (a content problem is not an outage).
+  empty         3      2 min    (HTTP 200 with no usable content; D-094: recorded, so a model that keeps answering nothing shows up and is skipped for 2 min after 3 in a row;
+                                 a success resets it, so one refused item never sidelines a working model)
+A reply that is unusable only for ONE item (invalid JSON for that item) is still not charged.
 """
 import logging
 import time
@@ -24,7 +26,7 @@ RATE_LIMIT_STEPS = (30, 60, 120, 180)      # D-066 (owner): progressive cooldown
 
 POLICY = {  # kind: (strikes, cooldown seconds)
     "not_found": (2, 1800), "payment": (3, 1800), "rate_limit": (1, 30),
-    "server": (3, 120), "timeout": (3, 120), "connection": (3, 120), "other": (5, 300),
+    "server": (3, 120), "timeout": (3, 120), "connection": (3, 120), "empty": (3, 120), "other": (5, 300),
 }
 
 

@@ -241,7 +241,8 @@ def call_llm(model, messages, max_tokens=1000, *, sensitive=True, chain=None, tr
                 return out
             except model_ledger.ModelCallCapReached as exc:    # the per-session cap of real calls is used up: nothing more is sent to any model of this proxy
                 raise LLMUnavailableError(str(exc)) from None
-            except EmptyReply as exc:  # not an outage: no health charge, no point retrying quickly
+            except EmptyReply as exc:  # no point retrying quickly; D-094: RECORDED in model_health (kind `empty`: 3 in a row = 2 minutes out), a success resets it
+                health.record_failure(name, "empty", "empty_reply")
                 errors.append(f"{name}: {exc}")
                 break
             except requests.RequestException as exc:

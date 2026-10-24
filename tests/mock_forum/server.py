@@ -262,6 +262,10 @@ def create_app(username="mockuser", credential="mock-credential-1"):
     def out_second():
         return redirect(request.args.get("to", "http://localhost:8765/heavy?scripts=1"))
 
+    @app.get("/listredir")
+    def list_redirect():                  # the list page behind a redirect hop (like a canonical-URL redirect)
+        return redirect(f"/Forum-Databases?page={request.args.get('page', 1)}")
+
     @app.get("/rel/start")
     def rel_start():                      # a RELATIVE Location (no leading slash)
         return make_response("", 302, {"Location": "next"})

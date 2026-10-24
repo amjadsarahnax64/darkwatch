@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% import "_macros.html" as m %}{% block title %}leak {{ leak.id }}{% endblock %}
 {% block body %}
-<h2 dir="auto">{{ leak.title or ('leak #' ~ leak.id) }}</h2>
+<h2 dir="auto">{{ pii(leak.title) or ('leak #' ~ leak.id) }}</h2>{% if pii_on() %}<p class="muted">Personal data (e-mails, phones, cards, passwords) is masked on this page; the raw text stays in the database. <a href="{{ url_for('leak_detail', leak_id=leak.id) }}?raw=1">show raw</a></p>{% else %}<p class="muted">RAW view (not masked). <a href="{{ url_for('leak_detail', leak_id=leak.id) }}">mask again</a></p>{% endif %}
 <table class="kv">
 <tr><td>id / source id</td><td>{{ leak.id }} / {{ leak.external_id }}</td></tr>
 <tr><td>author</td><td dir="auto">{{ leak.actor }}</td></tr>
@@ -8,13 +8,13 @@
 <tr><td>origin</td><td>{{ leak.origin }}</td></tr>
 <tr><td>reply status</td><td>{{ leak.hidden_content_status }} {% if leak.reply_layer %}(layer: {{ leak.reply_layer }}){% endif %}{% if hidden_ph(leak.description, leak.hidden_content_status) %} <strong>hidden content (needs reply to reveal)</strong>: the site shows only a notice; nothing was analysed by a model{% endif %}</td></tr>
 <tr><td>source page (plain text, not a link)</td><td dir="ltr"><code>{{ leak.raw_url }}</code></td></tr>
-<tr><td>download link (plain text, never opened)</td><td dir="ltr"><code>{{ leak.download_link }}</code></td></tr>
-{% if leak.needs_manual_attention %}<tr><td>needs attention</td><td dir="auto">{{ leak.reply_note }}</td></tr>{% endif %}
+<tr><td>download link (plain text, never opened)</td><td dir="ltr">{% if download_shown %}<code>{{ pii(download_shown) }}</code>{% else %}<span class="muted">none identified (no file-host link and no link after a "download" cue)</span>{% endif %}</td></tr>
+{% if leak.needs_manual_attention %}<tr><td>needs attention</td><td dir="auto">{{ pii(leak.reply_note) }}</td></tr>{% endif %}
 </table>
-<h3>Text</h3><pre dir="auto">{{ leak.description }}</pre>
-{% if raw and raw.hidden_body_text_raw %}<h3>Hidden content (revealed)</h3><pre dir="auto">{{ raw.hidden_body_text_raw }}</pre>{% endif %}
+<h3>Text</h3><pre dir="auto">{{ pii(leak.description) }}</pre>
+{% if raw and raw.hidden_body_text_raw %}<h3>Hidden content (revealed)</h3><pre dir="auto">{{ pii(raw.hidden_body_text_raw) }}</pre>{% endif %}
 <h3>Links found (quarantined, plain text only)</h3>
-{% if links %}<ul>{% for l in links %}<li dir="ltr"><code>{{ l.url }}</code> ({{ l.found_in }}{% if l.verdict %}, verdict: {{ l.verdict }}{% endif %}{% if l.review_reason %}, {{ l.review_reason }}: never benign, manual review{% endif %})</li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
+{% if links %}<ul>{% for l in links %}<li dir="ltr"><code>{{ pii(url_clean(l.url)) }}</code> ({{ l.found_in }}{% if l.verdict %}, verdict: {{ l.verdict }}{% endif %}{% if l.review_reason %}, {{ l.review_reason }}: never benign, manual review{% endif %})</li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
 <h3>Images found (URLs as text, never fetched)</h3>
 {% if images %}<ul>{% for i in images %}<li dir="ltr"><code>{{ i }}</code></li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
 <h3>Analyses</h3>
@@ -22,19 +22,19 @@
 {% for a in analyses %}<table class="kv analysis"><tr><td>pass</td><td>{{ a.pass_type }} ({{ a.analyzed_at }}, model <span dir="ltr">{{ a.model_used }}</span>)</td></tr>
 <tr><td>geo</td><td>{{ a.geo_classification }} (Palestine confidence {% if a.palestine_confidence is none %}n/a (partial: the hidden content was not seen){% else %}{{ a.palestine_confidence }}{% if is_partial_summary(a.summary) %} (partial: visible part only){% endif %}{% endif %}, Israel signal {{ a.israel_signal_flag }})</td></tr>
 <tr><td>category / severity</td><td dir="auto">{{ a.category }} / {{ a.severity_score }}</td></tr>
-<tr><td>summary</td><td dir="auto">{{ a.summary }}</td></tr>
-<tr><td>reasoning</td><td dir="auto">{{ a.palestine_reasoning }}</td></tr>
-<tr><td>evidence (quote)</td><td dir="auto">{{ a.evidence }}</td></tr>
-<tr><td>companies / countries / data types</td><td dir="auto">{{ a.companies_mentioned }} / {{ a.countries }} / {{ a.data_types }}</td></tr>
+<tr><td>summary</td><td dir="auto">{{ pii(a.summary) }}</td></tr>
+<tr><td>reasoning</td><td dir="auto">{{ pii(a.palestine_reasoning) }}</td></tr>
+<tr><td>evidence (quote)</td><td dir="auto">{{ pii(a.evidence) }}</td></tr>
+<tr><td>companies / countries / data types</td><td dir="auto">{{ pii(a.companies_mentioned) }} / {{ a.countries }} / {{ a.data_types }}</td></tr>
 <tr><td>watchlist matches</td><td dir="auto">{{ a.matched_watchlist_terms }}</td></tr></table>
 {% else %}<p class="muted">Not analysed yet.</p>{% endfor %}
 {% if deep %}<h3>Palestine deep analysis</h3><table class="kv">
-<tr><td>cause</td><td dir="auto">{{ deep.cause_analysis }}</td></tr><tr><td>impact</td><td dir="auto">{{ deep.impact_analysis }}</td></tr>
-<tr><td>affected entities</td><td>{% for e in entities %}<span dir="auto">{{ e.name }}</span> ({{ e.type }}, {{ e.country }}){% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
-<tr><td>evidence (quote)</td><td dir="auto">{{ evidence }}</td></tr></table>{% endif %}
+<tr><td>cause</td><td dir="auto">{{ pii(deep.cause_analysis) }}</td></tr><tr><td>impact</td><td dir="auto">{{ pii(deep.impact_analysis) }}</td></tr>
+<tr><td>affected entities</td><td>{% for e in entities %}<span dir="auto">{{ pii(e.name) }}</span> ({{ e.type }}, {{ e.country }}){% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
+<tr><td>evidence (quote)</td><td dir="auto">{{ pii(evidence) }}</td></tr></table>{% endif %}
 <h3>Alerts</h3>
-{% for a in alerts %}<p>{{ a.alert_type }} / {{ a.severity }} / {{ m.state_badge(a.state) }} - <span dir="auto">{{ a.message }}</span> {{ m.state_form(a, csrf) }}</p>{% else %}<p class="muted">None.</p>{% endfor %}
+{% for a in alerts %}<p>{{ a.alert_type }} / {{ a.severity }} / {{ m.state_badge(a.state) }} - <span dir="auto">{{ pii(a.message) }}</span> {{ m.state_form(a, csrf) }}</p>{% else %}<p class="muted">None.</p>{% endfor %}
 <h3>Replies sent</h3>
-{% if interactions %}<ul>{% for i in interactions %}<li>{{ i.performed_at }} - {{ i.status }} - <span dir="auto">{{ i.reply_variant }}</span></li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
-{% if ambiguous %}<h3>Geo review entries</h3><ul>{% for g in ambiguous %}<li>{{ g.source }}: <span dir="auto">{{ g.evidence }}</span></li>{% endfor %}</ul>{% endif %}
+{% if interactions %}<ul>{% for i in interactions %}<li>{{ i.performed_at }} - {{ i.status }} - <span dir="auto">{{ pii(i.reply_variant) }}</span></li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
+{% if ambiguous %}<h3>Geo review entries</h3><ul>{% for g in ambiguous %}<li>{{ g.source }}: <span dir="auto">{{ pii(g.evidence) }}</span></li>{% endfor %}</ul>{% endif %}
 {% endblock %}

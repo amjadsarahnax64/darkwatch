@@ -187,3 +187,74 @@ def test_restarting_a_watch_session_without_the_flag_is_refused(tmp_path):
     out = subprocess.run([sys.executable, "tools/run_monitor.py", "--start", "--session", "wX", "--db", str(path), "--data-dir", str(tmp_path), "--no-analysis"],
                          cwd=config.ROOT, env=env_, capture_output=True, text=True, timeout=120)
     assert out.returncode == 2 and "was started with --watch" in out.stdout
+
+
+# ---- the two gaps the audit named (D-094)
+def test_a_session_time_up_at_the_baseline_persists_nothing_and_the_next_cycle_baselines_again(env):
+    conn, site, tmp = env
+    fake = FakeSite([list(range(20, 0, -1))])
+
+    def time_up():
+        raise live_monitor.SessionTimeUp("session time limit reached")
+    with pytest.raises(live_monitor.SessionTimeUp):
+        cycle_for(env, fake)(time_up)
+    assert checkpoints.get(conn, "watch_seen:w1") is None and threads_fetched(fake) == [] and runs(conn)[0]["status"] == "failed"
+    assert "SessionTimeUp" in runs(conn)[0]["error_log"]
+    summary = cycle_for(env, fake)(lambda: None)                       # a later cycle of the same session: a complete baseline
+    assert summary["watch"] == "baseline" and summary["marked_seen"] == 20
+
+
+def test_a_multi_page_watch_cycle_fetches_every_new_thread_across_pages_and_none_of_the_seen_ones(env):
+    conn, site, tmp = env
+    fake = FakeSite([list(range(40, 20, -1)), list(range(20, 0, -1))])           # page 1 = t-40..t-21, page 2 = t-20..t-1
+    limits = {"max_leaks": 40, "max_pages": 2, "baseline": 0, "id": "w1", "watch": True}
+    make = lambda: make_cycle(conn, site, fake.list_source, fake.thread_source, data_dir=tmp, session=limits)      # noqa: E731
+    make()(lambda: None)                                                             # baseline: page 1 only (20 ids)
+    fake.calls.clear()
+    fake.pages = [list(range(65, 45, -1)), list(range(45, 25, -1))]                  # 25 threads arrived: t-41..t-65 (page 2 still holds t-41..t-45 as new and t-40..t-26 as seen)
+    summary = make()(lambda: None)
+    fetched = sorted(int(t.split("-")[1]) for t in threads_fetched(fake))
+    assert fetched == list(range(41, 66)) and summary["live_new"] == 25 and summary["live_pages"] == 2
+    assert not [t for t in threads_fetched(fake) if int(t.split("-")[1]) <= 40]       # nothing that was marked seen (or older) was fetched
+
+
+@pytest.fixture
+def real_chromium_watch(site, mock, monkeypatch):
+    from core import config
+    monkeypatch.setattr(site_guard, "is_loopback_host", lambda host: False)
+    monkeypatch.setattr(site_guard, "real_host", lambda: "127.0.0.1")
+    monkeypatch.setattr(site_guard, "_ACTIVE_SESSION", None)
+    monkeypatch.setenv("DARKWATCH_LEDGER_PHASE", "session:wr")
+    site_guard.write_signed_flag(site, site_guard.SESSION_GATE_FLAG, {"session_id": "wr"})
+    site_guard.activate_session("wr")
+    requests.post(mock.base_url + "/__mock/control", json={"reset_log": True, "offset": 0, "total_pages": 1}, timeout=5)
+    rate_limiter.configure(site, scale=0.0, pilot_cap=60, cap_kind="session:wr")
+    yield site, mock
+    rate_limiter.configure(None)
+    requests.post(mock.base_url + "/__mock/control", json={"offset": 0, "mode": "normal", "total_pages": 3}, timeout=5)
+
+
+def test_a_baseline_whose_list_page_sits_behind_a_redirect_hop_is_one_read_and_still_complete(real_chromium_watch, tmp_path):
+    from adapters.darkforums import auth
+    from core import block_detector, fetch
+    from tools import run_backfill
+    site, mock = real_chromium_watch
+    session_path = str(site / "s.json")
+    auth.login(session_path, data_dir=site, notify=lambda m: None)
+    path = tmp_path / "wb.db"
+    db.init_db(path)
+    conn = db.connect(path)
+    site_id = dedup.ensure_site(conn)
+    monitor = block_detector.BlockMonitor(data_dir=site, detector=block_detector.BlockDetector(status_streak_limit=0))
+    used_before = request_budget.total_used(site, "session:wr")
+    with fetch.BrowserSession(session_path) as session:
+        list_source, thread_source = run_backfill.make_sources(session, mock.base_url, "/listredir", data_dir=site, monitor=monitor)
+        result = live_monitor.run_cycle(conn, site_id, list_source, thread_source, baseline_key="watch_seen:wr", guard=lambda: None)
+    assert result.new_found == 20 and len(json.loads(checkpoints.get(conn, "watch_seen:wr"))) == 20
+    assert request_budget.total_used(site, "session:wr") - used_before == 1               # the redirect hop is part of ONE read
+    log = requests.get(mock.base_url + "/__mock/state", timeout=5).json()["log"]
+    assert ["GET", "/listredir?page=1"] in [list(x) for x in log] and ["GET", "/Forum-Databases?page=1"] in [list(x) for x in log]
+    assert not [p for m, p in log if p.startswith("/Thread-Synthetic-")]                  # no thread fetched by the baseline
+    docs = [r for r in site_guard.ledger_read(site) if r["event"] == "request" and r.get("resource_type") == "document" and r.get("phase") == "session:wr"]
+    assert len(docs) >= 2
+    conn.close()

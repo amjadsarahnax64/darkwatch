@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from core import alert_states, backfill_eta, block_detector, checkpoints, config, db, hidden_placeholder, request_budget, reply_variants, scheduler, site_guard
+from core import pii_mask, urltext, model_ledger, alert_states, backfill_eta, block_detector, checkpoints, config, db, hidden_placeholder, request_budget, reply_variants, scheduler, site_guard
 from adapters.darkforums import reply, selectors
 
 PAGE_SIZE = 50
@@ -38,6 +38,9 @@ def create_app(db_path=None, data_dir=None, port=None):
     app.config["CSRF_SECRET"] = secrets.token_bytes(32)
     app.config["EXPECTED_PORT"] = port
     app.jinja_env.autoescape = True
+    app.jinja_env.globals["pii"] = lambda text: pii_mask.mask(text) if pii_mask.enabled(request.args.get("raw") == "1") else text      # D-094: real personal data is masked on screen by default (?raw=1 shows it)
+    app.jinja_env.globals["pii_on"] = lambda: pii_mask.enabled(request.args.get("raw") == "1")
+    app.jinja_env.globals["url_clean"] = urltext.clean_for_display
     app.jinja_env.globals["is_partial_summary"] = hidden_placeholder.is_partial_summary
     app.jinja_env.globals["hidden_ph"] = lambda text, status: status != "revealed" and hidden_placeholder.detect(text)    # D-077: the site's placeholder is still the only text
     app.jinja_env.finalize = lambda value: value.replace("\x00", "") if isinstance(value, str) else value  # no raw NUL bytes in the HTML
@@ -123,6 +126,16 @@ def create_app(db_path=None, data_dir=None, port=None):
             system_open = one("SELECT COUNT(*) FROM alerts WHERE alert_type != 'palestine_leak' AND state = 'new'")
             backfill = {"last_page": checkpoints.get(c, "backfill_list_last_page", "-")}
             health = [dict(r) for r in c.execute("SELECT model, status, consecutive_failures, last_error FROM model_health ORDER BY model")]
+        try:                       # D-094 (D): the ledger's LAST real call of every model next to the health table, and the chain models that have no health row yet
+            ledger_last = model_ledger.last_outcomes(app.config["DATA_DIR"])
+        except Exception:  # noqa: BLE001 - a missing / unreadable ledger never breaks the page
+            ledger_last = {}
+        by_model = {h["model"]: h for h in health}
+        for name in [*config.llm_text_chain(), *ledger_last]:
+            by_model.setdefault(name, {"model": name, "status": "no health record", "consecutive_failures": 0, "last_error": None})
+        for name, h in by_model.items():
+            h["ledger"] = ledger_last.get(name)
+        health = sorted(by_model.values(), key=lambda h: h["model"])
         return render_template("overview.html", counts=counts, alert_counts=alert_counts, system_open=system_open, backfill=backfill,
                                health=health, status=_system_status(app, read))
 
@@ -205,7 +218,7 @@ def create_app(db_path=None, data_dir=None, port=None):
             leak = c.execute("SELECT * FROM leaks WHERE id = ?", (leak_id,)).fetchone()
             if leak is None:
                 abort(404)
-            raw = c.execute("SELECT hidden_body_text_raw, hidden_links_raw, reply_status FROM raw_leaks WHERE id = ?", (leak["raw_leak_id"],)).fetchone()
+            raw = c.execute("SELECT hidden_body_text_raw, hidden_links_raw, reply_status, other_links_raw FROM raw_leaks WHERE id = ?", (leak["raw_leak_id"],)).fetchone()
             analyses = c.execute("SELECT * FROM leak_analysis WHERE leak_id = ? ORDER BY analyzed_at DESC, id DESC", (leak_id,)).fetchall()
             deep = c.execute("SELECT * FROM palestine_deep_analysis WHERE leak_id = ?", (leak_id,)).fetchone()
             alerts_ = c.execute("SELECT * FROM alerts WHERE leak_id = ? ORDER BY id DESC", (leak_id,)).fetchall()
@@ -224,7 +237,12 @@ def create_app(db_path=None, data_dir=None, port=None):
             images = json.loads(leak["images_json"] or "[]")
         except ValueError:
             images = []
-        return render_template("leak.html", leak=leak, raw=raw, analyses=analyses, deep=deep, entities=entities, evidence=evidence,
+        try:                                                       # D-094 (B): the "download link" shown is chosen again from the stored links (file host / cue word), not "the first link"
+            stored_links = [urltext.clean_for_display(u) for u in json.loads((raw["other_links_raw"] if raw else None) or "[]") if isinstance(u, str)]
+        except ValueError:
+            stored_links = []
+        download_shown = urltext.pick_download_link(stored_links, leak["description"] or "")
+        return render_template("leak.html", download_shown=download_shown, leak=leak, raw=raw, analyses=analyses, deep=deep, entities=entities, evidence=evidence,
                                alerts=alerts_, links=links, images=images, interactions=interactions, ambiguous=ambiguous)
 
     # ------------------------------------------------------------------ attention / geo review / replies
@@ -288,7 +306,13 @@ def create_app(db_path=None, data_dir=None, port=None):
         used_hour, used_day = request_budget.usage(app.config["DATA_DIR"])
         real_n, real_last = request_budget.count_real(app.config["DATA_DIR"])
         real = site_guard.real_site_summary(app.config["DATA_DIR"])
-        return render_template("monitor.html", s=state, last=last, backfill_page=backfill_page, eta=eta, real_n=real_n, real=real, used_hour=used_hour, used_day=used_day,
+        last_session = site_guard.last_session(app.config["DATA_DIR"])
+        with read() as c:
+            try:
+                recent_runs = [dict(r) for r in c.execute("SELECT id, mode, started_at, finished_at, leaks_found, leaks_new, status FROM scrape_runs ORDER BY id DESC LIMIT 6")]
+            except sqlite3.Error:
+                recent_runs = []
+        return render_template("monitor.html", s=state, last=last, backfill_page=backfill_page, eta=eta, real_n=real_n, real=real, last_session=last_session, recent_runs=recent_runs, used_hour=used_hour, used_day=used_day,
                                caps={"hour": config.READ_MAX_PER_HOUR, "day": config.READ_MAX_PER_DAY},
                                interval=config.LIVE_INTERVAL_SECONDS, jitter=int(config.LIVE_JITTER * 100))
 

@@ -30,6 +30,6 @@
 <tr><td>Real leak text may go only to</td><td dir="ltr">{{ status.sensitive_allowlist | join(', ') }}</td></tr>
 </table>
 <h3>Model health</h3>
-{% if health %}<table><tr><th>model</th><th>status</th><th>failures</th><th>last error</th></tr>
-{% for h in health %}<tr><td dir="ltr">{{ h.model }}</td><td>{{ h.status }}</td><td>{{ h.consecutive_failures }}</td><td dir="auto">{{ h.last_error }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No health records yet.</p>{% endif %}
+{% if health %}<table><tr><th>model</th><th>status</th><th>failures</th><th>last error</th><th>last real call (ledger)</th></tr>
+{% for h in health %}<tr><td dir="ltr">{{ h.model }}</td><td>{{ h.status }}</td><td>{{ h.consecutive_failures }}</td><td dir="auto">{{ h.last_error }}</td><td dir="auto">{% if h.ledger %}{{ h.ledger.ts }} - {{ h.ledger.outcome }}{% if h.ledger.status and h.ledger.status != 200 and h.ledger.status|string != h.ledger.outcome|string %} ({{ h.ledger.status }}){% endif %}{% else %}-{% endif %}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No health records yet.</p>{% endif %}
 {% endblock %}

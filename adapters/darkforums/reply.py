@@ -29,7 +29,7 @@ from core.site_guard import RealSiteRefused
 
 MAX_HIDDEN_CHARS = 50000  # stored hidden text is capped (hostile / huge pages)
 MAX_HIDDEN_LINKS = 200
-URL_IN_TEXT = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+from core.urltext import URL_IN_TEXT, find_urls  # noqa: E402,F401
 
 
 @dataclass
@@ -139,7 +139,7 @@ def _extract_hidden(html, base_url, sel):
         node = soup.select_one(css)
         if node:
             links = [urljoin(base_url, a["href"]) for a in node.find_all("a", href=True)]
-            links += [u for u in URL_IN_TEXT.findall(node.get_text(" ")) if u not in links]
+            links += [u for u in find_urls(node.get_text(" ")) if u not in links]
             images = [urljoin(base_url, i["src"]) for i in node.select("img[src]")]
             text = "\n".join(line.strip() for line in node.get_text("\n").splitlines() if line.strip())
             return text, sorted(set(links)), sorted(set(images))

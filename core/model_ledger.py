@@ -176,3 +176,20 @@ def totals(data_dir=None):
         st = str(res.get(r["id"], {}).get("status", "no result"))
         o["statuses"][st] = o["statuses"].get(st, 0) + 1
     return out
+
+
+def last_outcomes(data_dir=None):
+    """{requested model: {ts, outcome, status, returned}} - the LATEST real call of each model according to the ledger (read only; the dashboard shows it next to model_health)."""
+    rows = read(data_dir)
+    calls = {r["id"]: r for r in rows if r.get("event") == "call"}
+    out = {}
+    for r in rows:
+        if r.get("event") != "result" or r.get("id") not in calls:
+            continue
+        model = calls[r["id"]].get("requested")
+        out[model] = {"ts": r.get("ts"), "outcome": r.get("outcome") or r.get("status"), "status": r.get("status"), "returned": r.get("returned")}
+    for cid, call in calls.items():          # a call with no result line (a killed process)
+        model = call.get("requested")
+        if model not in out and not any(r.get("id") == cid and r.get("event") == "result" for r in rows):
+            out[model] = {"ts": call.get("ts"), "outcome": "no result", "status": None, "returned": None}
+    return out

@@ -14,7 +14,7 @@ from adapters.darkforums import selectors
 from adapters.darkforums.dates import parse_forum_datetime
 from core import fetch
 
-URL_IN_TEXT = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+from core.urltext import URL_IN_TEXT, find_urls, pick_download_link  # noqa: E402,F401 - one extractor for visible and hidden text (D-094)
 
 
 @dataclass
@@ -31,7 +31,7 @@ class ThreadData:
     body_text: str = ""
     images: list = field(default_factory=list)  # URLs only, never downloaded
     links: list = field(default_factory=list)  # URLs only, never opened (quarantined)
-    download_link: str | None = None  # first external link of the post, recorded only
+    download_link: str | None = None  # the link that looks like THE download (file host / cue word), else None; recorded only, never opened
     hidden_content_status: str = "pending"
     views: int | None = None
     replies: int | None = None
@@ -56,7 +56,7 @@ def _external_links(body, base_url):
         href = urljoin(base_url, anchor["href"])
         if urlparse(href).scheme in ("http", "https") and href not in seen:
             seen.append(href)
-    for url in URL_IN_TEXT.findall(body.get_text(" ")):
+    for url in find_urls(body.get_text(" ")):
         if url not in seen:
             seen.append(url)
     return [u for u in seen if urlparse(u).hostname != own or "attachment" in u.lower()]
@@ -102,7 +102,7 @@ def parse_thread_page(html, url, now=None, sel=None):
         author_url=urljoin(url, author["href"]) if author else "",
         posted_text=posted_text, posted_at=posted.isoformat(sep=" ") if posted else None,
         body_text="\n".join(line.strip() for line in body.get_text("\n").splitlines() if line.strip()),
-        images=images, links=links, download_link=links[0] if links else None,
+        images=images, links=links, download_link=pick_download_link(links, body.get_text(" ")),
         hidden_content_status=_hidden_status(post, sel))
 
 

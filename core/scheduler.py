@@ -291,7 +291,12 @@ class Monitor:
         started = self.clock()
         try:
             result = self.cycle_fn(self.guard)
-        except (BlockedError, RealSiteRefused, MonitorStop, MonitorDone):
+        except MonitorDone as exc:      # D-094 (E): a cycle that ends the monitor on purpose (the leak cap of a session / the pilot) is still a cycle: the Monitor page must show it
+            self._set("monitor_last_cycle_at", _iso(started))
+            self._set("monitor_cycles", int(self._get("monitor_cycles", 0) or 0) + 1)
+            self._set("monitor_last_result", json.dumps({"finished": str(exc)[:200]}))
+            raise
+        except (BlockedError, RealSiteRefused, MonitorStop):
             raise
         except SessionExpired as exc:
             message = f"session expired in the middle of a cycle ({exc}); the cycle ended cleanly, no block"

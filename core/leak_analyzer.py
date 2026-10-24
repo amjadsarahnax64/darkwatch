@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from core import hidden_placeholder, block_detector, checkpoints, config, geo, llm_client, palestine_pipeline, reply_filter, watchlist
+from core import categories, hidden_placeholder, block_detector, checkpoints, config, geo, llm_client, palestine_pipeline, reply_filter, watchlist
 from core.live_monitor import MonitorStop
 from core.llm_client import LLMContentError, LLMUnavailableError
 
@@ -287,6 +287,8 @@ def analyze_leak(conn, leak, entries, *, call=None, model=None, pass_type="preli
     decision = reply_filter.decide(match, label, data["reply_interest"])
     if partial:
         decision = partial_decision(decision, data.get("countries"), match)
+    if decision.status == reply_filter.QUEUED and categories.is_non_leak(data.get("category")):
+        decision = reply_filter.Decision(reply_filter.ARCHIVED, "archive", f"not a data leak (category {categories.normalize(data.get('category'))}): never queued for a reply")
     if match.weak_hint_only:  # never silently dropped: a silent negative log entry for the owner's review (names only)
         with conn:
             conn.execute("INSERT INTO geo_ambiguous_log (leak_id, created_at, source, palestine_confidence, israel_signal_confidence, evidence) "

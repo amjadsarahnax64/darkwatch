@@ -21,6 +21,10 @@
 <tr><td>Ledger request lines since then</td><td>{{ real.requests }} = {{ real.documents }} document(s) + {{ real.subresources }} sub-resource request(s) (css / js a browser loads with each page, about 15 per page){% if real.inferred %}; the type is recorded from D-072 on, so this split is inferred{% endif %}{% if real.tripwires %}; {{ real.tripwires }} tripwire(s) fired{% endif %}</td></tr>
 {% else %}<tr><td>Requests to a real (non-loopback) host</td><td>{{ real_n }} (ledger unavailable)</td></tr>{% endif %}
 </table>
+<h3>Recent scrape runs (every live cycle of the monitor or of a supervised session)</h3>
+{% if recent_runs %}<table><tr><th>#</th><th>mode</th><th>started</th><th>finished</th><th>found</th><th>new</th><th>status</th></tr>
+{% for r in recent_runs %}<tr><td>{{ r.id }}</td><td>{{ r.mode }}</td><td>{{ r.started_at }}</td><td>{{ r.finished_at }}</td><td>{{ r.leaks_found }}</td><td>{{ r.leaks_new }}</td><td>{{ r.status }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No scrape run recorded yet.</p>{% endif %}
+{% if last_session %}<h3>Last supervised session</h3><table class="kv"><tr><td>id</td><td dir="ltr">{{ last_session.session_id }}</td></tr><tr><td>closed</td><td>{{ last_session.closed_at }}</td></tr><tr><td>reason</td><td dir="auto">{{ last_session.reason }}</td></tr><tr><td>numbers</td><td dir="auto">{{ last_session.summary }}</td></tr></table>{% endif %}
 <h3>Last cycle result</h3>
 {% if last %}<table class="kv">{% for key, value in last.items() %}<tr><td dir="ltr">{{ key }}</td><td dir="auto">{{ value }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No cycle yet.</p>{% endif %}
 {% endblock %}
