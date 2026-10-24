@@ -13,6 +13,7 @@ sub-resources are aborted silently; a navigation to a refused host raises RealSi
 """
 import json
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -121,7 +122,7 @@ def _log_tripwire(state, reason, data_dir):
     state["logged"].add(reason)
     limit = config.SUBRESOURCE_MAX_PER_DOCUMENT if reason == "per_document" else config.SUBRESOURCE_MAX_PER_HOUR
     log.warning("sub-resource tripwire (%s, limit %s): the rest are aborted", reason, limit)
-    site_guard.ledger_append(data_dir, {"event": "tripwire", "kind": reason, "limit": limit, "sub_requests_seen": state["sub"],
+    site_guard.ledger_append(data_dir, {"event": "tripwire", "phase": os.environ.get("DARKWATCH_LEDGER_PHASE", "live"), "kind": reason, "limit": limit, "sub_requests_seen": state["sub"],
                                         "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
 
 

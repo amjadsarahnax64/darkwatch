@@ -28,6 +28,10 @@ class MonitorStop(RuntimeError):
     """A kill flag / stop request appeared: stop everything at once."""
 
 
+class SessionTimeUp(MonitorStop):
+    """D-083: the owner-set maximum duration of a supervised session is over. A stop like any other (it interrupts a running analysis cleanly), but not an alarm."""
+
+
 @dataclass
 class CycleResult:
     fetched_pages: int = 0

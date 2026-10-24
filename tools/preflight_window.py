@@ -25,7 +25,7 @@ def git(*args):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def run_checks(db_path, data_dir):
+def run_checks(db_path, data_dir, session=False):
     """Returns a list of (level, text)."""
     out = []
     add = lambda level, text: out.append((level, text))
@@ -54,8 +54,14 @@ def run_checks(db_path, data_dir):
         "The 6 historical contacts of phase 6 are counted by the ledger line above, not here")
     done = (Path(data_dir) / site_guard.DONE_FLAG).exists()
     gate = site_guard.gate_open(data_dir)
-    add("FAIL" if done else "OK", "PILOT_DONE.flag exists: the gate is closed for good" if done else
-        ("pilot gate flag present (written by open_pilot_gate.py only)" if gate else "pilot gate closed (open it only with tools/open_pilot_gate.py)"))
+    if session:      # D-083: PILOT_DONE.flag is expected after the pilot and is NOT touched; a session has its own gate flag
+        add("OK", "PILOT_DONE.flag present (the pilot is finished; a supervised session does not need it removed)" if done else "no PILOT_DONE.flag")
+        info = site_guard.session_info(data_dir)
+        add("OK" if info else "WARN", f"session gate open for session {info['session_id']} (written by open_pilot_gate.py --session --open only)" if info else
+            "session gate closed (the owner opens it with tools/open_pilot_gate.py --session --open)")
+    else:
+        add("FAIL" if done else "OK", "PILOT_DONE.flag exists: the gate is closed for good" if done else
+            ("pilot gate flag present (written by open_pilot_gate.py only)" if gate else "pilot gate closed (open it only with tools/open_pilot_gate.py)"))
     if Path(db_path).is_file():
         gaps = db.schema_gaps(db_path)
         add("FAIL" if gaps else "OK", f"database schema gaps: {gaps}" if gaps else "database schema is current")
@@ -83,9 +89,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", default=str(db.DB_PATH))
     ap.add_argument("--data-dir")
+    ap.add_argument("--session", action="store_true", help="checks for a supervised session (PILOT_DONE.flag is expected)")
     args = ap.parse_args(argv)
     data_dir = args.data_dir or str(Path(args.db).parent)
-    results = run_checks(args.db, data_dir)
+    results = run_checks(args.db, data_dir, session=args.session)
     for level, text in results:
         print(f"[{level:4}] {text}")
     fails = sum(level == "FAIL" for level, _ in results)

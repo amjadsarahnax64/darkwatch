@@ -1,0 +1,290 @@
+"""D-083: supervised sessions. The session gate is separate from the pilot gate (PILOT_DONE.flag is never touched); every limit is enforced in code; the runner never opens a gate;
+it closes the session in every exit path. Mock forum + temp data dirs only: no real site, no proxy, no model."""
+import json
+import os
+import random
+import sqlite3
+import subprocess
+import sys
+
+import pytest
+import requests
+
+from core import config, db, request_budget, scheduler, site_guard
+from core.live_monitor import MonitorStop, SessionTimeUp
+from tools import run_session
+
+
+# ------------------------------------------------------------------ the session gate (site_guard)
+@pytest.fixture
+def d(tmp_path, monkeypatch):
+    monkeypatch.setattr(site_guard, "real_host", lambda: "forum.example.invalid")
+    return tmp_path
+
+
+def open_session(d, sid="s1"):
+    return site_guard.write_signed_flag(d, site_guard.SESSION_GATE_FLAG, {"session_id": sid})
+
+
+def test_a_signed_session_gate_opens_the_forum_host_even_with_PILOT_DONE_present(d):
+    (d / site_guard.DONE_FLAG).write_text('{"reason": "pilot"}')
+    with pytest.raises(site_guard.RealSiteRefused):
+        site_guard.check_url_allowed("https://forum.example.invalid/x", "GET", data_dir=d)
+    open_session(d)
+    assert site_guard.gate_open(d) and site_guard.session_info(d)["session_id"] == "s1"
+    site_guard.check_url_allowed("https://forum.example.invalid/x", "GET", data_dir=d)
+    with pytest.raises(site_guard.RealSiteRefused):                                              # still only the forum host, and still no writes from a read
+        site_guard.check_url_allowed("https://evil.example/x", "GET", data_dir=d)
+    with pytest.raises(site_guard.RealSiteRefused):
+        site_guard.check_url_allowed("https://forum.example.invalid/x", "POST", data_dir=d)
+    assert (d / site_guard.DONE_FLAG).exists()                                                   # PILOT_DONE.flag untouched by opening
+
+
+def test_a_hand_made_or_foreign_session_flag_opens_nothing(d, tmp_path_factory):
+    (d / site_guard.SESSION_GATE_FLAG).write_text(json.dumps({"name": site_guard.SESSION_GATE_FLAG, "info": {"session_id": "x"}, "mac": "0" * 64, "nonce": "n", "opened_at": "2026-10-24T00:00:00Z"}))
+    assert not site_guard.gate_open(d) and site_guard.session_info(d) is None
+    other = tmp_path_factory.mktemp("other")
+    open_session(other)
+    (d / site_guard.SESSION_GATE_FLAG).write_bytes((other / site_guard.SESSION_GATE_FLAG).read_bytes())    # a valid flag of ANOTHER data dir
+    assert not site_guard.gate_open(d)
+
+
+def test_the_session_gate_expires_after_6_hours(d, monkeypatch):
+    open_session(d)
+    real = site_guard.flag_age_seconds
+    monkeypatch.setattr(site_guard, "flag_age_seconds", lambda data_dir, name, now=None: config.PILOT_GATE_TTL_S + 5)
+    assert not site_guard.gate_open(d)
+    monkeypatch.setattr(site_guard, "flag_age_seconds", real)
+    assert site_guard.gate_open(d)
+
+
+def test_close_session_closes_only_that_session_and_never_touches_PILOT_DONE(d):
+    (d / site_guard.DONE_FLAG).write_text('{"reason": "pilot"}')
+    before = (d / site_guard.DONE_FLAG).read_text()
+    open_session(d, "s1")
+    site_guard.write_signed_flag(d, site_guard.REPLY_ON_FLAG, {})
+    site_guard.close_session(d, "owner stop", "s1", {"leaks": 2})
+    assert not site_guard.gate_open(d) and not (d / site_guard.SESSION_GATE_FLAG).exists() and not (d / site_guard.REPLY_ON_FLAG).exists()
+    done = json.loads((d / site_guard.SESSION_DONE_FLAG).read_text())
+    assert done["session_id"] == "s1" and done["summary"] == {"leaks": 2} and (d / site_guard.DONE_FLAG).read_text() == before
+    site_guard.close_session(d, "again", "s1")                                                   # idempotent
+    open_session(d, "s2")                                                                        # a NEW session is not closed by the old SESSION_DONE.flag
+    assert site_guard.gate_open(d) and site_guard.session_closed(d, "s1") and not site_guard.session_closed(d, "s2")
+
+
+# ------------------------------------------------------------------ open_pilot_gate.py --session
+def test_open_pilot_gate_session_opens_only_the_session_gate_and_leaves_PILOT_DONE(d, monkeypatch):
+    from tools import open_pilot_gate
+    (d / site_guard.DONE_FLAG).write_text('{"reason": "pilot"}')
+    ok = lambda *a, **k: (True, "stubbed")      # noqa: E731
+    monkeypatch.setattr(open_pilot_gate, "check_tags", ok)
+    monkeypatch.setattr(open_pilot_gate, "check_acceptance", ok)
+    monkeypatch.setattr(open_pilot_gate, "check_site_lock", ok)
+    monkeypatch.setattr(open_pilot_gate, "check_real_url", lambda: (True, "set"))
+    monkeypatch.setattr(open_pilot_gate, "check_env_clean", lambda: (True, "clean"))
+    runner = lambda cmd, **k: type("R", (), {"stdout": "abc\n", "returncode": 0})()      # noqa: E731
+    assert open_pilot_gate.main(["--data-dir", str(d), "--session"], runner=runner) == 0         # dry run
+    assert not (d / site_guard.SESSION_GATE_FLAG).exists()
+    assert open_pilot_gate.main(["--data-dir", str(d), "--session", "--with-reply", "--open"], runner=runner) == 2
+    assert open_pilot_gate.main(["--data-dir", str(d), "--session", "--open"], runner=runner) == 0
+    assert site_guard.session_gate_open(d) and not (d / site_guard.GATE_FLAG).exists() and not (d / site_guard.REPLY_ON_FLAG).exists()
+    assert (d / site_guard.DONE_FLAG).exists()
+    assert open_pilot_gate.main(["--data-dir", str(d), "--open"], runner=runner) == 1            # the PILOT gate still refuses because of PILOT_DONE.flag
+    assert open_pilot_gate.main(["--data-dir", str(d), "--session", "--close"], runner=runner) == 0
+    assert not site_guard.gate_open(d)
+
+
+# ------------------------------------------------------------------ run_session refusals
+def args_for(d, *extra, real=False):
+    ns = run_session.argparse.Namespace(rehearsal=not real, minutes=60, leaks=10, reads=60, pages=1, data_dir=str(d), db=str(d / "x.db"),
+                                        base_url=config.SITE_BASE_URL if not real else "https://forum.example.invalid")
+    for k, v in extra:
+        setattr(ns, k, v)
+    return ns
+
+
+def test_limits_are_enforced_against_the_owner_ceilings(d):
+    for key in ("minutes", "leaks", "reads", "pages"):
+        for bad in (0, config.SESSION_CEILINGS[key] + 1):
+            out = run_session.refusals(args_for(d, (key, bad)), d, "s1")
+            assert any(f"--{key} must be between 1 and {config.SESSION_CEILINGS[key]}" in r for r in out), (key, bad)
+    assert config.SESSION_DEFAULTS == {"minutes": 60, "leaks": 10, "reads": 60, "pages": 1}
+    assert run_session.refusals(args_for(d), d, "s1") == []
+
+
+def test_real_mode_refuses_without_gate_without_ledger_with_reply_switch_or_a_flag(d, monkeypatch):
+    monkeypatch.setattr(run_session.preflight_window, "run_checks", lambda *a, **k: [])
+    out = run_session.refusals(args_for(d, real=True), d, "none")
+    assert any("no open session gate" in r for r in out) and any("real-site ledger missing" in r for r in out)
+    open_session(d)
+    site_guard.ledger_append(d, {"event": "request", "id": "h", "historical": True, "host": "forum.example.invalid", "ts": "2026-10-17T16:38:00Z"})
+    assert run_session.refusals(args_for(d, real=True), d, "s1") == []
+    site_guard.write_signed_flag(d, site_guard.REPLY_ON_FLAG, {})
+    assert any("never replies" in r for r in run_session.refusals(args_for(d, real=True), d, "s1"))
+    site_guard.close_session(d, "x", "s1")
+    open_session(d, "s1")                                                                         # the same id again after it ended
+    assert any("already ended" in r for r in run_session.refusals(args_for(d, real=True), d, "s1"))
+    (d / site_guard.REPLY_ON_FLAG).unlink(missing_ok=True)
+    request_budget.bump_total(d, "session:s9")
+    open_session(d, "s9")
+    assert any("already used reads" in r for r in run_session.refusals(args_for(d, real=True), d, "s9"))
+    (d / "KILL_LIVE.flag").write_text("x")
+    assert any("stop flag present" in r for r in run_session.refusals(args_for(d, real=True), d, "s9"))
+
+
+def test_a_real_run_never_opens_the_gate_itself(d, monkeypatch, capsys):
+    monkeypatch.setattr(run_session.preflight_window, "run_checks", lambda *a, **k: [])
+    site_guard.ledger_append(d, {"event": "request", "id": "h", "historical": True, "host": "forum.example.invalid", "ts": "2026-10-17T16:38:00Z"})
+    called = []
+    code = run_session.main(["--data-dir", str(d), "--db", str(d / "x.db"), "--base-url", "https://forum.example.invalid"], runner=lambda *a, **k: called.append(1))
+    assert code == 2 and called == [] and "SESSION REFUSED" in capsys.readouterr().out
+    assert not (d / site_guard.SESSION_GATE_FLAG).exists() and not (d / site_guard.GATE_FLAG).exists()
+
+
+def test_every_exit_path_closes_the_session_and_prints_the_arabic_summary(d, capsys):
+    def boom(*a, **k):
+        raise RuntimeError("runner exploded")
+    code = run_session.main(["--rehearsal", "--data-dir", str(d), "--db", str(d / "x.db"), "--no-analysis"], runner=boom)
+    out = capsys.readouterr().out
+    done = json.loads((d / site_guard.SESSION_DONE_FLAG).read_text())
+    assert code == 1 and done["session_id"].startswith("rehearsal") and "runner failed: RuntimeError" in done["reason"]
+    assert "الجلسة:" in out and "قراءات document: 0/60" in out and "النهاية مش طبيعية: runner failed: RuntimeError" in out and "PILOT_DONE.flag ما انلمس" in out
+
+
+def test_ledger_breakdown_can_be_limited_to_one_session(d):
+    for phase, kind in (("live", "document"), ("session:a", "document"), ("session:a", "script"), ("session:b", "script")):
+        site_guard.ledger_append(d, {"event": "request", "id": phase + kind, "phase": phase, "resource_type": kind, "host": "h", "historical": False, "ts": "2026-10-24T00:00:00Z"})
+    site_guard.ledger_append(d, {"event": "tripwire", "phase": "session:a", "kind": "per_document"})
+    b = site_guard.ledger_breakdown(d, phase="session:a")
+    assert (b["documents"], b["subresources"], b["tripwires"]) == (1, 1, 1) and site_guard.ledger_breakdown(d)["documents"] == 2
+
+
+# ------------------------------------------------------------------ the time limit (scheduler, fake clock)
+class Clock:
+    def __init__(self):
+        self.now = 1_000_000.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+
+
+@pytest.fixture
+def mon_env(tmp_path):
+    path = tmp_path / "m.db"
+    db.init_db(path)
+    conn = db.connect(path)
+    yield conn, tmp_path
+    conn.close()
+
+
+def make(tmp, conn, cycle, clock, deadline):
+    alerts = []
+    return scheduler.Monitor(tmp, conn, cycle, clock=clock.time, sleep=clock.sleep, notify=alerts.append, rng=random.Random(3), interval=1800, first_delay_max=0, deadline=deadline), alerts
+
+
+def test_the_deadline_ends_the_waiting_cleanly_without_an_alert(mon_env):
+    conn, tmp = mon_env
+    clock = Clock()
+    mon, alerts = make(tmp, conn, lambda guard: {}, clock, deadline=clock.now + 3600)
+    reason = mon.run()
+    assert reason == "stopped: session time limit reached" and alerts == []
+    assert 3600 <= clock.now - 1_000_000.0 < 3600 + 2 * scheduler.STEP_SECONDS + 1800      # it did not wait longer than the deadline plus one wait step
+    assert not (tmp / scheduler.PID_NAME).exists()
+
+
+def test_the_deadline_cuts_a_cycle_in_progress_at_the_next_guard(mon_env):
+    conn, tmp = mon_env
+    clock = Clock()
+    seen = []
+
+    def cycle(guard):
+        guard()
+        clock.now += 4000                                  # a long cycle
+        seen.append(1)
+        guard()                                            # the next request / model call
+        seen.append(2)
+    mon, alerts = make(tmp, conn, cycle, clock, deadline=clock.now + 3600)
+    assert mon.run() == "stopped: session time limit reached" and seen == [1] and alerts == []
+
+
+def test_SessionTimeUp_is_a_stop_so_the_running_analysis_is_cut_and_its_leak_stays_queued():
+    assert issubclass(SessionTimeUp, MonitorStop)
+    from core import leak_analyzer
+    assert MonitorStop in leak_analyzer._STOP
+
+
+# ------------------------------------------------------------------ run_monitor --session on the mock
+def run_monitor(tmp, *flags, timeout=180):
+    env = dict(os.environ, ACCEPT_DELAY_SCALE="0", SESSION_STORAGE_PATH=str(tmp / "s.json"), SITE_USERNAME="mockuser", SITE_PASSWORD="mock-credential-1")
+    return subprocess.run([sys.executable, "tools/run_monitor.py", "--db", str(tmp / "mon.db"), "--data-dir", str(tmp), "--session-path", str(tmp / "s.json"), "--interval", "1",
+                           "--first-delay-max", "0", "--no-analysis", *flags], cwd=config.ROOT, env=env, capture_output=True, text=True, timeout=timeout)
+
+
+def count(tmp, sql):
+    c = sqlite3.connect(tmp / "mon.db")
+    try:
+        return c.execute(sql).fetchone()[0]
+    finally:
+        c.close()
+
+
+def test_run_monitor_refuses_values_over_the_ceilings(tmp_path):
+    for flag, bad in (("--session-max-leaks", 999), ("--session-max-reads", 0), ("--session-max-minutes", 241), ("--session-max-pages", 4)):
+        out = run_monitor(tmp_path, "--start", "--session", "sx", flag, str(bad))
+        assert out.returncode == 2 and "REFUSED" in out.stdout and "ceiling" in out.stdout, (flag, out.stdout)
+    assert run_monitor(tmp_path, "--start", "--session", "sx", "--pilot").returncode == 2
+
+
+def test_a_finished_or_timed_out_session_cannot_be_restarted(tmp_path):
+    db.init_db(tmp_path / "mon.db")
+    conn = db.connect(tmp_path / "mon.db")
+    from core import checkpoints
+    checkpoints.set(conn, "session_baseline:old", 0)
+    checkpoints.set(conn, "session_started:old", "1000")                     # started in 1970: its 60 minutes are long over
+    conn.close()
+    out = run_monitor(tmp_path, "--start", "--session", "old")
+    assert out.returncode == 2 and "is finished" in out.stdout
+
+
+@pytest.fixture
+def mock_one_page(mock):
+    requests.post(mock.base_url + "/__mock/control", json={"reset_log": True, "offset": 0, "total_pages": 1}, timeout=5)
+    yield mock
+    requests.post(mock.base_url + "/__mock/control", json={"offset": 0, "mode": "normal", "total_pages": 3}, timeout=5)
+
+
+def rehearse(tmp, *flags):
+    env = {"ACCEPT_DELAY_SCALE": "0", "SESSION_STORAGE_PATH": str(tmp / "s.json"), "SITE_USERNAME": "mockuser", "SITE_PASSWORD": "mock-credential-1"}
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        return run_session.main(["--rehearsal", "--data-dir", str(tmp), "--db", str(tmp / "mon.db"), "--no-analysis", "--interval", "1", "--first-delay-max", "0",
+                                 "--session-path", str(tmp / "s.json"), *flags])
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def test_the_leak_cap_ends_the_session_and_closes_it(tmp_path, mock_one_page, capsys):
+    code = rehearse(tmp_path, "--leaks", "3")
+    out = capsys.readouterr().out
+    assert code == 0 and "تسريبات انقرأت: 3/3" in out and "session complete: 3 leaks stored" in out
+    assert count(tmp_path, "SELECT COUNT(*) FROM leaks") == 3 and count(tmp_path, "SELECT COUNT(*) FROM raw_leaks WHERE scrape_run_id IS NOT NULL") == 3
+    done = json.loads((tmp_path / site_guard.SESSION_DONE_FLAG).read_text())
+    assert done["summary"]["leaks"] == 3 and not (tmp_path / site_guard.DONE_FLAG).exists() and request_budget.total_used(tmp_path, "pilot") == 0     # the pilot counter is never used
+    assert request_budget.total_used(tmp_path, f"session:{done['session_id']}") >= 1
+
+
+def test_the_document_read_cap_ends_the_session_and_is_counted_apart_from_the_pilot(tmp_path, mock_one_page, capsys):
+    code = rehearse(tmp_path, "--reads", "3", "--leaks", "10")
+    out = capsys.readouterr().out
+    done = json.loads((tmp_path / site_guard.SESSION_DONE_FLAG).read_text())
+    assert code == 0 and "قراءات document: 3/3" in out
+    assert request_budget.total_used(tmp_path, f"session:{done['session_id']}") == 3 and request_budget.total_used(tmp_path, "pilot") == 0
+    assert count(tmp_path, "SELECT COUNT(*) FROM leaks") < 10                          # the cap, not the leak limit, stopped it

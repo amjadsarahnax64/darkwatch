@@ -12,6 +12,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -39,10 +40,12 @@ def check_acceptance(runner=run):
     return (r.returncode == 0 and not fails, f"acceptance --upto 13: {'no FAIL' if not fails and r.returncode == 0 else 'FAIL items: ' + '; '.join(fails[:3])} (sha {digest})")
 
 
-def check_flags(data_dir):
+def check_flags(data_dir, session=False):
     flag = scheduler.scan_flags(data_dir)
     if flag:
         return False, f"stop flag present: {flag}"
+    if session:       # D-083: after the pilot PILOT_DONE.flag is EXPECTED; it is never touched
+        return True, "no BLOCKED/KILL flag (PILOT_DONE.flag is left as it is)"
     if (Path(data_dir) / site_guard.DONE_FLAG).exists():
         return False, "PILOT_DONE.flag exists: the pilot already ran; only the owner deletes it"
     return True, "no BLOCKED/KILL flag, no PILOT_DONE.flag"
@@ -79,9 +82,9 @@ def check_env_clean():
     return (not bad), ("test/rehearsal switches are unset" if not bad else "unset these before opening the gate: " + ", ".join(bad))
 
 
-def run_checks(data_dir, runner=run, db_path=None, acquire_lock=False):
-    return [("env", *check_env_clean()), ("tags", *check_tags(runner)), ("flags", *check_flags(data_dir)), ("real_url", *check_real_url()),
-            ("reply_preflight", *check_reply_preflight(data_dir, db_path)), ("acceptance", *check_acceptance(runner)),
+def run_checks(data_dir, runner=run, db_path=None, acquire_lock=False, session=False):
+    return [("env", *check_env_clean()), ("tags", *check_tags(runner)), ("flags", *check_flags(data_dir, session)), ("real_url", *check_real_url()),
+            ("reply_preflight", *((True, "not needed: a supervised session never replies") if session else check_reply_preflight(data_dir, db_path))), ("acceptance", *check_acceptance(runner)),
             ("site_lock", *check_site_lock(runner, acquire_lock))]
 
 
@@ -100,14 +103,21 @@ def main(argv=None, runner=run):
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--open", action="store_true")
     group.add_argument("--close", action="store_true")
+    ap.add_argument("--session", action="store_true", help="open (or with --close, close) a SUPERVISED SESSION gate (SESSION_GATE_OPEN.flag, 6 h, never replies) instead of the pilot gate; PILOT_DONE.flag is left alone")
     ap.add_argument("--with-reply", action="store_true", help="ALSO turn the reply switch on (stage 2 of the pilot, a separate owner decision; default: replies stay OFF)")
     args = ap.parse_args(argv)
     data_dir = Path(args.data_dir) if args.data_dir else config.DATA_DIR
+    if args.close and args.session:
+        print("session closed:", site_guard.close_session(data_dir, "closed by the owner"))
+        return 0
     if args.close:
         print("closed:", site_guard.close_gate(data_dir, "closed by the owner"))
         return 0
+    if args.session and args.with_reply:
+        print("REFUSED: a supervised session never replies")
+        return 2
     db_path = Path(args.db) if args.db else data_dir / "darkwatch.db"
-    results = run_checks(data_dir, runner, db_path, acquire_lock=args.open)
+    results = run_checks(data_dir, runner, db_path, acquire_lock=args.open, session=args.session)
     for name, ok, text in results:
         print(f"[{'OK' if ok else 'FAIL'}] {name}: {text}")
     if not all(ok for _, ok, _ in results):
@@ -115,6 +125,12 @@ def main(argv=None, runner=run):
         return 1
     if not args.open:
         print("all checks green (dry run: nothing written; use --open)")
+        return 0
+    if args.session:
+        head = runner(["git", "rev-parse", "HEAD"]).stdout.strip()
+        session_id = "s" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        gate = site_guard.write_signed_flag(data_dir, site_guard.SESSION_GATE_FLAG, {"session_id": session_id, "git_head": head, "checks": {n: t for n, ok, t in results}})
+        print("SESSION GATE OPEN:", gate, "| session id:", session_id, "| run: .venv/bin/python tools/run_session.py (replies stay OFF)")
         return 0
     gate, reply = open_gate(data_dir, results, runner, with_reply=args.with_reply)
     print("GATE OPEN:", gate, "| reply switch:", reply or "OFF (replies disabled; --with-reply for stage 2)")

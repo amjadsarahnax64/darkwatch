@@ -18,6 +18,8 @@ from core import config
 
 GATE_FLAG = "PILOT_GATE_OPEN.flag"
 DONE_FLAG = "PILOT_DONE.flag"
+SESSION_GATE_FLAG = "SESSION_GATE_OPEN.flag"   # D-083: a supervised session after the pilot; PILOT_DONE.flag stays where it is (only the owner removes it)
+SESSION_DONE_FLAG = "SESSION_DONE.flag"
 REAL_URL_ENV = config.SITE_REAL_BASE_URL_ENV  # SITE_REAL_BASE_URL
 
 
@@ -143,7 +145,58 @@ def _fresh(data_dir, name):
 
 def gate_open(data_dir=None):
     base = _base(data_dir)
-    return _fresh(base, GATE_FLAG) and not (base / DONE_FLAG).exists()
+    if _fresh(base, GATE_FLAG) and not (base / DONE_FLAG).exists():
+        return True
+    return session_gate_open(base)
+
+
+def session_info(data_dir=None):
+    """The signed info of an open SESSION gate (its session_id, ...) or None. Same rules as the pilot gate: signed, owned by us, not older than 6 h."""
+    base = _base(data_dir)
+    if not _fresh(base, SESSION_GATE_FLAG):
+        return None
+    try:
+        info = json.loads((base / SESSION_GATE_FLAG).read_text(encoding="utf-8")).get("info") or {}
+    except (OSError, ValueError):
+        return None
+    return info if isinstance(info, dict) and str(info.get("session_id") or "") else None
+
+
+def session_closed(data_dir, session_id):
+    """True when SESSION_DONE.flag says THIS session ended (a later session has another id and is not closed by it)."""
+    try:
+        done = json.loads((_base(data_dir) / SESSION_DONE_FLAG).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(done, dict) and done.get("session_id") == session_id
+
+
+def session_gate_open(data_dir=None):
+    info = session_info(data_dir)
+    return info is not None and not session_closed(data_dir, info["session_id"])
+
+
+def close_session(data_dir=None, reason="session complete", session_id=None, summary=None):
+    """End a supervised session: the flags that OPEN things go first (session gate, reply switch), then SESSION_DONE.flag (session id, reason, numbers).
+    Idempotent. Never touches PILOT_DONE.flag. Returns the path of SESSION_DONE.flag."""
+    base = _base(data_dir)
+    base.mkdir(parents=True, exist_ok=True)
+    session_id = session_id or (session_info(base) or {}).get("session_id") or "unknown"
+    first_error = None
+    for name in (SESSION_GATE_FLAG, REPLY_ON_FLAG):
+        try:
+            (base / name).unlink(missing_ok=True)
+        except OSError as exc:
+            first_error = first_error or exc
+    done = base / SESSION_DONE_FLAG
+    try:
+        done.write_text(json.dumps({"session_id": session_id, "closed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reason": reason[:200], "summary": summary or {}}), encoding="utf-8")
+        os.chmod(done, 0o600)
+    except OSError as exc:
+        first_error = first_error or exc
+    if first_error is not None:
+        raise first_error
+    return done
 
 
 def reply_switch_on(data_dir=None):
@@ -283,10 +336,12 @@ def note_real_request(url, data_dir=None, method="GET", purpose="page read", res
     return rid
 
 
-def ledger_breakdown(data_dir=None):
+def ledger_breakdown(data_dir=None, phase=None):
     """D-072/D-073: {'documents': n, 'subresources': n, 'unknown_type': n (rows written before the type was recorded), 'by_type': {...}, 'tripwires': n}.
     A DOCUMENT read is the unit of the pilot / hourly / daily caps; the other types are only guarded by the tripwires."""
     rows = ledger_read(data_dir)
+    if phase is not None:                       # D-083: only the lines of one phase / session (`session:<id>`); response lines carry no phase and are not counted anyway
+        rows = [r for r in rows if r.get("phase") == phase]
     by_type = {}
     for r in rows:
         if r.get("event") == "request":

@@ -141,6 +141,9 @@ PILOT_MAX_REQUESTS = 25  # lifetime cap of site reads for the whole pilot (sessi
 # (css / js / xhr...) are counted separately and only guarded by tripwires: more than this many for ONE document, or this many per rolling hour, and the rest are aborted.
 SUBRESOURCE_MAX_PER_DOCUMENT = 60
 SUBRESOURCE_MAX_PER_HOUR = 3000
+# D-083: supervised sessions after the pilot (tools/run_session.py). DEFAULTS, and the CEILINGS the owner's flags can never exceed (enforced in code).
+SESSION_DEFAULTS = {"minutes": 60, "leaks": 10, "reads": 60, "pages": 1}
+SESSION_CEILINGS = {"minutes": 240, "leaks": 50, "reads": 200, "pages": 3}
 PILOT_MAX_PAGES = 1  # the pilot reads only the newest list page: it never walks back and never backfills
 
 # --- images of REAL leaks (owner decision 5, D-040): hard caps, every analysis logged ----------------------------------------------

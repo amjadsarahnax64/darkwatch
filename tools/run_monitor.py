@@ -196,11 +196,40 @@ def cmd_start(args):
         if finished or leaks_done >= config.PILOT_MAX_LEAKS or reads_used >= config.PILOT_MAX_REQUESTS:
             print(f"REFUSED: the pilot is finished ({leaks_done} leaks, {reads_used} reads); review it, then --reset-pilot")
             return 2
-    rate_limiter.configure(data_dir, scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")) if loopback else 1.0,
-                           pilot_cap=config.PILOT_MAX_REQUESTS if args.pilot else None)
+    session_limits, deadline, cap, cap_kind = None, None, (config.PILOT_MAX_REQUESTS if args.pilot else None), "pilot"
+    if args.session:
+        if args.pilot:
+            print("REFUSED: --session and --pilot are different modes")
+            return 2
+        args.with_backfill = args.with_replies = False                      # a supervised session reads and analyses; it never replies or backfills
+        for name, key in (("session_max_minutes", "minutes"), ("session_max_leaks", "leaks"), ("session_max_reads", "reads"), ("session_max_pages", "pages")):
+            if getattr(args, name) is None:
+                setattr(args, name, config.SESSION_DEFAULTS[key])
+            if not 1 <= getattr(args, name) <= config.SESSION_CEILINGS[key]:
+                print(f"REFUSED: --{name.replace('_', '-')} must be between 1 and {config.SESSION_CEILINGS[key]} (owner ceiling in core/config.py)")
+                return 2
+        os.environ["DARKWATCH_LEDGER_PHASE"] = f"session:{args.session}"      # every real-site ledger line of this session carries its id
+        cap, cap_kind = args.session_max_reads, f"session:{args.session}"
+    rate_limiter.configure(data_dir, scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")) if loopback else 1.0, pilot_cap=cap, cap_kind=cap_kind)
     db.migrate_if_needed(args.db)
     conn = db.connect(args.db)
     site_id = dedup.ensure_site(conn, base_url=args.base_url)
+    if args.session:
+        from core import checkpoints, request_budget
+        sid = args.session
+        baseline = checkpoints.get(conn, f"session_baseline:{sid}")
+        if baseline is None:                                                  # the first start of this session; a restart keeps its baseline AND its start time (no extra time)
+            baseline = conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0]
+            checkpoints.set(conn, f"session_baseline:{sid}", baseline)
+            checkpoints.set(conn, f"session_started:{sid}", f"{time.time():.0f}")
+        started = float(checkpoints.get(conn, f"session_started:{sid}", time.time()))
+        deadline = started + args.session_max_minutes * 60
+        used = request_budget.total_used(data_dir, cap_kind)
+        stored = max(0, conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0] - int(baseline))
+        if site_guard.session_closed(data_dir, sid) or used >= args.session_max_reads or stored >= args.session_max_leaks or time.time() >= deadline:
+            print(f"REFUSED: session {sid} is finished ({stored} leaks, {used} reads, or its time is over)")
+            return 2
+        session_limits = {"max_leaks": args.session_max_leaks, "max_pages": args.session_max_pages, "baseline": int(baseline)}
     session_path = args.session_path or auth.session_path()
     notifier = file_notifier(args.notify_file) if args.notify_file else None  # None = the normal Discord alert
 
@@ -211,10 +240,10 @@ def cmd_start(args):
         with fetch.BrowserSession(session_path) as session:
             list_source, thread_source = run_backfill.make_sources(session, args.base_url, args.list_path, data_dir=data_dir, monitor=strict)
             return make_cycle(conn, site_id, list_source, thread_source, data_dir=data_dir, process_new=None if args.no_analysis else process_new_factory(args, data_dir),
-                              with_backfill=args.with_backfill, backfill_max_pages=args.backfill_max_pages, pilot=args.pilot)(guard)
+                              with_backfill=args.with_backfill, backfill_max_pages=args.backfill_max_pages, pilot=args.pilot, session=session_limits)(guard)
     import logging
     logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(asctime)s %(levelname)s %(name)s: %(message)s", force=True)  # background: stdout is data/logs/monitor.log (L4-12)
-    mon = scheduler.Monitor(data_dir, conn, cycle, interval=args.interval, notify=notifier, first_delay_max=args.first_delay_max)
+    mon = scheduler.Monitor(data_dir, conn, cycle, interval=args.interval, notify=notifier, first_delay_max=args.first_delay_max, deadline=deadline)
     mon.install_signal_handlers()
     try:
         reason = mon.run(max_cycles=args.max_cycles)
@@ -225,8 +254,10 @@ def cmd_start(args):
         llm_client.INTERRUPT = None  # never leave a stale guard behind (auditor LOW-1)
     if args.pilot and reason.startswith("finished:"):
         site_guard.close_gate_if_open(data_dir, reason)  # the pilot ended (leak cap or read cap): PILOT_DONE.flag, gate and reply switch gone
+    if args.session:
+        site_guard.close_session(data_dir, reason, args.session)             # idempotent; run_session.py also closes it
     print("monitor ended:", reason)
-    return 0 if not reason.startswith("stopped: ") or "stop requested" in reason else 3
+    return 0 if not reason.startswith("stopped: ") or "stop requested" in reason or "session time limit" in reason else 3
 
 
 def main(argv=None):
@@ -252,6 +283,11 @@ def main(argv=None):
     ap.add_argument("--pilot", action="store_true",
                     help=f"PILOT mode: newest list page only, at most {config.PILOT_MAX_LEAKS} leaks and {config.PILOT_MAX_REQUESTS} reads in total, "
                          "no walk back, no backfill, no replies; ends by itself when a cap is reached")
+    ap.add_argument("--session", metavar="ID", help="SUPERVISED SESSION mode (started by tools/run_session.py): limits below, own document-read counter, closes the session gate at the end")
+    ap.add_argument("--session-max-minutes", type=int)
+    ap.add_argument("--session-max-leaks", type=int)
+    ap.add_argument("--session-max-reads", type=int)
+    ap.add_argument("--session-max-pages", type=int)
     ap.add_argument("--reset-pilot", action="store_true", help="clear the pilot counters (owner only, after reviewing the pilot)")
     ap.add_argument("--notify-file", help="testing only: append alerts to this file instead of sending them to Discord")
     args = ap.parse_args(argv)

@@ -1,0 +1,195 @@
+"""SUPERVISED MONITORING SESSION (D-083): a bounded, owner-attended run of the live monitor after the pilot. READ + ANALYSIS of text only; never replies.
+
+  1. the OWNER opens a session gate:  .venv/bin/python tools/open_pilot_gate.py --session            (dry run)   then   ... --session --open
+  2. then:                            .venv/bin/python tools/run_session.py [--minutes 60] [--leaks 10] [--reads 60] [--pages 1]
+  .venv/bin/python tools/run_session.py --rehearsal --base-url http://127.0.0.1:8765 --data-dir DIR --db DB     # mock only (tests)
+
+It NEVER opens the gate and never touches PILOT_DONE.flag (only the owner removes that; the session has its own SESSION_GATE_OPEN.flag / SESSION_DONE.flag).
+Every limit is enforced in code and cannot exceed the owner ceilings in core/config.py (SESSION_CEILINGS):
+  * --minutes  wall-clock duration (the guard raises SessionTimeUp, also in the middle of a cycle; the running analysis is cut cleanly and its leak stays queued);
+  * --leaks    new leaks stored (counted from the database, so even a kill -9 cannot give the session more);
+  * --reads    DOCUMENT reads (its own counter `session:<id>`; the sub-resource tripwires of D-073 apply as always);
+  * --pages    list pages per cycle (newest first, never a walk back).
+The normal monitor interval applies. It closes the session gate in EVERY exit path (SESSION_DONE.flag) and prints an Arabic summary with numbers from the ledger and the database."""
+import argparse
+import os
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core import config, request_budget, scheduler, site_guard  # noqa: E402
+from tools import preflight_window  # noqa: E402
+
+OK_ENDS = ("finished:", "stopped: session time limit", "stopped: stop requested")
+
+
+def limits(args):
+    return {"minutes": args.minutes, "leaks": args.leaks, "reads": args.reads, "pages": args.pages}
+
+
+def refusals(args, data_dir, session_id):
+    """Reasons the session must not start (empty list = go)."""
+    out = []
+    real = not args.rehearsal
+    for key, value in limits(args).items():
+        if not 1 <= value <= config.SESSION_CEILINGS[key]:
+            out.append(f"--{key} must be between 1 and {config.SESSION_CEILINGS[key]} (owner ceiling, core/config.py)")
+    loopback = site_guard.is_loopback_host(urlparse(args.base_url or "").hostname)
+    if real and loopback:
+        out.append("real mode needs SITE_REAL_BASE_URL (a non-loopback host); use --rehearsal for the mock")
+    if args.rehearsal and not loopback:
+        out.append("--rehearsal only works against a loopback (mock) base url")
+    if args.rehearsal and site_guard.gate_open(data_dir) and data_dir == config.DATA_DIR.resolve():
+        out.append("--rehearsal refused: the REAL gate is open in this data dir (a rehearsal would close it); use a temp --data-dir")
+    try:
+        total, historical, last = site_guard.ledger_total(data_dir)
+        print(f"real-site request ledger: {total} contacts so far ({historical} historical from phase 6, 2026-10-17); last: {last}")
+    except site_guard.LedgerError as exc:
+        if real:
+            out.append(f"{exc} - run tools/backfill_real_site_ledger.py first")
+        else:
+            print(f"(rehearsal) {exc}")
+    if real:
+        info = site_guard.session_info(data_dir)
+        if info is None:
+            out.append("no open session gate (or it expired after 6 h): the owner opens it with tools/open_pilot_gate.py --session --open")
+        elif site_guard.session_closed(data_dir, info["session_id"]):
+            out.append(f"session {info['session_id']} already ended (SESSION_DONE.flag): the owner opens a new session gate")
+    if site_guard.reply_switch_on(data_dir):
+        out.append("REPLY_ON.flag is present: a supervised session never replies; remove it first")
+    flag = scheduler.scan_flags(data_dir)
+    if flag:
+        out.append(f"stop flag present: {flag}")
+    if request_budget.total_used(data_dir, f"session:{session_id}") > 0:
+        out.append(f"session {session_id} already used reads: start a new session")
+    if real:
+        out += [f"preflight: {text}" for level, text in preflight_window.run_checks(args.db, str(data_dir), session=True) if level == "FAIL"]
+    return out
+
+
+def _db_numbers(db_path, session_id, since_epoch):
+    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0}
+    if not Path(db_path).is_file():
+        return out
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
+    try:
+        base = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"session_baseline:{session_id}",)).fetchone()
+        total = conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0]
+        out["leaks"] = max(0, total - int(base[0])) if base and str(base[0]).isdigit() else 0
+        since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(since_epoch))
+        out["analysed"] = conn.execute("SELECT COUNT(DISTINCT leak_id) FROM leak_analysis WHERE analyzed_at >= ?", (since,)).fetchone()[0]
+        out["alerts"] = conn.execute("SELECT COUNT(*) FROM alerts WHERE created_at >= ?", (since,)).fetchone()[0]
+        out["attention"] = conn.execute("SELECT COUNT(*) FROM leaks WHERE needs_manual_attention = 1").fetchone()[0]
+    except sqlite3.Error:
+        pass
+    finally:
+        conn.close()
+    return out
+
+
+def summary(args, data_dir, session_id, started, reason, exit_code):
+    numbers = _db_numbers(args.db, session_id, started)
+    docs = request_budget.total_used(data_dir, f"session:{session_id}")
+    try:
+        b = site_guard.ledger_breakdown(data_dir, phase=f"session:{session_id}")
+        lines = f"سطور الـledger لهالجلسة: {b['documents']} document + {b['subresources']} طلب فرعي (css/js...)، المصائد المنطلقة: {b['tripwires']}"
+    except site_guard.LedgerError:
+        lines = "سطور الـledger: غير متاحة"
+    elapsed = time.time() - started
+    odd = []
+    if exit_code not in (0, None):
+        odd.append(f"المونيتور انتهى بكود {exit_code}")
+    if not reason.startswith(OK_ENDS):
+        odd.append(f"النهاية مش طبيعية: {reason[:120]}")
+    flag = scheduler.scan_flags(data_dir)
+    if flag:
+        odd.append(f"فلاغ توقف: {flag}")
+    if numbers["alerts"]:
+        odd.append(f"تنبيهات جديدة بالجلسة: {numbers['alerts']} (راجع صفحة Alerts)")
+    lim = limits(args)
+    rows = [f"الجلسة: {session_id}", f"المدة: {elapsed / 60:.1f} دقيقة من {lim['minutes']}", f"تسريبات انقرأت: {numbers['leaks']}/{lim['leaks']}",
+            f"تسريبات اتحللت (صفوف تحليل جديدة): {numbers['analysed']}", f"قراءات document: {docs}/{lim['reads']}", lines,
+            f"تنبيهات: {numbers['alerts']}", f"تسريبات تحتاج انتباه (الكل): {numbers['attention']}", "الردود: مقفلة (الجلسة قراءة وتحليل فقط)",
+            "البوابة: انسكّرت (SESSION_DONE.flag؛ PILOT_DONE.flag ما انلمس)", f"سبب الإنهاء: {reason[:120]}", "أشياء غير عادية: " + ("; ".join(odd) if odd else "ما في")]
+    return "\n".join(rows), numbers, docs
+
+
+def main(argv=None, runner=subprocess.run):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--rehearsal", action="store_true", help="mock only: no gate needed, refuses any non-loopback base url")
+    ap.add_argument("--minutes", type=int, default=config.SESSION_DEFAULTS["minutes"])
+    ap.add_argument("--leaks", type=int, default=config.SESSION_DEFAULTS["leaks"])
+    ap.add_argument("--reads", type=int, default=config.SESSION_DEFAULTS["reads"])
+    ap.add_argument("--pages", type=int, default=config.SESSION_DEFAULTS["pages"])
+    ap.add_argument("--data-dir")
+    ap.add_argument("--db")
+    ap.add_argument("--base-url")
+    ap.add_argument("--no-analysis", action="store_true", help="rehearsal/tests: skip the LLM analysis step")
+    ap.add_argument("--session-path")
+    ap.add_argument("--notify-file")
+    ap.add_argument("--interval", type=float)
+    ap.add_argument("--first-delay-max", type=float)
+    args = ap.parse_args(argv)
+    data_dir = (Path(args.data_dir) if args.data_dir else config.DATA_DIR).resolve()
+    args.db = str(Path(args.db).resolve()) if args.db else str(data_dir / "darkwatch.db")
+    if not args.base_url:
+        if args.rehearsal:
+            args.base_url = config.SITE_BASE_URL
+        else:
+            site_guard.real_host()                   # loads .env inside the code (the value is never printed)
+            args.base_url = os.environ.get(config.SITE_REAL_BASE_URL_ENV, "")
+    info = None if args.rehearsal else site_guard.session_info(data_dir)
+    session_id = info["session_id"] if info else ("rehearsal" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) if args.rehearsal else "none")
+    reasons = refusals(args, data_dir, session_id)
+    if reasons:
+        print("SESSION REFUSED:")
+        for r in reasons:
+            print(" -", r)
+        return 2
+    cmd = [sys.executable, "tools/run_monitor.py", "--start", "--session", session_id, "--session-max-minutes", str(args.minutes), "--session-max-leaks", str(args.leaks),
+           "--session-max-reads", str(args.reads), "--session-max-pages", str(args.pages), "--db", args.db, "--data-dir", str(data_dir), "--base-url", args.base_url]
+    for flag, value in (("--session-path", args.session_path), ("--notify-file", args.notify_file), ("--interval", args.interval), ("--first-delay-max", args.first_delay_max)):
+        if value is not None:
+            cmd += [flag, str(value)]
+    if args.no_analysis:
+        cmd.append("--no-analysis")
+    started, code, reason = time.time(), None, "interrupted before the monitor ended"
+    print(f"session {session_id}: up to {args.minutes} min, {args.leaks} leaks, {args.reads} document reads, {args.pages} list page(s) per cycle; Ctrl-C stops it cleanly")
+
+    def _terminate(signum, frame):            # kill / hangup must not skip the finally below: the session gate would stay open
+        raise SystemExit(128 + signum)
+    old = {sig: signal.signal(sig, _terminate) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    old[signal.SIGINT] = signal.signal(signal.SIGINT, signal.SIG_IGN)      # Ctrl-C reaches the monitor (same process group): IT stops cleanly; this wrapper keeps waiting and then summarises
+    try:
+        log_dir = data_dir / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / f"session-{session_id}.log"
+        print("monitor output:", log_path, "(tail -f it in another terminal; the heartbeat watcher is tools/watchdog.py)")
+        with open(log_path, "w", encoding="utf-8") as log:
+            proc = runner(cmd, cwd=str(config.ROOT), stdout=log, stderr=subprocess.STDOUT, text=True, env={**os.environ, "DARKWATCH_LEDGER_PHASE": f"session:{session_id}"})
+        code = proc.returncode
+        tail = [line for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines() if line.startswith("monitor ended:")]
+        reason = tail[-1][len("monitor ended:"):].strip() if tail else f"no 'monitor ended' line (exit {code})"
+    except BaseException as exc:  # noqa: BLE001 - whatever happens, the session gate is closed below
+        reason = f"runner failed: {type(exc).__name__}"
+        code = 1
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+        text, numbers, docs = summary(args, data_dir, session_id, started, reason, code)
+        try:
+            site_guard.close_session(data_dir, "run_session.py ended: " + reason[:100], session_id, {"leaks": numbers["leaks"], "documents": docs, "limits": limits(args)})
+        except OSError as exc:
+            text += f"\nتحذير: ما قدرت أكتب SESSION_DONE.flag ({type(exc).__name__}): سكّر البوابة يدوياً (open_pilot_gate.py --session --close)"
+    print(text)
+    return 0 if code in (0, None) and reason.startswith(OK_ENDS) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

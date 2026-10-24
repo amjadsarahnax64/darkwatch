@@ -25,7 +25,7 @@ from pathlib import Path
 
 from core import checkpoints, config, discord_notify
 from core.block_detector import BlockedError, KillFlagError
-from core.live_monitor import FATAL, MonitorDone, MonitorStop, mark_stale_runs
+from core.live_monitor import FATAL, MonitorDone, MonitorStop, SessionTimeUp, mark_stale_runs
 from core.request_budget import BudgetExhausted, PilotCapReached
 from core.site_guard import RealSiteRefused
 
@@ -99,7 +99,7 @@ def sanitize_next(persisted, now, rng=random, interval=None, jitter=None, first_
 
 class Monitor:
     def __init__(self, data_dir, conn, cycle_fn, *, clock=time.time, mono=time.monotonic, sleep=time.sleep, rng=random,
-                 notify=None, interval=None, jitter=None, failure_limit=None, backoff_minutes=None, first_delay_max=None):
+                 notify=None, interval=None, jitter=None, failure_limit=None, backoff_minutes=None, first_delay_max=None, deadline=None):
         self.data_dir, self.conn, self.cycle_fn = Path(data_dir), conn, cycle_fn
         self.clock, self.mono, self.sleep, self.rng = clock, mono, sleep, rng
         self.notify = notify or discord_notify.send_alert
@@ -109,6 +109,7 @@ class Monitor:
         self.backoff = config.MONITOR_BACKOFF_MINUTES if backoff_minutes is None else backoff_minutes
         self.first_delay_max = first_delay_max
         self.stop_requested = False
+        self.deadline = deadline          # D-083: wall-clock time (epoch s) after which the guard raises SessionTimeUp; None = no limit
         self._lock_fd = None
 
     # ---------------------------------------------------------------- state (database) ---------------------------------
@@ -136,6 +137,8 @@ class Monitor:
             raise MonitorStop(f"{flag} exists")
         if self.stop_requested:
             raise MonitorStop("stop requested")
+        if self.deadline is not None and self.clock() >= self.deadline:
+            raise SessionTimeUp("session time limit reached")
         if self._lock_fd is not None:
             try:
                 same = os.stat(self.data_dir / LOCK_NAME).st_ino == os.fstat(self._lock_fd).st_ino
@@ -249,7 +252,7 @@ class Monitor:
             reason = f"finished: {exc}"  # a clean end on purpose (pilot complete): no alert
         except MonitorStop as exc:
             reason = f"stopped: {exc}"
-            if "stop requested" not in str(exc):
+            if "stop requested" not in str(exc) and not isinstance(exc, SessionTimeUp):
                 self._alert(str(exc))
         except KillFlagError as exc:  # a kill flag appeared inside a request: same as a flag found by the guard
             reason = f"stopped: {exc}"

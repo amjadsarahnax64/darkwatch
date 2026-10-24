@@ -4,7 +4,7 @@ from core import backfill, checkpoints, config, live_monitor, request_budget, si
 
 
 def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_new=None, ensure_session=None,
-               with_backfill=False, backfill_max_pages=None, hour_cap=None, pilot=False):
+               with_backfill=False, backfill_max_pages=None, hour_cap=None, pilot=False, session=None):
     """Returns cycle_fn(guard) -> dict summary. Sources must be read-only (GET) scrapers going through fetch_page."""
 
     def cycle(guard):
@@ -19,6 +19,21 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
         if ensure_session is not None:
             guard()
             ensure_session()
+        if session:
+            # D-083 SUPERVISED SESSION: like the pilot (newest page(s) only, no walk back, no backfill, no replies) but with the owner's limits of THIS session:
+            # `session` = {max_leaks, max_pages, baseline}; the count comes from the database (a kill -9 can never give the session more than max_leaks).
+            stored_so_far = max(0, conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0] - int(session["baseline"]))
+            left = max(0, int(session["max_leaks"]) - stored_so_far)
+            if left == 0:
+                raise live_monitor.MonitorDone(f"session complete: {session['max_leaks']} leaks stored")
+            live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard,
+                                          max_new=left, max_pages=int(session["max_pages"]), newest_first=True, use_frontier=False)
+            stored_total = stored_so_far + live.stored
+            summary = {"session": True, "live_pages": live.fetched_pages, "live_new": live.stored, "session_leaks_stored": stored_total,
+                       "live_errors": len(live.errors), "analysed": live.analysed, "requests": counter["n"]}
+            if stored_total >= int(session["max_leaks"]):
+                raise live_monitor.MonitorDone(f"session complete: {session['max_leaks']} leaks stored")
+            return summary
         if pilot:
             # PILOT: newest page only, never a walk back, at most the pilot's remaining leak allowance, the newest ones; no backfill
             # L1-02: counted from the DATABASE (not from a counter written at the end of the cycle), so a stop / kill -9 / budget stop in the
