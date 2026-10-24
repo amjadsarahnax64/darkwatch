@@ -637,3 +637,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: suite 1112 passed in 502.73 s (REQUIRE_CHROMIUM=1, no skips); acceptance --upto 13 and --phase 13 see below
 - Decisions: D-089 D-090 D-091
 - Next: STOP, owner
+
+## [2026-10-24 13:47] Phase 13 -- D-092/D-093: first-session evidence, category proposal, partial-rule d
+- What: D-092/D-093: first-session evidence, category proposal, partial-rule dry run, --watch + audit
+- Files: core/live_monitor.py core/monitor_cycle.py core/categories.py tools/run_session.py tools/run_monitor.py tools/normalize_categories.py docs/ evidence/ tests/
+- Tests: suite 1151 passed in 579.55 s (REQUIRE_CHROMIUM=1); acceptance --upto 13 80/80; --phase 13 22/22; auditor 0 CRIT/0 HIGH/2 MED/4 LOW
+- Decisions: D-092 D-093
+- Next: STOP, owner
