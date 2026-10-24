@@ -142,6 +142,8 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
     rows = list_source(1).threads
     if not rows:
         raise ValueError("list page 1 without any thread rows (markup changed / error page / empty answer)")
+    if len(rows) < config.WATCH_MIN_BASELINE_ROWS:
+        raise ValueError(f"watch baseline refused: only {len(rows)} rows on list page 1 (minimum {config.WATCH_MIN_BASELINE_ROWS}); a partial page would make old threads look new")
     ids = [r.source_post_id for r in rows][:max_ids]
     checkpoints.set(conn, baseline_key, json.dumps(ids))
     return CycleResult(fetched_pages=1, new_found=len(ids), stored=0)

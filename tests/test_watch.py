@@ -109,7 +109,7 @@ def test_an_unreadable_baseline_refuses_instead_of_treating_everything_as_new(en
 
 def test_the_guard_runs_before_every_request_in_a_watch_cycle(env):
     conn, site, tmp = env
-    fake = FakeSite([list(range(5, 0, -1))])
+    fake = FakeSite([list(range(12, 0, -1))])
     seen = []
     cycle_for(env, fake)(lambda: seen.append(1))
     assert len(seen) >= len(fake.calls) >= 1                      # a guard check before every request (the baseline cycle makes one: the list page)
@@ -152,3 +152,38 @@ def test_run_session_watch_end_to_end_stores_only_the_threads_that_arrive(tmp_pa
     done = json.loads((tmp_path / site_guard.SESSION_DONE_FLAG).read_text())
     used = request_budget.total_used(tmp_path, f"session:{done['session_id']}")
     assert 6 <= used <= 8 and request_budget.total_used(tmp_path, "pilot") == 0
+
+
+# ---- audit of D-092 (M1, L1, L2)
+def test_a_partial_first_page_is_refused_as_a_baseline(env):
+    conn, site, tmp = env
+    fake = FakeSite([[3, 2, 1]])                                                              # 3 rows: far below WATCH_MIN_BASELINE_ROWS
+    with pytest.raises(ValueError, match="watch baseline refused"):
+        cycle_for(env, fake)(lambda: None)
+    assert checkpoints.get(conn, "watch_seen:w1") is None and threads_fetched(fake) == []
+
+
+@pytest.mark.parametrize("stored", ["[]", "null", "{}", '"x"', "[1, 2]", '["", "a"]'])
+def test_a_tampered_or_empty_seen_list_refuses_instead_of_fetching_everything(env, stored):
+    conn, site, tmp = env
+    checkpoints.set(conn, "watch_seen:w1", stored)
+    fake = FakeSite([list(range(20, 0, -1))])
+    with pytest.raises(ValueError, match="baseline unreadable"):
+        cycle_for(env, fake)(lambda: None)
+    assert threads_fetched(fake) == []
+
+
+def test_restarting_a_watch_session_without_the_flag_is_refused(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from core import config
+    path = tmp_path / "mon.db"
+    db.init_db(path)
+    conn = db.connect(path)
+    checkpoints.set(conn, "watch_seen:wX", json.dumps([f"t-{i}" for i in range(20)]))
+    conn.close()
+    env_ = dict(os.environ, SITE_USERNAME="u", SITE_PASSWORD="p")
+    out = subprocess.run([sys.executable, "tools/run_monitor.py", "--start", "--session", "wX", "--db", str(path), "--data-dir", str(tmp_path), "--no-analysis"],
+                         cwd=config.ROOT, env=env_, capture_output=True, text=True, timeout=120)
+    assert out.returncode == 2 and "was started with --watch" in out.stdout

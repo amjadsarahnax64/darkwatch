@@ -39,9 +39,12 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                     return {"session": True, "watch": "baseline", "marked_seen": live.new_found, "live_pages": live.fetched_pages, "live_new": 0,
                             "session_leaks_stored": stored_so_far, "live_errors": 0, "analysed": 0, "requests": counter["n"]}
                 try:
-                    extra["also_known"] = set(json.loads(raw))
+                    ids = json.loads(raw)
                 except ValueError:
+                    ids = None
+                if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
                     raise ValueError("watch baseline unreadable: refusing to treat every row as new")
+                extra["also_known"] = set(ids)
             live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard,
                                           max_new=left, max_pages=int(session["max_pages"]), newest_first=True, use_frontier=False, **extra)
             stored_total = stored_so_far + live.stored

@@ -243,6 +243,9 @@ def cmd_start(args):
         if site_guard.session_closed(data_dir, sid) or used >= args.session_max_reads or stored >= args.session_max_leaks or time.time() >= deadline:
             print(f"REFUSED: session {sid} is finished ({stored} leaks, {used} reads, or its time is over)")
             return 2
+        if checkpoints.get(conn, f"watch_seen:{sid}") is not None and not args.session_watch:
+            print(f"REFUSED: session {sid} was started with --watch (its seen-list exists): restart it with --session-watch, or the seen threads would be fetched as new")
+            return 2
         session_limits = {"max_leaks": args.session_max_leaks, "max_pages": args.session_max_pages, "baseline": int(baseline), "id": args.session, "watch": bool(args.session_watch)}
     session_path = args.session_path or auth.session_path()
     probe = policy = None

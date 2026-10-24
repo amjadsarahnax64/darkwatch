@@ -7,13 +7,13 @@ CATEGORIES = ("data_leak", "data_breach", "credentials", "financial_data", "iden
               "service_advertisement", "hidden_content_only", "other")
 _RULES = (          # first match wins; checked on the slug (lower case, words joined by _)
     (r"hidden_content", "hidden_content_only"),
-    (r"advert|promo|service|selling_(tool|access)|for_sale_tool|tutorial", "service_advertisement"),
+    (r"advert|promo|services?_(offer|for_sale)|selling_(tool|access)|for_sale_tool|tutorial", "service_advertisement"),
     (r"credential|password|combo|stealer|login", "credentials"),
-    (r"identity|passport|id_(card|document)|kyc", "identity_documents"),
-    (r"financ|bank|card|payment|invoice|fintech", "financial_data"),
+    (r"identity|passport|(^|_)id_(card|document)|kyc", "identity_documents"),
+    (r"financ|bank|(^|_)cards?(_|$)|payment|invoice|fintech", "financial_data"),
     (r"educat|school|universit|student", "educational_data"),
     (r"health|medical|patient|hospital", "healthcare_data"),
-    (r"broker|lead|marketing_list", "data_broker"),
+    (r"broker|(^|_)leads?(_|$)|marketing_list", "data_broker"),
     (r"personal|pii|customer|user_data", "personal_data"),
     (r"breach|hack|compromis", "data_breach"),
     (r"leak|dump|database|data", "data_leak"),

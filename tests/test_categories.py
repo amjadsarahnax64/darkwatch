@@ -37,3 +37,8 @@ def test_the_tool_prints_the_mapping_and_writes_nothing(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "distinct before: 3  after: 2" in out and "DRY RUN ONLY" in out and "data_broker_leak" in out
     assert [r[0] for r in sqlite3.connect(path).execute("SELECT DISTINCT category FROM leak_analysis ORDER BY 1")] == ["data leak", "data_broker_leak", "data_leak"]
+
+
+@pytest.mark.parametrize("raw,expected", [("discard_pile", "other"), ("customer_service_data", "personal_data"), ("card_dump", "financial_data"), ("id_card_scans", "identity_documents"), ("leads_list", "data_broker")])
+def test_keywords_match_whole_words_not_substrings(raw, expected):
+    assert categories.normalize(raw) == expected
