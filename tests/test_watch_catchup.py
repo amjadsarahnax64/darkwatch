@@ -306,3 +306,57 @@ def test_run_session_watch_end_to_end_with_catch_up(tmp_path, mock_one_page, cap
     assert code == 0 and "session complete: 1 leaks stored" in out
     assert "المرحلة 1" in out and "انخزن 2" in out and "تسريبات انقرأت: 1/1" in out               # 2 catch-up leaks did not use the cap of 1; the new thread did
     assert len(fetched_threads) >= 3
+
+
+# ---------------------------------------------------------------- audit D-103 follow-ups
+def test_catch_up_ids_are_recorded_at_once_even_if_the_baseline_is_killed_after_storing(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(120, 118)], ages={120: 1, 118: 1})
+
+    def killed(_conn, _ids):
+        raise live_monitor.MonitorStop("kill flag")
+    limits = {"max_leaks": 5, "max_pages": 1, "baseline": 1, "id": "w1", "watch": True, "catchup": 5}
+    with pytest.raises(live_monitor.MonitorStop):
+        make_cycle(conn, site, fake.list_source, fake.thread_source, data_dir=tmp, session=limits, process_new=killed)(lambda: None)
+    assert len(catchup_ids(conn, "w1")) == 2                                    # stored AND recorded: they never count against --leaks
+    assert checkpoints.get(conn, "watch_seen:w1") is None                       # the baseline did not complete, so it will run again (stored rows are known, the read cap bounds the rest)
+    assert session_stored(conn, {"baseline": 1, "id": "w1"}) == 0
+
+
+def test_a_restart_at_the_leak_cap_does_not_count_catch_up_leaks(tmp_path, monkeypatch, capsys):
+    """tools/run_monitor.py's start check: stored = live leaks - baseline - catch-up leaks (audit gap: removing the subtraction survived every test)."""
+    from tools import run_monitor
+    path = tmp_path / "m.db"
+    db.init_db(path)
+    conn = db.connect(path)
+    site = dedup.ensure_site(conn)
+    store(conn, site, 100)
+    for tid in (120, 118):
+        store(conn, site, tid)
+    ids = [r[0] for r in conn.execute("SELECT id FROM leaks WHERE external_id IN ('t-120', 't-118')")]
+    checkpoints.set(conn, "session_baseline:s1", 1)
+    checkpoints.set(conn, "session_started:s1", f"{time.time():.0f}")
+    checkpoints.set(conn, "watch_seen:s1", json.dumps(["t-120", "t-118"]))
+    checkpoints.set(conn, "watch_catchup_ids:s1", json.dumps(ids))
+    conn.close()
+    ran = {}
+
+    class Stub:
+        def __init__(self, *a, **k):
+            pass
+
+        def install_signal_handlers(self):
+            pass
+
+        def run(self, max_cycles=None):
+            ran["ran"] = True
+            return "finished: stub"
+    monkeypatch.setattr(run_monitor.scheduler, "Monitor", Stub)
+    argv = ["--start", "--session", "s1", "--session-watch", "--session-max-leaks", "1", "--db", str(path), "--data-dir", str(tmp_path), "--base-url", config.SITE_BASE_URL]
+    assert run_monitor.main(argv) == 0 and ran.get("ran")                       # 3 live leaks - baseline 1 - 2 catch-up = 0 < 1: the session may continue
+    c2 = db.connect(path)
+    checkpoints.set(c2, "watch_catchup_ids:s1", "[]")                           # without the catch-up record the same database IS at the cap (2 >= 1)
+    c2.close()
+    ran.clear()
+    assert run_monitor.main(argv) == 2 and not ran and "is finished" in capsys.readouterr().out

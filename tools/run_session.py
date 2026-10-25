@@ -156,6 +156,14 @@ def catchup_lines(args, fewest, most, per_cycle, top):
     return lines
 
 
+def first_cycle_line(args):
+    if not args.watch:
+        return "first cycle stores the newest threads at once"
+    if int(getattr(args, "catchup", 0) or 0):
+        return "first --watch cycle: marks the newest rows as seen AND fetches/stores up to --catchup recent threads above the highest stored id (stage 1, see above); no other thread is fetched"
+    return "first --watch cycle: marks the newest rows as seen, fetches NO thread, stores nothing"
+
+
 def plan_text(args, session_id, allow_relogin):
     """The pre-run summary the owner confirms (printed before any request). Numbers: the limits come from the arguments / core.config; the read estimate is arithmetic on the code's cycle shape
     (per cycle: 1 session check + `pages` list page(s) + 1 per thread fetched), NOT a measurement of --watch on the real site."""
@@ -171,10 +179,11 @@ def plan_text(args, session_id, allow_relogin):
             f"list pages per cycle: {args.pages}  | reads per cycle without new threads: {per_cycle} (session check + list)",
             f"expected reads with NO new thread: {base} to {top}; each new thread adds 1 (a failed one is retried in a later cycle, 3 attempts at most); the cap above stops everything",
             *catchup_lines(args, fewest, most, per_cycle, top),
-            f"expected ledger lines: about {13 * base} to {15 * (top + args.leaks)} (about 15 per read, from the first session: 181 lines / 12 reads)",
+            f"expected ledger lines: about {13 * base} to {15 * (top + args.leaks + ((int(getattr(args, 'catchup', 0) or 0) + config.WATCH_STAGE2_MAX_PER_CYCLE * (most - 1)) if args.watch else 0))} "
+            f"(about 13-15 per read: 181/12 and 129/10 in the first two sessions" + ("; the upper figure includes the worst-case catch-up reads)" if args.watch else ")"),
             f"re-login allowed: {allow_relogin} (0 = the session ends when the login expires)", "replies: locked (read + text analysis only)",
             "tid guard: ON in --watch (a thread id not above the highest known one is skipped and counted; an assumption from our data, not a site guarantee)" if args.watch else "tid guard: not used (not --watch)",
-            "first --watch cycle: marks the newest rows as seen, fetches NO thread, stores nothing" if args.watch else "first cycle stores the newest threads at once",
+            first_cycle_line(args),
             "stop: Ctrl-C once (clean), or --minutes / --leaks / --reads, or any BLOCKED/KILL flag"]
     return "\n".join(rows)
 

@@ -72,3 +72,34 @@ def test_verify_flags_a_key_with_a_wide_mode(data, tmp_path, capsys):
     old.write_bytes(os.urandom(32))
     assert rk.main(["--data-dir", str(data), "--verify", "--old-key", str(old)]) == 1
     assert "mode 0o644" in capsys.readouterr().out
+
+
+def _git(cwd, *a):
+    import subprocess
+    return subprocess.run(["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t", *a], cwd=str(cwd), capture_output=True, text=True)
+
+
+def test_apply_refuses_while_the_key_is_still_tracked_by_git_and_works_after_untracking(tmp_path, capsys):
+    repo = tmp_path / "repo"
+    (repo / "data").mkdir(parents=True)
+    site_guard.write_signed_flag(repo / "data", "OLD.flag", {"a": 1})
+    assert _git(repo, "init", "-q").returncode == 0
+    _git(repo, "add", "-f", "data/.gate_key")
+    assert _git(repo, "commit", "-q", "-m", "x").returncode == 0
+    arch = tmp_path / "burned"
+    before = (repo / "data" / ".gate_key").read_bytes()
+    assert rk.main(["--data-dir", str(repo / "data"), "--archive-dir", str(arch), "--apply"]) == 1
+    assert (repo / "data" / ".gate_key").read_bytes() == before and "still TRACKED by git" in capsys.readouterr().out
+    _git(repo, "rm", "-q", "--cached", "data/.gate_key")
+    assert rk.main(["--data-dir", str(repo / "data"), "--archive-dir", str(arch), "--apply"]) == 0
+    assert (repo / "data" / ".gate_key").read_bytes() != before
+
+
+def test_an_archive_that_contains_the_repository_is_refused_and_an_existing_archive_keeps_its_mode(data, tmp_path, capsys):
+    assert rk.main(["--data-dir", str(data), "--archive-dir", str(config.ROOT.parent), "--apply"]) == 1
+    assert "CONTAINS" in capsys.readouterr().out
+    arch = tmp_path / "mine"
+    arch.mkdir()
+    os.chmod(arch, 0o750)
+    assert rk.main(["--data-dir", str(data), "--archive-dir", str(arch), "--apply"]) == 0
+    assert stat.S_IMODE(arch.stat().st_mode) == 0o750                           # a directory the owner already had is not chmod-ed

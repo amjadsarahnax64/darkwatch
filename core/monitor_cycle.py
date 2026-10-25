@@ -64,7 +64,8 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                     catchup = int(session.get("catchup", 0) or 0)
                     stored_max_before = _db_max_tid(conn)
                     live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), guard=guard, baseline_key=seen_key,
-                                                  process_new=process_new, catchup_max=catchup, catchup_age_days=config.WATCH_CATCHUP_MAX_AGE_DAYS, stored_tid_max=stored_max_before)
+                                                  process_new=process_new, catchup_max=catchup, catchup_age_days=config.WATCH_CATCHUP_MAX_AGE_DAYS, stored_tid_max=stored_max_before,
+                                                  catchup_key=f"watch_catchup_ids:{session['id']}")
                     page_tids = [t for t in (live_monitor.tid_of(i) for i in json.loads(checkpoints.get(conn, seen_key) or "[]")) if t is not None]
                     checkpoints.set(conn, max_key, max([_db_max_tid(conn), *page_tids]))
                     if live.catchup_leak_ids:

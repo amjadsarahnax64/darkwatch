@@ -693,3 +693,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: session tests 14 passed
 - Decisions: D-102
 - Next: final gate
+
+## [2026-10-25 18:45] Phase 13 -- D-103 audit fixes + report saved
+- What: D-103 audit fixes + report saved
+- Files: core/live_monitor.py core/monitor_cycle.py tools/run_session.py tools/rotate_gate_key.py docs/GATE_KEY_ROTATION.md tests/ DECISIONS_LOCAL.md RESUME.md evidence/auditor_reports_2026-10-24/11*
+- Tests: catchup+rotate+session+watch tests 99 passed
+- Decisions: D-103
+- Next: final gate

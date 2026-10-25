@@ -201,7 +201,7 @@ def run_cycle(conn, site_id, list_source, thread_source, **kw):
 
 
 def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=lambda: None, max_ids=500, thread_source=None, process_new=None,
-              catchup_max=0, catchup_age_days=None, stored_tid_max=0, now=None, **_ignored):
+              catchup_max=0, catchup_age_days=None, stored_tid_max=0, now=None, catchup_key=None, **_ignored):
     """D-092 `--watch`, FIRST cycle: read the newest list page and remember its rows as SEEN. Without catch-up nothing else happens (no thread fetched, nothing stored).
     D-103 STAGE 1 (catchup_max > 0): up to `catchup_max` rows that are NOT stored, whose thread id is ABOVE the highest STORED id (`stored_tid_max`) and whose start date (from the row) is within
     `catchup_age_days` are fetched and stored (newest id first) and analysed like any new thread; a row without a readable start date is never fetched. Every other row is marked seen. A candidate whose
@@ -232,6 +232,12 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
         chosen = list(reversed(candidates[:int(catchup_max)]))          # oldest of the chosen first: ids are stored in publication order
         new_ids = _fetch_store(conn, site_id, chosen, thread_source, guard, result, run_id)
         result.catchup_leak_ids = list(new_ids)
+        if catchup_key and new_ids:             # recorded at once (audit L-a): a kill before the baseline ends must not turn these leaks into ones that count against --leaks
+            try:
+                prior = json.loads(checkpoints.get(conn, catchup_key) or "[]")
+            except ValueError:
+                prior = []
+            checkpoints.set(conn, catchup_key, json.dumps(sorted(set(i for i in prior if isinstance(i, int)) | set(new_ids))))
         failed = {e[0] for e in result.errors}
         result.catchup_failed = sorted(failed)
         if process_new is not None and new_ids:

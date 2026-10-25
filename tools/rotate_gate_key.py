@@ -60,7 +60,19 @@ def archive_problems(archive_dir, data_dir):
     for root, label in ((config.ROOT.resolve(), "the repository"), (Path(data_dir).resolve(), "the data directory")):
         if archive == root or root in archive.parents:
             out.append(f"the archive directory is inside {label} ({root})")
+        if archive in root.parents:
+            out.append(f"the archive directory CONTAINS {label} ({root}): choose a separate directory")
     return out
+
+
+def tracked_by_git(path):
+    """True when `path` is tracked by the git repository that contains it (False outside a repository or if git is missing)."""
+    import subprocess
+    try:
+        probe = subprocess.run(["git", "-C", str(Path(path).parent), "ls-files", "--error-unmatch", str(Path(path).name)], capture_output=True, text=True, timeout=20)
+        return probe.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def rotate(data_dir, archive_dir, apply):
@@ -71,6 +83,9 @@ def rotate(data_dir, archive_dir, apply):
     flags = open_flags(data_dir)
     if flags:
         lines.append(f"REFUSED: signed flags are open ({', '.join(flags)}): close them first (open_pilot_gate.py --close / --session --close)")
+        ok = False
+    if (data_dir / site_guard.KEY_NAME).exists() and tracked_by_git(data_dir / site_guard.KEY_NAME):
+        lines.append("REFUSED: data/.gate_key is still TRACKED by git: run  git rm --cached data/.gate_key data/monitor.lock  and commit BEFORE rotating, or the new key would show up as a modified tracked file")
         ok = False
     problems = archive_problems(archive_dir, data_dir) if archive_dir else ["--archive-dir is required with --apply (a directory OUTSIDE the repository)"]
     if problems and (apply or archive_dir):
@@ -87,12 +102,14 @@ def rotate(data_dir, archive_dir, apply):
     if not ok:
         return False, lines
     archive = Path(archive_dir).expanduser().resolve()
+    created = not archive.exists()
     archive.mkdir(parents=True, exist_ok=True)
-    os.chmod(archive, 0o700)
+    if created:
+        os.chmod(archive, 0o700)           # an existing directory keeps its mode (never chmod a directory the owner already had)
     old_fp = None
     if key.exists():
         old_fp = fingerprint(key)
-        target = archive / f"gate_key.burned-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+        target = archive / f"gate_key.burned-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{os.getpid()}"
         shutil.move(str(key), str(target))
         os.chmod(target, 0o600)
         lines.append(f"old key moved to {target} (mode 0600)")
