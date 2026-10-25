@@ -324,6 +324,9 @@ def test_run_monitor_session_on_a_real_host_passes_the_first_guard_with_an_open_
             ran["active"] = site_guard.active_session()
             return "finished: stub"
     monkeypatch.setattr(run_monitor.scheduler, "Monitor", Stub)
+    from core import session_launch                                                           # D-102: a real --session needs the record run_session.py writes
+    monkeypatch.setenv(session_launch.ENV_NAME, session_launch.write(d, "s1"))
+    monkeypatch.setattr(session_launch.os, "getppid", os.getpid)                              # the test plays the wrapper and the monitor at once
     code = run_monitor.main(["--start", "--session", "s1", "--db", str(d / "m.db"), "--data-dir", str(d), "--base-url", "https://forum.example.invalid"])
     out = capsys.readouterr().out
     assert code == 0 and "REFUSED" not in out and ran["active"] == "s1" and ran["deadline"] is not None
