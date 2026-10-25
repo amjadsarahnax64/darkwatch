@@ -58,9 +58,9 @@ def store(conn, site, tid):
     dedup.store_thread(conn, site, TD(f"t-{tid}", str(tid), f"http://x/{tid}", f"stored {tid}", body_text="body"), None, origin="live")
 
 
-def cycle(env, fake, catchup=0, max_leaks=5, watch=True):
+def cycle(env, fake, catchup=0, max_leaks=5, watch=True, pages=1):
     conn, site, tmp = env
-    limits = {"max_leaks": max_leaks, "max_pages": 1, "baseline": 1,       # the session started with ONE live leak in the database (t-100)
+    limits = {"max_leaks": max_leaks, "max_pages": pages, "baseline": 1,       # the session started with ONE live leak in the database (t-100)
                "id": "w1", "watch": watch, "catchup": catchup if watch else 0}
     return make_cycle(conn, site, fake.list_source, fake.thread_source, data_dir=tmp, session=limits)
 
@@ -88,18 +88,92 @@ def test_row_age_days_reads_formats_and_refuses_garbage_and_far_future():
 
 
 # ---------------------------------------------------------------- stage 1
-def test_stage_1_fetches_the_newest_recent_rows_above_the_highest_stored_id_and_marks_everything_seen(env):
+def test_stage_1_takes_any_unstored_recent_row_newest_first_leaves_the_overflow_unseen_and_marks_the_rest_seen(env):
     conn, site, tmp = env
     store(conn, site, 100)
     fake = DatedSite([page(120, 118, 115, 112, 110, 99, fill_from=60)], ages={120: 1, 118: 3, 115: 10, 112: None, 110: 2, 99: 1})
     summary = cycle(env, fake, catchup=2)(lambda: None)
-    assert fetched(fake) == ["t-118", "t-120"]                                  # the NEWEST two of {120, 118, 110}, stored oldest first
-    assert summary["watch"] == "baseline" and summary["catchup_stored"] == 2 and summary["catchup_candidates"] == 3 and summary["catchup_undated"] == 1
-    assert summary["stored_tid_max"] == 100 and summary["live_new"] == 0
+    # eligible (unstored, within 7 days), newest start date first, ties by the higher id: 120 (1d), 99 (1d, BELOW the stored maximum: no id condition), 110 (2d), 118 (3d)
+    assert fetched(fake) == ["t-99", "t-120"]                                    # the two newest, stored oldest-id first
+    assert summary["watch"] == "baseline" and summary["catchup_stored"] == 2 and summary["catchup_candidates"] == 4 and summary["catchup_overflow"] == 2
+    assert summary["date_unreadable"] == 1 == summary["catchup_undated"] and summary["live_new"] == 0
     seen = set(json.loads(checkpoints.get(conn, "watch_seen:w1")))
-    assert {"t-120", "t-118", "t-115", "t-112", "t-110", "t-99"} <= seen        # every row of the page is seen, fetched or not
+    assert {"t-120", "t-99", "t-115", "t-112"} <= seen                           # fetched, too old, unreadable: seen
+    assert "t-110" not in seen and "t-118" not in seen                           # the cap overflow stays UNSEEN on purpose
+    assert sorted(json.loads(checkpoints.get(conn, "watch_overflow:w1"))) == ["t-110", "t-118"]
     assert len(catchup_ids(conn, "w1")) == 2 and conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0] == 3
-    assert conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id IN ('t-110', 't-115', 't-112')").fetchone()[0] == 0   # not fetched: lower rank / too old / undated
+
+
+def test_the_23_10_case_a_recent_row_below_the_stored_maximum_is_fetched(env):
+    conn, site, tmp = env
+    store(conn, site, 500)
+    fake = DatedSite([page(400, fill_from=60)], ages={400: 0.3})                 # "Today": id 400 < stored maximum 500
+    summary = cycle(env, fake, catchup=5)(lambda: None)
+    assert fetched(fake) == ["t-400"] and summary["catchup_stored"] == 1 and summary["stored_tid_max"] == 500
+
+
+def test_overflow_rows_are_picked_up_by_stage_2_in_later_cycles_three_per_cycle_and_the_guard_does_not_skip_them(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    ids = [140, 139, 138, 137, 136, 135]                                         # six eligible rows; ids LOWER than the page's newest seen row (floor)
+    fake = DatedSite([[300] + ids + list(range(60, 49, -1))], ages={**{i: 1 for i in ids}, 300: 0.1})
+    base = cycle(env, fake, catchup=1, max_leaks=20)(lambda: None)
+    assert base["catchup_overflow"] == 6 and fetched(fake) == ["t-300"]          # 7 eligible rows, cap 1: the newest start date (t-300) is fetched
+    first_seen = set(json.loads(checkpoints.get(conn, "watch_seen:w1")))
+    overflow = set(json.loads(checkpoints.get(conn, "watch_overflow:w1")))
+    assert overflow == {f"t-{i}" for i in ids} and not (overflow & first_seen)
+    got = []
+    for _ in range(3):
+        fake.calls.clear()
+        out = cycle(env, fake, catchup=1, max_leaks=20)(lambda: None)
+        got.append(fetched(fake))
+        assert out["skipped_bumped"] == 0                                          # the tid guard did NOT skip any of them (they are below the floor 300)
+        assert out["overflow_deferred"] == len(overflow - set(sum(got, [])))        # the ones past the cap of 3 are reported as deferred, not as skipped
+    assert [len(x) for x in got] == [3, 3, 0] and set(sum(got, [])) == overflow     # 3 per cycle, then the rest; nothing left afterwards
+    assert json.loads(checkpoints.get(conn, "watch_overflow:w1")) == []             # stored rows leave the overflow list
+
+
+def test_overflow_rows_older_than_the_window_are_skipped_not_fetched_and_old_unseen_rows_stay_skipped(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(140, 139, fill_from=60)], ages={140: 1, 139: 1})
+    cycle(env, fake, catchup=1, max_leaks=20)(lambda: None)                         # 140 or 139 fetched, the other one is overflow
+    left = json.loads(checkpoints.get(conn, "watch_overflow:w1"))
+    assert len(left) == 1
+    fake.ages[int(left[0][2:])] = 30                                                # the overflow row's start date is now 30 days old
+    fake.pages = [[300, 90] + page(140, 139, fill_from=60)]
+    fake.ages.update({300: 0.1, 90: 300})
+    fake.calls.clear()
+    out = cycle(env, fake, catchup=1, max_leaks=20)(lambda: None)
+    assert left[0] not in [f for f in fetched(fake)] and "t-90" not in fetched(fake) and "t-300" in fetched(fake)
+    assert {left[0], "t-90"} <= set(json.loads(checkpoints.get(conn, "watch_skipped:w1")))
+
+
+def test_two_list_pages_are_read_every_cycle_and_page_2_rows_are_considered(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    p1 = list(range(300, 290, -1))
+    p2 = [250] + list(range(60, 51, -1))
+    fake = DatedSite([p1, p2], ages={250: 0.5})
+    out = cycle(env, fake, catchup=5, pages=2)(lambda: None)
+    assert [c for c in fake.calls if c[0] == "list"] == [("list", 1), ("list", 2)]
+    assert out["live_pages"] == 2 and "t-250" in fetched(fake)                     # the eligible row sat on page 2
+    fake.calls.clear()
+    cycle(env, fake, catchup=5, pages=2)(lambda: None)
+    assert [c for c in fake.calls if c[0] == "list"] == [("list", 1), ("list", 2)]  # exactly 2 pages again, although page 1 holds only known ids
+    assert fetched(fake) == []
+
+
+def test_each_list_page_and_each_catch_up_thread_is_one_charged_read_with_two_pages(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    rate_limiter.configure(tmp, scale=0.0, pilot_cap=50, cap_kind="session:w1")
+    fake = ReadingSite([list(range(300, 290, -1)), [250] + list(range(60, 51, -1))], ages={250: 0.5})
+    cycle(env, fake, catchup=5, pages=2)(lambda: None)
+    assert request_budget.total_used(tmp, "session:w1") == 3                       # 2 list pages + 1 catch-up thread
+    cycle(env, fake, catchup=5, pages=2)(lambda: None)
+    assert request_budget.total_used(tmp, "session:w1") == 5                       # + 2 list pages
+    rate_limiter.configure(None)
 
 
 def test_stage_1_can_be_switched_off_and_then_the_baseline_fetches_nothing(env):
@@ -110,12 +184,12 @@ def test_stage_1_can_be_switched_off_and_then_the_baseline_fetches_nothing(env):
     assert fetched(fake) == [] and summary["catchup_stored"] == 0 and catchup_ids(conn, "w1") == []
 
 
-def test_a_row_without_a_readable_date_or_at_or_below_the_stored_maximum_is_never_a_stage_1_candidate(env):
+def test_a_row_without_a_readable_date_or_older_than_the_window_is_never_a_stage_1_candidate(env):
     conn, site, tmp = env
     store(conn, site, 100)
-    fake = DatedSite([page(100, 99, 98, 130, fill_from=60)], ages={100: 1, 99: 1, 98: 1, 130: None})
+    fake = DatedSite([page(130, 99, 98, fill_from=60)], ages={130: None, 99: 20, 98: 400})
     summary = cycle(env, fake, catchup=5)(lambda: None)
-    assert fetched(fake) == [] and summary["catchup_candidates"] == 0 and summary["catchup_undated"] == 1
+    assert fetched(fake) == [] and summary["catchup_candidates"] == 0 and summary["catchup_undated"] == 1 and summary["date_unreadable"] == 1
 
 
 def test_catch_up_leaks_do_not_count_against_the_leak_cap_but_new_ones_do(env):
@@ -242,7 +316,7 @@ def test_plan_states_the_catch_up_reads_and_warns_when_the_worst_case_exceeds_th
     import argparse
     ns = argparse.Namespace(minutes=90, leaks=5, reads=40, pages=1, watch=True, interval=None, first_delay_max=None, yes=False, plan=False, allow_relogin=0, catchup=5)
     text = run_session.plan_text(ns, "s1", 0)
-    assert "stage 1 catch-up (baseline cycle): up to 5 extra thread reads" in text and "do NOT count against the leak cap" in text
+    assert "stage 1 catch-up (baseline cycle): up to 5 extra thread reads" in text and "do NOT count against the leak cap" in text and "no condition on the thread id" in text
     assert "stage 2 (later cycles): up to 3 extra thread reads per cycle" in text and "worst-case reads if every candidate exists: 27" in text and "WARNING" not in text
     ns.reads = 20
     assert "WARNING" in run_session.plan_text(ns, "s1", 0)
@@ -360,3 +434,18 @@ def test_a_restart_at_the_leak_cap_does_not_count_catch_up_leaks(tmp_path, monke
     c2.close()
     ran.clear()
     assert run_monitor.main(argv) == 2 and not ran and "is finished" in capsys.readouterr().out
+
+
+def test_plan_for_two_list_pages_and_catchup_10_states_reads_worst_case_and_the_covering_reads_value():
+    from tools import run_session
+    import argparse
+    ns = argparse.Namespace(minutes=90, leaks=5, reads=40, pages=2, watch=True, interval=None, first_delay_max=None, yes=False, plan=False, allow_relogin=0, catchup=10)
+    text = run_session.plan_text(ns, "s1", 0)
+    assert "reads per cycle without new threads: 3 (1 session check + 2 list)" in text and "about 40 list rows considered" in text and "2-5 s apart" in text
+    assert "expected reads with NO new thread: 9 to 12" in text
+    assert "worst-case reads if every candidate exists: 36 (read cap 40; a --reads of 36 covers it)" in text and "WARNING" not in text
+    ns.minutes = 120
+    long_text = run_session.plan_text(ns, "s1", 0)
+    assert "worst-case reads if every candidate exists: 48" in long_text and "WARNING: above the read cap: raise --reads to at least 48" in long_text
+    ns.reads = 50
+    assert "WARNING" not in run_session.plan_text(ns, "s1", 0)

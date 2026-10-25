@@ -57,6 +57,8 @@ class CycleResult:
     stage2_ids: list = field(default_factory=list)    # D-103 (watch stage 2): never-seen rows BELOW the floor fetched because their start date is recent
     catchup_leak_ids: list = field(default_factory=list)   # D-103 (watch stage 1): leaks stored by the baseline catch-up
     catchup_failed: list = field(default_factory=list)     # stage 1 candidates whose fetch failed (kept OUT of the seen list so they are retried)
+    overflow_deferred: list = field(default_factory=list)   # D-105: overflow rows still eligible but not fetched this cycle because the stage 2 cap (3) was used up
+    catchup_overflow: list = field(default_factory=list)   # D-105: eligible rows beyond the stage 1 cap: NOT marked seen, stage 2 picks them up (3 per cycle)
     catchup_candidates: int = 0
     catchup_undated: int = 0                                # rows above the stored maximum without a readable start date: never fetched
     date_unreadable: list = field(default_factory=list)     # D-104: ids of rows a stage could not judge because the start date is missing / unreadable (NOT fetched, but visible)
@@ -210,38 +212,58 @@ def run_cycle(conn, site_id, list_source, thread_source, **kw):
             pass
 
 
+def _list_rows(list_source, guard, pages):
+    """Rows of list pages 1..pages (page 1 must have rows; a later empty page just ends the walk). Newest page first; a row seen twice is kept once."""
+    rows, seen = [], set()
+    for n in range(1, max(1, int(pages or 1)) + 1):
+        guard()
+        got = list_source(n).threads
+        if n == 1 and not got:
+            raise ValueError("list page 1 without any thread rows (markup changed / error page / empty answer)")
+        if not got:
+            break
+        for r in got:
+            if r.source_post_id not in seen:
+                seen.add(r.source_post_id)
+                rows.append(r)
+    return rows
+
+
 def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=lambda: None, max_ids=500, thread_source=None, process_new=None,
-              catchup_max=0, catchup_age_days=None, stored_tid_max=0, now=None, catchup_key=None, **_ignored):
-    """D-092 `--watch`, FIRST cycle: read the newest list page and remember its rows as SEEN. Without catch-up nothing else happens (no thread fetched, nothing stored).
-    D-103 STAGE 1 (catchup_max > 0): up to `catchup_max` rows that are NOT stored, whose thread id is ABOVE the highest STORED id (`stored_tid_max`) and whose start date (from the row) is within
-    `catchup_age_days` are fetched and stored (newest id first) and analysed like any new thread; a row without a readable start date is never fetched. Every other row is marked seen. A candidate whose
-    fetch FAILED is left out of the seen list so the retry rule (3 attempts, later cycles) can pick it up. An empty page is an error (never 'nothing to watch')."""
+              catchup_max=0, catchup_age_days=None, stored_tid_max=0, now=None, catchup_key=None, pages=1, **_ignored):
+    """D-092 `--watch`, FIRST cycle: read list page(s) 1..`pages` and remember their rows as SEEN. Without catch-up nothing else happens (no thread fetched, nothing stored).
+    D-103/D-105 STAGE 1 (catchup_max > 0): up to `catchup_max` rows that are NOT stored and whose start date (from the row) is within `catchup_age_days` are fetched and stored (newest start
+    date first; ties by thread id) and analysed like any new thread. There is NO condition on the thread id (D-105): a recent thread with an id below the highest stored one is exactly what a
+    session that started late missed. A row without a readable start date is never fetched and is counted (date_unreadable). Rows that are eligible but beyond the cap are NOT marked seen
+    (result.catchup_overflow): the later cycles pick them up through stage 2 (3 per cycle). A candidate whose fetch FAILED is also left out of the seen list (retry rule). Everything else is marked
+    seen: fetched rows, rows that are too old, rows with an unreadable date. An empty page 1 is an error (never 'nothing to watch')."""
     guard()
-    rows = list_source(1).threads
-    if not rows:
-        raise ValueError("list page 1 without any thread rows (markup changed / error page / empty answer)")
+    rows = _list_rows(list_source, guard, pages)
     if len(rows) < config.WATCH_MIN_BASELINE_ROWS:
-        raise ValueError(f"watch baseline refused: only {len(rows)} rows on list page 1 (minimum {config.WATCH_MIN_BASELINE_ROWS}); a partial page would make old threads look new")
-    result = CycleResult(fetched_pages=1, new_found=min(len(rows), max_ids), stored=0)
-    failed = set()
+        raise ValueError(f"watch baseline refused: only {len(rows)} rows on the list page(s) (minimum {config.WATCH_MIN_BASELINE_ROWS}); a partial page would make old threads look new")
+    result = CycleResult(fetched_pages=max(1, int(pages or 1)), new_found=min(len(rows), max_ids), stored=0)
+    unseen = set()
     if catchup_max and thread_source is not None:
         age = config.WATCH_CATCHUP_MAX_AGE_DAYS if catchup_age_days is None else catchup_age_days
         stored_ids = {r[0] for r in conn.execute("SELECT source_post_id FROM raw_leaks")}
         candidates = []
         for row in rows:
-            tid = tid_of(row.source_post_id)
-            if tid is None or tid <= int(stored_tid_max or 0) or row.source_post_id in stored_ids:
+            if row.source_post_id in stored_ids or tid_of(row.source_post_id) is None:
                 continue
-            if not is_recent(row, age, now):
-                if row_age_days(row, now) is None:
-                    result.catchup_undated += 1
-                    note_unreadable(result, row)
+            days = row_age_days(row, now)
+            if days is None:
+                result.catchup_undated += 1
+                note_unreadable(result, row)
                 continue
-            candidates.append(row)
-        candidates.sort(key=lambda r: tid_of(r.source_post_id), reverse=True)
-        result.catchup_candidates = len(candidates)
-        chosen = list(reversed(candidates[:int(catchup_max)]))          # oldest of the chosen first: ids are stored in publication order
-        new_ids = _fetch_store(conn, site_id, chosen, thread_source, guard, result, run_id)
+            if days <= age:
+                candidates.append((days, -tid_of(row.source_post_id), row))
+        candidates.sort(key=lambda c: (c[0], c[1]))                      # newest start date first, then the higher thread id
+        ordered = [c[2] for c in candidates]
+        result.catchup_candidates = len(ordered)
+        chosen, overflow = ordered[:int(catchup_max)], ordered[int(catchup_max):]
+        result.catchup_overflow = [r.source_post_id for r in overflow]
+        unseen.update(result.catchup_overflow)
+        new_ids = _fetch_store(conn, site_id, list(reversed(chosen)), thread_source, guard, result, run_id)      # oldest of the chosen first: ids are stored in publication order
         result.catchup_leak_ids = list(new_ids)
         if catchup_key and new_ids:             # recorded at once (audit L-a): a kill before the baseline ends must not turn these leaks into ones that count against --leaks
             try:
@@ -251,6 +273,7 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
             checkpoints.set(conn, catchup_key, json.dumps(sorted(set(i for i in prior if isinstance(i, int)) | set(new_ids))))
         failed = {e[0] for e in result.errors}
         result.catchup_failed = sorted(failed)
+        unseen.update(failed)
         if process_new is not None and new_ids:
             try:
                 result.analysed = process_new(conn, new_ids) or 0
@@ -260,13 +283,13 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
                 raise
             except Exception as exc:  # noqa: BLE001 - the leaks stay stored; the next cycle analyses whatever is still un-analysed
                 result.errors.append(("process_new", type(exc).__name__))
-    ids = [r.source_post_id for r in rows if r.source_post_id not in failed][:max_ids]
+    ids = [r.source_post_id for r in rows if r.source_post_id not in unseen][:max_ids]
     checkpoints.set(conn, baseline_key, json.dumps(ids))
     return result
 
 
 def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
-               newest_first=False, use_frontier=True, run_id=None, also_known=None, tid_floor=None, tid_retry=None, stage2_age_days=None, stage2_max=0, now=None):
+               newest_first=False, use_frontier=True, run_id=None, also_known=None, tid_floor=None, tid_retry=None, stage2_age_days=None, stage2_max=0, now=None, fixed_pages=None, overflow=None):
     """The cycle itself. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
     request (it raises MonitorStop on a kill flag). FATAL errors propagate; a bad thread is recorded and skipped."""
     try:
@@ -277,7 +300,7 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
     max_pages = config.LIVE_MAX_GAP_PAGES if max_pages is None else max_pages
     result = CycleResult()
     skipped = set()
-    rows_by_id, stage2 = {}, []
+    rows_by_id, stage2, deferred = {}, [], set()
 
     def fetch_rows(page_no):
         guard()
@@ -295,6 +318,19 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
             return True
         if tid_retry and source_post_id in tid_retry:      # audit P1-H1: a NEW thread whose fetch failed earlier is retried, whatever the floor says (it was never stored)
             return False
+        if overflow and source_post_id in overflow and stage2_max:      # D-105: eligible rows the baseline did not fetch (cap overflow): ALWAYS judged by the stage 2 rule (recent + 3 per cycle), below the floor or not
+            row = rows_by_id.get(source_post_id)
+            if row_age_days(row, now) is None and row is not None:
+                note_unreadable(result, row)
+            if (source_post_id in stage2 or len(stage2) < stage2_max) and is_recent(row, config.WATCH_CATCHUP_MAX_AGE_DAYS if stage2_age_days is None else stage2_age_days, now):
+                if source_post_id not in stage2:
+                    stage2.append(source_post_id)
+                return False
+            if is_recent(row, config.WATCH_CATCHUP_MAX_AGE_DAYS if stage2_age_days is None else stage2_age_days, now):
+                deferred.add(source_post_id)          # still eligible, only the per-cycle cap of 3 is used up: NOT a guard skip, it stays unseen and is judged again next cycle
+                return True
+            skipped.add(source_post_id)               # out of the window (or undated): skipped like any old row
+            return True
         if tid_floor is not None:             # D-098 (watch) FAIL-SAFE tid guard: a row whose thread id is not above the highest known one (or has no readable id) is SKIPPED, never fetched
             tid = tid_of(source_post_id)
             if tid is None or tid <= tid_floor:
@@ -310,7 +346,20 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
         return False
 
     report = {}
-    result.fetched_pages, rows = catch_up(fetch_rows, lambda r: r.source_post_id, known, max_pages, report=report)
+    if fixed_pages and int(fixed_pages) > 1:      # D-105 (watch): read exactly `fixed_pages` list pages EVERY cycle (the generic walk stops at the first page that holds a known id)
+        rows, seen_here = [], set()
+        for n in range(1, int(fixed_pages) + 1):
+            items = fetch_rows(n)
+            result.fetched_pages += 1
+            if not items:
+                break
+            for item in items:
+                if item.source_post_id not in seen_here:
+                    seen_here.add(item.source_post_id)
+                    if not known(item.source_post_id):
+                        rows.append(item)
+    else:
+        result.fetched_pages, rows = catch_up(fetch_rows, lambda r: r.source_post_id, known, max_pages, report=report)
     # A gap longer than the window (long downtime): remember where it continues, so the following cycles walk on from there
     # instead of leaving a permanent hole between the old archive and the threads fetched so far.
     frontier = int(checkpoints.get(conn, FRONTIER_KEY, 0) or 0) if use_frontier else 0
@@ -331,6 +380,7 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
     result.new_found = len(rows)
     result.skipped_ids = sorted(skipped)
     result.stage2_ids = sorted(stage2)
+    result.overflow_deferred = sorted(deferred)
     # normal: oldest first, so ids are stored in publication order; pilot: the NEWEST ones (rows are newest first), then oldest of those first
     todo = list(reversed(rows[:max_new])) if newest_first else list(reversed(rows))
     result.deferred = max(0, len(rows) - max_new)

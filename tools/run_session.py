@@ -149,6 +149,14 @@ def cycle_range(args):
     return fewest, most
 
 
+def list_pages_line(args, per_cycle):
+    if args.watch:
+        return (f"list pages per cycle: {args.pages} (--watch reads exactly this many EVERY cycle, about {20 * args.pages} list rows considered; ceiling {config.SESSION_CEILINGS['pages']})  | reads per cycle without new threads: "
+                f"{per_cycle} (1 session check + {args.pages} list). Pacing: every read waits 2-5 s after the previous one (rate limiter), so the list reads of a cycle are 2-5 s apart plus page load (a cycle without new threads takes "
+                f"about {per_cycle * 6} s); the 24-36 min spacing between cycles does not change. Each list page answers 3xx first: one redirect hop (an extra document line, not a read) per list page")
+    return f"list pages per cycle: up to {args.pages} (walks back only while a page holds no known thread)  | reads per cycle without new threads: {per_cycle} (session check + list)"
+
+
 def catchup_lines(args, fewest, most, per_cycle, top):
     """D-103: what the two catch-up stages add to the plan (reads, leaks, time). Worst case = every candidate exists and every fetch is needed."""
     if not args.watch:
@@ -156,10 +164,12 @@ def catchup_lines(args, fewest, most, per_cycle, top):
     c = int(getattr(args, "catchup", 0) or 0)
     s2 = config.WATCH_STAGE2_MAX_PER_CYCLE
     worst = top + args.leaks + c + s2 * (most - 1)
-    lines = [f"stage 1 catch-up (baseline cycle): up to {c} extra thread reads (threads ABOVE the highest stored id that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days; rows without a readable start date are never fetched); "
+    lines = [f"stage 1 catch-up (baseline cycle): up to {c} extra thread reads (any NOT stored thread that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days, newest first; rows without a readable start date are never fetched); "
              f"they are stored and analysed but do NOT count against the leak cap" if c else "stage 1 catch-up: OFF (--catchup 0): the baseline marks the newest rows as seen without fetching any",
              f"stage 2 (later cycles): up to {s2} extra thread reads per cycle for never-seen threads below the floor that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days; they count against the leak cap",
-             f"worst-case reads if every candidate exists: {worst} (read cap {args.reads})" + ("  *** WARNING: above the read cap, the cap will stop the session ***" if worst > args.reads else "")]
+             f"stage 1 looks at up to {20 * args.pages} list rows (every NOT stored row that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days is a candidate; newest start date first; no condition on the thread id); eligible rows beyond the cap stay UNSEEN and stage 2 takes them, "
+             f"{s2} per cycle (they count against the leak cap). Rows that are too old or have no readable date are marked seen (the unreadable ones are counted as date_unreadable)",
+             f"worst-case reads if every candidate exists: {worst} (read cap {args.reads}; a --reads of {worst} covers it)" + (f"  *** WARNING: above the read cap: raise --reads to at least {worst} (ceiling {config.SESSION_CEILINGS['reads']}) or the cap will stop the session ***" if worst > args.reads else "")]
     return lines
 
 
@@ -167,7 +177,7 @@ def first_cycle_line(args):
     if not args.watch:
         return "first cycle stores the newest threads at once"
     if int(getattr(args, "catchup", 0) or 0):
-        return "first --watch cycle: marks the newest rows as seen AND fetches/stores up to --catchup recent threads above the highest stored id (stage 1, see above); no other thread is fetched"
+        return "first --watch cycle: marks the newest rows as seen AND fetches/stores up to --catchup recent not-stored threads (stage 1, see above); no other thread is fetched"
     return "first --watch cycle: marks the newest rows as seen, fetches NO thread, stores nothing"
 
 
@@ -183,7 +193,7 @@ def plan_text(args, session_id, allow_relogin):
             f"duration: up to {args.minutes} min  | cycles expected: {fewest} to {most} (if the monitor did not stop within the last ~36 min on this DB; first one within {int(args.first_delay_max if args.first_delay_max is not None else config.MONITOR_RESTART_DELAY_MAX)} s, then every ~{int((args.interval if args.interval is not None else config.LIVE_INTERVAL_SECONDS) / 60)} min +-{int(config.LIVE_JITTER * 100)}%)",
             f"leak cap: {args.leaks} new leaks stored (counted across cycles; reaching it ends the session)",
             f"read cap: {args.reads} document reads (own counter; the hourly {config.READ_MAX_PER_HOUR} / daily {config.READ_MAX_PER_DAY} budget applies on top; every retry of a failed thread is a read)",
-            f"list pages per cycle: {args.pages}  | reads per cycle without new threads: {per_cycle} (session check + list)",
+            list_pages_line(args, per_cycle),
             f"expected reads with NO new thread: {base} to {top}; each new thread adds 1 (a failed one is retried in a later cycle, 3 attempts at most); the cap above stops everything",
             *catchup_lines(args, fewest, most, per_cycle, top),
             f"expected ledger lines: about {13 * base} to {15 * (top + args.leaks + ((int(getattr(args, 'catchup', 0) or 0) + config.WATCH_STAGE2_MAX_PER_CYCLE * (most - 1)) if args.watch else 0))} "
