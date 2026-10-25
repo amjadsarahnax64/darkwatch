@@ -590,3 +590,21 @@ def test_run_session_hands_the_launch_nonce_to_a_real_monitor_and_removes_the_re
     capsys.readouterr()
     assert seen["record"] and len(seen["env"][session_launch.ENV_NAME]) == 32
     assert not (tmp_path / session_launch.LAUNCH_NAME).exists()                             # cleaned in every exit path
+
+
+def test_launch_record_replaces_a_symlink_and_a_wide_file_and_a_real_child_passes(tmp_path):
+    from core import session_launch
+    target = tmp_path / "elsewhere.txt"
+    target.write_text("keep")
+    link = tmp_path / session_launch.LAUNCH_NAME
+    link.symlink_to(target)
+    nonce = session_launch.write(tmp_path, "s1")
+    assert target.read_text() == "keep" and not link.is_symlink() and oct(link.stat().st_mode & 0o777) == "0o600"
+    link.chmod(0o644)
+    session_launch.write(tmp_path, "s1")                                                    # an older wide-mode file is replaced, not reused
+    assert oct(link.stat().st_mode & 0o777) == "0o600"
+    code = ("import os, sys; from core import session_launch as s; sys.exit(0 if s.verify(sys.argv[1], 's1') else 3)")
+    ok = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=str(config.ROOT), env={**os.environ, session_launch.ENV_NAME: json.loads(link.read_text())["nonce"]})
+    assert ok.returncode == 0                                                               # a real child process: ppid == the writer's pid
+    bad = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=str(config.ROOT), env={**os.environ, session_launch.ENV_NAME: nonce})
+    assert bad.returncode == 3                                                              # the nonce of the previous record no longer matches

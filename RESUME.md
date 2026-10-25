@@ -1,7 +1,7 @@
 # RESUME -- where I am
 
 - Current phase: 13
-- Status: DONE - waiting for owner confirmation (N13.M1 pilot is run by the OWNER later; gate NOT opened; real site NOT contacted; nothing pushed)
+- Status: DONE - waiting for owner confirmation (gate NOT opened by me; the owner ran the pilot and the first --watch session; origin/main IS pushed up to at least 0d17308 and CONTAINS data/.gate_key: see D-102)
 - Last completed step: steps 1-8 + auditor follow-ups (D-054..D-058) + proposer (P13-A..E); full suite 687 passed; acceptance --phase 13 22/22 on the last full run
 - Next exact action: STOP; wait for the owner's answers Q1-Q3 (D-058: pilot incl. real reply = stage 2, gate expiry, image fallback to 8080) and the exact model name returned by the real proxy; then phase 14 or the pilot runner (tools/run_pilot.py, P13-C)
 - PART 1 (ImageAgent e2e) DONE + committed: note ../supervisor/IMAGE_AGENT_E2E.md; fixes: honest route label, real-leak images refused while gate closed, numpy installed (+test). Open findings for owner: EXTERNAL_VISION=0 still sends images to 8080; 'mixed' image masked by the vision model (palestine_signal 0 false negative); URLs read from images are not sent to LinkAgent; no local-OCR-only fallback when proxies are down. PART 2 (LinkAgent, synthetic links) NOT started: wait for the owner's go.
@@ -31,6 +31,7 @@
 - 2026-10-24 D-099 DONE: audit fixes (tid-guard retry/floor, pii_mask hardening, safe_urljoin, export formula guard); suite 1267 (1265 + 2 fake fixes), acceptance --upto 13 79/80 + --phase 13 21/22 (only G15 dirty-tree warn before commit); auditor reports in evidence/auditor_reports_2026-10-24/ (01..07b). NEXT: owner answers 3 questions (D-099). STOP.
 - 2026-10-25 D-100 DONE: retry-read cap tests, run_session --watch plan/--plan/typed confirmation, SESSION_CHECKLIST section E (first real --watch, 90 min); auditor 0 CRIT/0 HIGH/2 MED/6 LOW fixed; suite 1276. NOT run on the real site. NEXT: owner (2 questions in D-100). STOP.
 - 2026-10-25 D-101 DONE: typed confirmation for every run_session real session, real-host --interval floor 1200 s (base value; jitter => gaps to 960 s), W1-W7 in SESSION_CHECKLIST; auditor 0 CRIT/0 HIGH/2 MED/4 LOW; 3 owner questions in D-101. NEXT: owner. STOP.
+- 2026-10-25 D-102 DONE: first-watch-session evidence, fail-closed confirm input, interval floor 1500 s, real --session only via run_session.py (core/session_launch.py), SESSION_DONE.flag untracked, proposals (duplicate title, catch-up). CRITICAL FINDING for the owner: data/.gate_key is tracked AND already on origin/main (c79da56); untrack + rotate (invalidates signed flags) is the owner's call. NEXT: owner. STOP.
 - Files in flight: none
 - Rules of this phase: no gate opening, no real site, no push; one ChangeLog commit per step; full suite once at the end; then acceptance --phase 13, ONE auditor, proposer, tag_phase.sh 13, STOP.
 - Known issues: deferred hardening items go into steps 6-8 (L6-05/L1-09, L6-06, L6-08, L6-09/L2-09, L6-10, L5-03); open question for owner: exact model name the real proxy returns vs the allow-list (else KILL_LLM_MISMATCH.flag at the first pilot call)

@@ -686,3 +686,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: session tests pass
 - Decisions: D-101
 - Next: final gate
+
+## [2026-10-25 06:25] Phase 13 -- D-102 audit fixes, RESUME corrected (push state)
+- What: D-102 audit fixes, RESUME corrected (push state)
+- Files: core/session_launch.py tools/run_session.py tests/test_session.py docs/DUPLICATE_TITLE_PROPOSAL.md DECISIONS_LOCAL.md RESUME.md
+- Tests: session tests 14 passed
+- Decisions: D-102
+- Next: final gate

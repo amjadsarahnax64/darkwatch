@@ -1,9 +1,9 @@
 # Proposal: flag reposted leaks (same ad, new thread) - PROPOSAL ONLY, nothing implemented
 
 ## What happened (from `data/darkwatch.db`, read-only)
-- Leak 15 (`t-107013`, author `shadowdev`, stored 2026-10-25 03:16:43) has exactly the same title as leak 12 (`t-103812`, author `kero07`, 2026-10-16): "BAN ANY ACCOUNT FACEBOOK / TIKTOK / INSTAGRAM".
+- Leak 15 (`t-107013`, actor `shadowdev`, stored 2026-10-25 03:16:43) has exactly the same title as leak 12 (`t-103812`, author `kero07`, 2026-10-16): "BAN ANY ACCOUNT FACEBOOK / TIKTOK / INSTAGRAM".
 - The bodies are 97.3% similar (`difflib` ratio on 832 vs 788 characters), but `content_hash` differs, so the existing exact-hash check (`core/dedup.py:25,125`, title+body normalised, sha256) did not match.
-- **The author is different** (kero07 vs shadowdev), so a rule "normalised title + author" would NOT have caught this case. It is a reposted/copied ad by another account (leak 14 is also by `shadowdev`, different title).
+- **The actor (author column `actor`) is different** (kero07 vs shadowdev), so a rule "normalised title + author" would NOT have caught this case. It is a reposted/copied ad by another account (leak 14 is also by `shadowdev`, different title).
 - Both leaks were archived as non-leak (`service_advertisement`, `doxxing_service`), so no harm happened; the point is noise and a possible case where a REAL leak is reposted.
 
 ## Proposed rule (soft flag, never an automatic drop)

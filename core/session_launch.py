@@ -20,7 +20,11 @@ def write(data_dir, session_id):
     nonce = secrets.token_hex(16)
     path = _path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        path.unlink()                  # never write through a symlink / into an older file with a wider mode (audit L1)
+    except FileNotFoundError:
+        pass
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump({"session_id": session_id, "nonce": nonce, "pid": os.getpid()}, fh)
     return nonce

@@ -141,7 +141,7 @@ def plan_text(args, session_id, allow_relogin):
             f"read cap: {args.reads} document reads (own counter; the hourly {config.READ_MAX_PER_HOUR} / daily {config.READ_MAX_PER_DAY} budget applies on top; every retry of a failed thread is a read)",
             f"list pages per cycle: {args.pages}  | reads per cycle without new threads: {per_cycle} (session check + list)",
             f"expected reads with NO new thread: {base} to {top}; each new thread adds 1 (a failed one is retried in a later cycle, 3 attempts at most); the cap above stops everything",
-            f"expected ledger lines: about {15 * base} to {15 * (top + args.leaks)} (about 15 per read, from the first session: 181 lines / 12 reads)",
+            f"expected ledger lines: about {13 * base} to {15 * (top + args.leaks)} (about 15 per read, from the first session: 181 lines / 12 reads)",
             f"re-login allowed: {allow_relogin} (0 = the session ends when the login expires)", "replies: locked (read + text analysis only)",
             "tid guard: ON in --watch (a thread id not above the highest known one is skipped and counted; an assumption from our data, not a site guarantee)" if args.watch else "tid guard: not used (not --watch)",
             "first --watch cycle: marks the newest rows as seen, fetches NO thread, stores nothing" if args.watch else "first cycle stores the newest threads at once",
