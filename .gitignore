@@ -29,3 +29,8 @@ data/model_calls.jsonl
 data/*.jsonl
 data/image_review.lock
 data/capture_request_count.txt
+
+# D-102: runtime state rewritten by every session (PILOT_DONE.flag stays tracked and untouched)
+data/SESSION_DONE.flag
+data/SESSION_GATE_OPEN.flag
+data/SESSION_LAUNCH.json

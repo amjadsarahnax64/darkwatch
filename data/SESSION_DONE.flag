@@ -1,1 +1,0 @@
-{"session_id": "s20261025T022213Z", "closed_at": "2026-10-25T03:53:40Z", "reason": "run_session.py ended: stopped: session time limit reached", "summary": {"leaks": 2, "documents": 10, "limits": {"minutes": 90, "leaks": 5, "reads": 40, "pages": 1}}}
