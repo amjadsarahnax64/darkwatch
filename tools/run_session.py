@@ -169,7 +169,7 @@ def catchup_lines(args, fewest, most, per_cycle, top):
              f"stage 2 (later cycles): up to {s2} extra thread reads per cycle for never-seen threads below the floor that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days; they count against the leak cap",
              f"stage 1 looks at up to {20 * args.pages} list rows (every NOT stored row that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days is a candidate; newest start date first; no condition on the thread id); eligible rows beyond the cap stay UNSEEN and stage 2 takes them, "
              f"{s2} per cycle (they count against the leak cap). Rows that are too old or have no readable date are marked seen (the unreadable ones are counted as date_unreadable)",
-             f"worst-case reads if every candidate exists: {worst} (read cap {args.reads}; a --reads of {worst} covers it)" + (f"  *** WARNING: above the read cap: raise --reads to at least {worst} (ceiling {config.SESSION_CEILINGS['reads']}) or the cap will stop the session ***" if worst > args.reads else "")]
+             f"worst-case reads if every candidate exists and every fetch succeeds: {worst} (read cap {args.reads}; a --reads of {worst} covers it). A failed thread is retried in later cycles, 3 attempts at most, each attempt one more read that is NOT in this figure: the read cap still stops the session" + (f"  *** WARNING: above the read cap: raise --reads to at least {worst} (ceiling {config.SESSION_CEILINGS['reads']}) or the cap will stop the session ***" if worst > args.reads else "")]
     return lines
 
 

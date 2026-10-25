@@ -214,7 +214,7 @@ def run_cycle(conn, site_id, list_source, thread_source, **kw):
 
 def _list_rows(list_source, guard, pages):
     """Rows of list pages 1..pages (page 1 must have rows; a later empty page just ends the walk). Newest page first; a row seen twice is kept once."""
-    rows, seen = [], set()
+    rows, seen, first = [], set(), 0
     for n in range(1, max(1, int(pages or 1)) + 1):
         guard()
         got = list_source(n).threads
@@ -222,11 +222,13 @@ def _list_rows(list_source, guard, pages):
             raise ValueError("list page 1 without any thread rows (markup changed / error page / empty answer)")
         if not got:
             break
+        if n == 1:
+            first = len(got)
         for r in got:
             if r.source_post_id not in seen:
                 seen.add(r.source_post_id)
                 rows.append(r)
-    return rows
+    return rows, first
 
 
 def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=lambda: None, max_ids=500, thread_source=None, process_new=None,
@@ -238,9 +240,9 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
     (result.catchup_overflow): the later cycles pick them up through stage 2 (3 per cycle). A candidate whose fetch FAILED is also left out of the seen list (retry rule). Everything else is marked
     seen: fetched rows, rows that are too old, rows with an unreadable date. An empty page 1 is an error (never 'nothing to watch')."""
     guard()
-    rows = _list_rows(list_source, guard, pages)
-    if len(rows) < config.WATCH_MIN_BASELINE_ROWS:
-        raise ValueError(f"watch baseline refused: only {len(rows)} rows on the list page(s) (minimum {config.WATCH_MIN_BASELINE_ROWS}); a partial page would make old threads look new")
+    rows, first_page = _list_rows(list_source, guard, pages)
+    if first_page < config.WATCH_MIN_BASELINE_ROWS:         # page 1 itself must be full: a short page 1 filled up by page 2 would still be a damaged page
+        raise ValueError(f"watch baseline refused: only {first_page} rows on list page 1 (minimum {config.WATCH_MIN_BASELINE_ROWS}); a partial page would make old threads look new")
     result = CycleResult(fetched_pages=max(1, int(pages or 1)), new_found=min(len(rows), max_ids), stored=0)
     unseen = set()
     if catchup_max and thread_source is not None:
@@ -289,7 +291,7 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
 
 
 def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
-               newest_first=False, use_frontier=True, run_id=None, also_known=None, tid_floor=None, tid_retry=None, stage2_age_days=None, stage2_max=0, now=None, fixed_pages=None, overflow=None):
+               newest_first=False, use_frontier=True, run_id=None, also_known=None, tid_floor=None, tid_retry=None, stage2_age_days=None, stage2_max=0, now=None, fixed_pages=None, overflow=None, tid_exhausted=None):
     """The cycle itself. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
     request (it raises MonitorStop on a kill flag). FATAL errors propagate; a bad thread is recorded and skipped."""
     try:
@@ -315,6 +317,9 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
         if also_known and source_post_id in also_known:         # D-092 --watch: rows marked "seen" by the baseline cycle are not new
             return True
         if conn.execute("SELECT 1 FROM raw_leaks WHERE source_post_id = ?", (source_post_id,)).fetchone() is not None:
+            return True
+        if tid_exhausted and source_post_id in tid_exhausted:      # audit M-1: 3 failed attempts are used up: given up for this session (not retried, not stage 2, not overflow)
+            skipped.add(source_post_id)
             return True
         if tid_retry and source_post_id in tid_retry:      # audit P1-H1: a NEW thread whose fetch failed earlier is retried, whatever the floor says (it was never stored)
             return False

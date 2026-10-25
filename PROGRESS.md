@@ -707,3 +707,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: date/catchup/scrapers tests 80 passed
 - Decisions: D-104
 - Next: final gate
+
+## [2026-10-26 01:10] Phase 13 -- D-105 audit fixes + report saved
+- What: D-105 audit fixes + report saved
+- Files: core/live_monitor.py core/monitor_cycle.py tools/run_session.py tests/test_watch_catchup.py DECISIONS_LOCAL.md RESUME.md evidence/
+- Tests: catchup/watch/session/dates tests 123+ passed
+- Decisions: D-105
+- Next: final gate

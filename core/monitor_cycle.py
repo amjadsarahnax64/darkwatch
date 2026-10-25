@@ -108,6 +108,7 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                 except (ValueError, AttributeError, TypeError):
                     retry = {}
                 extra["tid_retry"] = {k for k, n in retry.items() if n < WATCH_MAX_FETCH_ATTEMPTS}
+                extra["tid_exhausted"] = {k for k, n in retry.items() if n >= WATCH_MAX_FETCH_ATTEMPTS}
                 overflow_key = f"watch_overflow:{session['id']}"
                 try:
                     overflow = [i for i in json.loads(checkpoints.get(conn, overflow_key) or "[]") if isinstance(i, str)]

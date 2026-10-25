@@ -317,7 +317,7 @@ def test_plan_states_the_catch_up_reads_and_warns_when_the_worst_case_exceeds_th
     ns = argparse.Namespace(minutes=90, leaks=5, reads=40, pages=1, watch=True, interval=None, first_delay_max=None, yes=False, plan=False, allow_relogin=0, catchup=5)
     text = run_session.plan_text(ns, "s1", 0)
     assert "stage 1 catch-up (baseline cycle): up to 5 extra thread reads" in text and "do NOT count against the leak cap" in text and "no condition on the thread id" in text
-    assert "stage 2 (later cycles): up to 3 extra thread reads per cycle" in text and "worst-case reads if every candidate exists: 27" in text and "WARNING" not in text
+    assert "stage 2 (later cycles): up to 3 extra thread reads per cycle" in text and "every fetch succeeds: 27" in text and "WARNING" not in text
     ns.reads = 20
     assert "WARNING" in run_session.plan_text(ns, "s1", 0)
     ns.catchup = 0
@@ -443,9 +443,48 @@ def test_plan_for_two_list_pages_and_catchup_10_states_reads_worst_case_and_the_
     text = run_session.plan_text(ns, "s1", 0)
     assert "reads per cycle without new threads: 3 (1 session check + 2 list)" in text and "about 40 list rows considered" in text and "2-5 s apart" in text
     assert "expected reads with NO new thread: 9 to 12" in text
-    assert "worst-case reads if every candidate exists: 36 (read cap 40; a --reads of 36 covers it)" in text and "WARNING" not in text
+    assert "worst-case reads if every candidate exists and every fetch succeeds: 36 (read cap 40; a --reads of 36 covers it)" in text and "NOT in this figure" in text and "WARNING" not in text
     ns.minutes = 120
     long_text = run_session.plan_text(ns, "s1", 0)
-    assert "worst-case reads if every candidate exists: 48" in long_text and "WARNING: above the read cap: raise --reads to at least 48" in long_text
+    assert "every fetch succeeds: 48" in long_text and "WARNING: above the read cap: raise --reads to at least 48" in long_text
     ns.reads = 50
     assert "WARNING" not in run_session.plan_text(ns, "s1", 0)
+
+
+# ---------------------------------------------------------------- audit D-105 follow-ups
+def test_a_row_on_both_pages_is_one_candidate_and_fetched_once(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    p1 = list(range(300, 290, -1))
+    p2 = [250] + list(range(60, 51, -1)) + [300]                                # t-300 also appears on page 2 (a bump moved it between the two reads)
+    fake = DatedSite([p1, p2], ages={250: 0.5, 300: 0.2})
+    out = cycle(env, fake, catchup=5, pages=2)(lambda: None)
+    assert fetched(fake).count("t-300") == 1 and out["catchup_stored"] == 2
+
+
+def test_a_short_first_page_is_refused_even_if_page_2_fills_it_up(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([list(range(300, 296, -1)), list(range(60, 40, -1))])        # page 1: 4 rows (< 10), page 2: 20 rows
+    with pytest.raises(ValueError, match="only 4 rows on list page 1"):
+        cycle(env, fake, catchup=5, pages=2)(lambda: None)
+    assert fetched(fake) == []
+
+
+def test_a_thread_whose_retries_are_used_up_is_given_up_not_retried_by_stage_2_or_overflow(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    ids = [140, 139]
+    fake = DatedSite([[300] + ids + list(range(60, 49, -1))], ages={**{i: 1 for i in ids}, 300: 0.1})
+    fake.bad = "t-140"
+    cycle(env, fake, catchup=1, max_leaks=20)(lambda: None)                        # baseline: t-300 fetched; 140/139 are overflow
+    attempts = 0
+    for i in range(6):
+        fake.calls.clear()
+        fake.pages = [[400 + i, 300] + ids + list(range(60, 49, -1))]                 # a fresh healthy thread each cycle: the cycle itself is never 'all fetches failed'
+        fake.ages[400 + i] = 0.1
+        cycle(env, fake, catchup=1, max_leaks=20)(lambda: None)
+        attempts += fetched(fake).count("t-140")
+    assert attempts == 3                                                             # exactly the 3 attempts of the retry rule, then given up (no read per cycle for ever)
+    assert "t-140" in json.loads(checkpoints.get(conn, "watch_skipped:w1"))
+    assert conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id = 't-139'").fetchone()[0] == 1       # the healthy overflow row was still taken
