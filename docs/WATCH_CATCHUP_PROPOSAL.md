@@ -1,4 +1,5 @@
-# Proposal: catch-up at the start of a watch run and after downtime - PROPOSAL ONLY, nothing implemented
+# Catch-up at the start of a watch run - Tier 1 + Tier 2 IMPLEMENTED (D-103, owner approved 2026-10-25); the stored-id floor (c) and the after-downtime variant are NOT implemented
+(Sections below are the original proposal; the checklist section هـ-2 in docs/SESSION_CHECKLIST.md describes what runs. Differences: the cap is `--catchup` (default 5, ceiling 10), stage 2 is 3 per cycle, a retried catch-up thread counts as a normal leak.)
 
 Facts first (all from `evidence/first_watch_session_2026-10-25.md`, local files only):
 - At the baseline (02:49 UTC) 20 ids were marked seen and nothing was stored. Three of them (`t-107004`, `t-107005`, `t-107009`) were newer than the highest stored id (`t-106914`): three real new threads that were never fetched. That is the price of the baseline design (D-092).

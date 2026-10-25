@@ -34,3 +34,6 @@ data/capture_request_count.txt
 data/SESSION_DONE.flag
 data/SESSION_GATE_OPEN.flag
 data/SESSION_LAUNCH.json
+# D-103: the HMAC key of the signed gates and the monitor lock are secrets / runtime state, never committed
+data/.gate_key
+data/monitor.lock

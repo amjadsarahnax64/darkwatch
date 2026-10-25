@@ -1,0 +1,308 @@
+"""D-103: the two-stage catch-up of --watch sessions. Stage 1 (baseline cycle): up to --catchup rows ABOVE the highest STORED thread id that started within 7 days are fetched and stored (they do not
+count against --leaks); stage 2 (later cycles): up to 3 never-seen rows BELOW the floor per cycle whose start date is recent. A row without a readable start date is never fetched by either stage.
+Fake sources for the logic (rows carry a start date), real rate limiter for the read accounting, the mock + real runner for one end-to-end run."""
+import json
+import threading
+import time
+from datetime import datetime, timedelta
+
+import pytest
+import requests
+
+from adapters.darkforums.list_scraper import ListPage, ThreadRow
+from core import checkpoints, config, db, dedup, live_monitor, rate_limiter, request_budget
+from core.monitor_cycle import catchup_ids, make_cycle, session_stored
+from tests.test_monitor import FakeSite
+from tests.test_session import rehearse
+
+NOW = datetime(2026, 10, 25, 12, 0, 0)
+
+
+def day(n):
+    """Start date n days before NOW in the list-row format."""
+    return (NOW - timedelta(days=n)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+class DatedSite(FakeSite):
+    """FakeSite whose rows carry a start date: ages = {tid: days or None}; ids not listed get an old date."""
+    def __init__(self, pages, ages=None):
+        super().__init__(pages)
+        self.ages = ages or {}
+
+    def list_source(self, n):
+        self.calls.append(("list", n))
+        ids = self.pages[n - 1] if n <= len(self.pages) else []
+        rows = []
+        for i in ids:
+            age = self.ages.get(i, 400)
+            rows.append(ThreadRow(f"t-{i}", str(i), f"http://x/{i}", f"title {i}", views=1, replies=2, started_at=None if age is None else day(age)))
+        return ListPage(threads=rows, current_page=n)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    path = tmp_path / "c.db"
+    db.init_db(path)
+    conn = db.connect(path)
+    rate_limiter.configure(tmp_path, scale=0.0)
+    site = dedup.ensure_site(conn)
+    real = live_monitor.row_age_days
+    monkeypatch.setattr(live_monitor, "row_age_days", lambda row, now=None: real(row, NOW))
+    yield conn, site, tmp_path
+    conn.close()
+    rate_limiter.configure(None)
+
+
+def store(conn, site, tid):
+    from adapters.darkforums.thread_scraper import ThreadData as TD
+    dedup.store_thread(conn, site, TD(f"t-{tid}", str(tid), f"http://x/{tid}", f"stored {tid}", body_text="body"), None, origin="live")
+
+
+def cycle(env, fake, catchup=0, max_leaks=5, watch=True):
+    conn, site, tmp = env
+    limits = {"max_leaks": max_leaks, "max_pages": 1, "baseline": 1,       # the session started with ONE live leak in the database (t-100)
+               "id": "w1", "watch": watch, "catchup": catchup if watch else 0}
+    return make_cycle(conn, site, fake.list_source, fake.thread_source, data_dir=tmp, session=limits)
+
+
+def fetched(fake):
+    return [c[1] for c in fake.calls if c[0] == "thread"]
+
+
+def page(*extra, fill_from=60, n=14):
+    """A page with `extra` ids first and enough old filler ids (below any stored id) to pass the 10-row baseline minimum."""
+    return list(extra) + list(range(fill_from, fill_from - n, -1))
+
+
+# ---------------------------------------------------------------- date helper
+def test_row_age_days_reads_formats_and_refuses_garbage_and_far_future():
+    real = live_monitor.row_age_days
+    mk = lambda s: ThreadRow("t-1", "1", "u", "t", started_at=s)           # noqa: E731
+    assert real(mk("2026-10-24 12:00:00"), NOW) == pytest.approx(1.0)
+    assert real(mk("2026-10-24"), NOW) == pytest.approx(1.5)
+    assert real(mk("2026-10-25 20:00:00"), NOW) == pytest.approx(-8 / 24)    # a few hours ahead = site clock offset: accepted
+    for bad in (None, "", "yesterday", "2026-13-45 10:00:00", "2026-10-30 12:00:00"):
+        assert real(mk(bad), NOW) is None
+    assert live_monitor.is_recent(mk("2026-10-20 12:00:00"), 7, NOW) and not live_monitor.is_recent(mk("2026-10-10 12:00:00"), 7, NOW)
+    assert not live_monitor.is_recent(None, 7, NOW)
+
+
+# ---------------------------------------------------------------- stage 1
+def test_stage_1_fetches_the_newest_recent_rows_above_the_highest_stored_id_and_marks_everything_seen(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(120, 118, 115, 112, 110, 99, fill_from=60)], ages={120: 1, 118: 3, 115: 10, 112: None, 110: 2, 99: 1})
+    summary = cycle(env, fake, catchup=2)(lambda: None)
+    assert fetched(fake) == ["t-118", "t-120"]                                  # the NEWEST two of {120, 118, 110}, stored oldest first
+    assert summary["watch"] == "baseline" and summary["catchup_stored"] == 2 and summary["catchup_candidates"] == 3 and summary["catchup_undated"] == 1
+    assert summary["stored_tid_max"] == 100 and summary["live_new"] == 0
+    seen = set(json.loads(checkpoints.get(conn, "watch_seen:w1")))
+    assert {"t-120", "t-118", "t-115", "t-112", "t-110", "t-99"} <= seen        # every row of the page is seen, fetched or not
+    assert len(catchup_ids(conn, "w1")) == 2 and conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0] == 3
+    assert conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id IN ('t-110', 't-115', 't-112')").fetchone()[0] == 0   # not fetched: lower rank / too old / undated
+
+
+def test_stage_1_can_be_switched_off_and_then_the_baseline_fetches_nothing(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(120, 118)], ages={120: 1, 118: 1})
+    summary = cycle(env, fake, catchup=0)(lambda: None)
+    assert fetched(fake) == [] and summary["catchup_stored"] == 0 and catchup_ids(conn, "w1") == []
+
+
+def test_a_row_without_a_readable_date_or_at_or_below_the_stored_maximum_is_never_a_stage_1_candidate(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(100, 99, 98, 130, fill_from=60)], ages={100: 1, 99: 1, 98: 1, 130: None})
+    summary = cycle(env, fake, catchup=5)(lambda: None)
+    assert fetched(fake) == [] and summary["catchup_candidates"] == 0 and summary["catchup_undated"] == 1
+
+
+def test_catch_up_leaks_do_not_count_against_the_leak_cap_but_new_ones_do(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(120, 118)], ages={120: 1, 118: 1})
+    cycle(env, fake, catchup=5, max_leaks=1)(lambda: None)                      # stores 2 catch-up leaks: the cap of 1 is NOT reached
+    session = {"baseline": 1, "id": "w1"}                                       # the baseline of the session was 1 stored live leak (t-100)
+    assert session_stored(conn, session) == 0
+    fake.pages = [[121] + page(120, 118)]
+    fake.ages[121] = 0
+    with pytest.raises(live_monitor.MonitorDone):                               # ONE new thread reaches the cap of 1
+        cycle(env, fake, catchup=5, max_leaks=1)(lambda: None)
+    assert session_stored(conn, session) == 1 and fetched(fake)[-1] == "t-121"
+
+
+def test_a_failed_catch_up_fetch_stays_out_of_the_seen_list_and_is_retried_in_a_later_cycle(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(120, 118)], ages={120: 1, 118: 1})
+    fake.bad = "t-118"
+    summary = cycle(env, fake, catchup=5)(lambda: None)
+    assert summary["catchup_failed"] == ["t-118"] and summary["catchup_stored"] == 1
+    assert "t-118" not in json.loads(checkpoints.get(conn, "watch_seen:w1")) and json.loads(checkpoints.get(conn, "watch_retry:w1")) == {"t-118": 1}
+    fake.bad = None
+    fake.calls.clear()
+    cycle(env, fake, catchup=5)(lambda: None)
+    assert fetched(fake) == ["t-118"] and conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id = 't-118'").fetchone()[0] == 1
+
+
+# ---------------------------------------------------------------- stage 2
+def baseline_then(env, fake, later_ids, later_ages, catchup=0):
+    cycle(env, fake, catchup=catchup)(lambda: None)
+    fake.calls.clear()
+    fake.pages = [later_ids]
+    fake.ages.update(later_ages)
+
+
+def test_stage_2_fetches_recent_never_seen_rows_below_the_floor_but_not_old_or_undated_ones(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(130, 129, fill_from=60)], ages={130: 400, 129: 400})
+    baseline_then(env, fake, [130, 129, 105, 104, 103] + list(range(60, 50, -1)), {105: 2, 104: 20, 103: None})
+    summary = cycle(env, fake)(lambda: None)
+    assert fetched(fake) == ["t-105"]                                           # below the floor (130) but started 2 days ago; t-104 is 20 days old, t-103 undated
+    assert summary["stage2_fetched"] == ["t-105"] and summary["live_new"] == 1 and summary["session_leaks_stored"] == 1
+    assert "t-104" in json.loads(checkpoints.get(conn, "watch_skipped:w1")) and "t-103" in json.loads(checkpoints.get(conn, "watch_skipped:w1"))
+    assert json.loads(checkpoints.get(conn, "watch_stage2:w1")) == ["t-105"]
+
+
+def test_stage_2_is_capped_per_cycle_and_the_rest_comes_in_the_next_cycle(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(130, fill_from=60)], ages={130: 400})
+    ids = [95, 94, 93, 92, 91]
+    baseline_then(env, fake, [130] + ids + list(range(60, 50, -1)), {i: 1 for i in ids})
+    cycle(env, fake, max_leaks=20)(lambda: None)
+    first = fetched(fake)
+    assert len(first) == config.WATCH_STAGE2_MAX_PER_CYCLE == 3
+    fake.calls.clear()
+    cycle(env, fake, max_leaks=20)(lambda: None)
+    assert len(fetched(fake)) == 2 and set(first) | set(fetched(fake)) == {f"t-{i}" for i in ids}
+
+
+def test_stage_2_stored_threads_count_against_the_leak_cap(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(130, fill_from=60)], ages={130: 400})
+    baseline_then(env, fake, [130, 95, 94] + list(range(60, 50, -1)), {95: 1, 94: 1})
+    with pytest.raises(live_monitor.MonitorDone):
+        cycle(env, fake, max_leaks=2)(lambda: None)
+    assert conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id IN ('t-95', 't-94')").fetchone()[0] == 2
+
+
+def test_stage_2_is_only_for_watch_sessions(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(130, fill_from=60)], ages={130: 400, 95: 1})
+    cycle(env, fake, watch=False, max_leaks=50)(lambda: None)                  # a normal session stores the newest rows at once
+    fake.calls.clear()
+    fake.pages = [[131, 95] + list(range(60, 50, -1))]
+    summary = cycle(env, fake, watch=False, max_leaks=50)(lambda: None)
+    assert "stage2_fetched" not in summary and "watch" not in summary
+
+
+def test_a_bumped_old_thread_with_an_old_start_date_is_still_skipped(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(130, fill_from=60)], ages={130: 400})
+    baseline_then(env, fake, [130, 98] + list(range(60, 50, -1)), {98: 300})
+    summary = cycle(env, fake)(lambda: None)
+    assert fetched(fake) == [] and summary["skipped_bumped"] >= 1 and summary["stage2_fetched"] == []
+
+
+# ---------------------------------------------------------------- reads are real reads (same wait_turn as fetch_page), caps still bite
+class ReadingSite(DatedSite):
+    def list_source(self, n):
+        rate_limiter.wait_turn("read")
+        return super().list_source(n)
+
+    def thread_source(self, row):
+        rate_limiter.wait_turn("read")
+        return super().thread_source(row)
+
+
+def test_catch_up_and_stage_2_reads_are_charged_to_the_session_counter_and_the_cap_stops_them(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    rate_limiter.configure(tmp, scale=0.0, pilot_cap=3, cap_kind="session:w1")
+    fake = ReadingSite([page(120, 118)], ages={120: 1, 118: 1})
+    cycle(env, fake, catchup=5)(lambda: None)                                   # 1 list + 2 catch-up threads = 3 reads = the whole cap
+    assert request_budget.total_used(tmp, "session:w1") == 3
+    fake.pages = [[140] + page(120, 118)]
+    fake.ages[140] = 0
+    with pytest.raises(request_budget.PilotCapReached):
+        cycle(env, fake, catchup=5)(lambda: None)
+    assert request_budget.total_used(tmp, "session:w1") == 3                    # nothing above the cap was fetched or counted
+    rate_limiter.configure(None)
+
+
+# ---------------------------------------------------------------- the plan, the arguments, the ceilings
+def test_plan_states_the_catch_up_reads_and_warns_when_the_worst_case_exceeds_the_read_cap(capsys, tmp_path):
+    from tools import run_session
+    import argparse
+    ns = argparse.Namespace(minutes=90, leaks=5, reads=40, pages=1, watch=True, interval=None, first_delay_max=None, yes=False, plan=False, allow_relogin=0, catchup=5)
+    text = run_session.plan_text(ns, "s1", 0)
+    assert "stage 1 catch-up (baseline cycle): up to 5 extra thread reads" in text and "do NOT count against the leak cap" in text
+    assert "stage 2 (later cycles): up to 3 extra thread reads per cycle" in text and "worst-case reads if every candidate exists: 27" in text and "WARNING" not in text
+    ns.reads = 20
+    assert "WARNING" in run_session.plan_text(ns, "s1", 0)
+    ns.catchup = 0
+    assert "stage 1 catch-up: OFF" in run_session.plan_text(ns, "s1", 0)
+    ns.watch = False
+    assert "catch-up" not in run_session.plan_text(ns, "s1", 0)
+
+
+def test_run_session_defaults_and_ceiling_for_catchup(tmp_path, capsys):
+    from tools import run_session
+    base = ["--rehearsal", "--plan", "--data-dir", str(tmp_path), "--db", str(tmp_path / "x.db")]
+    run_session.main([*base, "--watch"])
+    assert "up to 5 extra thread reads" in capsys.readouterr().out                       # default for --watch
+    run_session.main([*base])
+    assert "catch-up" not in capsys.readouterr().out                                      # not a watch session
+    code = run_session.main([*base, "--watch", "--catchup", "11"])
+    assert code == 2 and "--catchup must be between 0 and 10" in capsys.readouterr().out
+    code = run_session.main([*base, "--catchup", "3"])
+    assert code == 2 and "--catchup works only with --watch" in capsys.readouterr().out
+
+
+def test_run_monitor_refuses_a_catchup_cap_above_the_ceiling(tmp_path, capsys):
+    from tools import run_monitor
+    assert run_monitor.main(["--start", "--session", "s1", "--session-watch", "--session-max-catchup", "11", "--db", str(tmp_path / "m.db"), "--data-dir", str(tmp_path)]) == 2
+    assert "--session-max-catchup must be between 0 and 10" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- end to end: real runner + real Chromium on the mock
+@pytest.fixture
+def mock_one_page(mock):
+    requests.post(mock.base_url + "/__mock/control", json={"reset_log": True, "offset": 0, "total_pages": 1}, timeout=5)
+    yield mock
+    requests.post(mock.base_url + "/__mock/control", json={"offset": 0, "mode": "normal", "total_pages": 3}, timeout=5)
+
+
+def test_run_session_watch_end_to_end_with_catch_up(tmp_path, mock_one_page, capsys):
+    mock = mock_one_page
+
+    def new_threads_arrive_after_the_baseline():
+        import sqlite3
+        end = time.time() + 90
+        while time.time() < end:
+            try:
+                c = sqlite3.connect(tmp_path / "mon.db", timeout=2)
+                got = c.execute("SELECT COUNT(*) FROM checkpoints WHERE key LIKE 'watch_seen:%'").fetchone()[0]
+                c.close()
+            except sqlite3.Error:
+                got = 0
+            if got:
+                requests.post(mock.base_url + "/__mock/control", json={"offset": 1}, timeout=5)
+                return
+            time.sleep(0.2)
+    t = threading.Thread(target=new_threads_arrive_after_the_baseline, daemon=True)
+    t.start()
+    code = rehearse(tmp_path, "--watch", "--catchup", "2", "--leaks", "1", "--minutes", "3")
+    out = capsys.readouterr().out
+    t.join(timeout=5)
+    log = requests.get(mock.base_url + "/__mock/state", timeout=5).json()["log"]
+    fetched_threads = [p for m, p in log if m == "GET" and p.startswith("/Thread-Synthetic-")]
+    assert code == 0 and "session complete: 1 leaks stored" in out
+    assert "المرحلة 1" in out and "انخزن 2" in out and "تسريبات انقرأت: 1/1" in out               # 2 catch-up leaks did not use the cap of 1; the new thread did
+    assert len(fetched_threads) >= 3

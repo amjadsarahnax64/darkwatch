@@ -143,6 +143,13 @@ PILOT_MAX_REQUESTS = 25  # lifetime cap of site reads for the whole pilot (sessi
 SUBRESOURCE_MAX_PER_DOCUMENT = 60
 SUBRESOURCE_MAX_PER_HOUR = 3000
 WATCH_MIN_BASELINE_ROWS = 10   # D-093 (audit M1): a watch baseline from fewer rows than this is refused (a damaged / interstitial page would mark almost nothing as seen)
+# D-103 (owner): two-stage catch-up for --watch sessions (docs/WATCH_CATCHUP_PROPOSAL.md). Stage 1 (baseline cycle): up to --catchup threads ABOVE the highest STORED thread id and started within
+# WATCH_CATCHUP_MAX_AGE_DAYS are fetched; Stage 2 (every later cycle): up to WATCH_STAGE2_MAX_PER_CYCLE never-seen threads BELOW the floor are fetched when their start date (from the list row) is that recent.
+# A row without a readable start date is never fetched by either stage.
+WATCH_CATCHUP_MAX_AGE_DAYS = 7
+WATCH_CATCHUP_DEFAULT = 5       # --catchup default for --watch (first runs); 0 switches stage 1 off
+WATCH_CATCHUP_CEILING = 10      # --catchup can never exceed this
+WATCH_STAGE2_MAX_PER_CYCLE = 3
 MAIN_DOCUMENT_MAX_HOPS = 5   # D-087 (audit M1): one document read may follow at most this many redirect / navigation hops (each is ledgered); further ones are aborted
 # D-083: supervised sessions after the pilot (tools/run_session.py). DEFAULTS, and the CEILINGS the owner's flags can never exceed (enforced in code).
 SESSION_DEFAULTS = {"minutes": 60, "leaks": 10, "reads": 60, "pages": 1}

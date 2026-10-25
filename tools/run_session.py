@@ -41,6 +41,10 @@ def refusals(args, data_dir, session_id):
     for key, value in limits(args).items():
         if not 1 <= value <= config.SESSION_CEILINGS[key]:
             out.append(f"--{key} must be between 1 and {config.SESSION_CEILINGS[key]} (owner ceiling, core/config.py)")
+    if not 0 <= getattr(args, "catchup", 0) <= config.WATCH_CATCHUP_CEILING:
+        out.append(f"--catchup must be between 0 and {config.WATCH_CATCHUP_CEILING} (owner ceiling, core/config.py)")
+    if getattr(args, "catchup", 0) and not getattr(args, "watch", False):
+        out.append("--catchup works only with --watch")
     loopback = site_guard.is_loopback_host(urlparse(args.base_url or "").hostname)
     if real and loopback:
         out.append("real mode needs SITE_REAL_BASE_URL (a non-loopback host); use --rehearsal for the mock")
@@ -77,14 +81,25 @@ def refusals(args, data_dir, session_id):
 
 
 def _db_numbers(db_path, session_id, since_epoch):
-    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0}
+    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0}
     if not Path(db_path).is_file():
         return out
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
     try:
         base = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"session_baseline:{session_id}",)).fetchone()
         total = conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0]
-        out["leaks"] = max(0, total - int(base[0])) if base and str(base[0]).isdigit() else 0
+        row = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_catchup_ids:{session_id}",)).fetchone()
+        try:
+            catchup = len(json.loads(row[0])) if row else 0
+        except ValueError:
+            catchup = 0
+        out["catchup"] = catchup
+        row2 = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_stage2:{session_id}",)).fetchone()
+        try:
+            out["stage2"] = len(json.loads(row2[0])) if row2 else 0
+        except ValueError:
+            pass
+        out["leaks"] = max(0, total - int(base[0]) - catchup) if base and str(base[0]).isdigit() else 0
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(since_epoch))
         out["analysed"] = conn.execute("SELECT COUNT(DISTINCT leak_id) FROM leak_analysis WHERE analyzed_at >= ?", (since,)).fetchone()[0]
         out["alerts"] = conn.execute("SELECT COUNT(*) FROM alerts WHERE created_at >= ?", (since,)).fetchone()[0]
@@ -127,6 +142,20 @@ def cycle_range(args):
     return fewest, most
 
 
+def catchup_lines(args, fewest, most, per_cycle, top):
+    """D-103: what the two catch-up stages add to the plan (reads, leaks, time). Worst case = every candidate exists and every fetch is needed."""
+    if not args.watch:
+        return []
+    c = int(getattr(args, "catchup", 0) or 0)
+    s2 = config.WATCH_STAGE2_MAX_PER_CYCLE
+    worst = top + args.leaks + c + s2 * (most - 1)
+    lines = [f"stage 1 catch-up (baseline cycle): up to {c} extra thread reads (threads ABOVE the highest stored id that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days; rows without a readable start date are never fetched); "
+             f"they are stored and analysed but do NOT count against the leak cap" if c else "stage 1 catch-up: OFF (--catchup 0): the baseline marks the newest rows as seen without fetching any",
+             f"stage 2 (later cycles): up to {s2} extra thread reads per cycle for never-seen threads below the floor that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days; they count against the leak cap",
+             f"worst-case reads if every candidate exists: {worst} (read cap {args.reads})" + ("  *** WARNING: above the read cap, the cap will stop the session ***" if worst > args.reads else "")]
+    return lines
+
+
 def plan_text(args, session_id, allow_relogin):
     """The pre-run summary the owner confirms (printed before any request). Numbers: the limits come from the arguments / core.config; the read estimate is arithmetic on the code's cycle shape
     (per cycle: 1 session check + `pages` list page(s) + 1 per thread fetched), NOT a measurement of --watch on the real site."""
@@ -141,6 +170,7 @@ def plan_text(args, session_id, allow_relogin):
             f"read cap: {args.reads} document reads (own counter; the hourly {config.READ_MAX_PER_HOUR} / daily {config.READ_MAX_PER_DAY} budget applies on top; every retry of a failed thread is a read)",
             f"list pages per cycle: {args.pages}  | reads per cycle without new threads: {per_cycle} (session check + list)",
             f"expected reads with NO new thread: {base} to {top}; each new thread adds 1 (a failed one is retried in a later cycle, 3 attempts at most); the cap above stops everything",
+            *catchup_lines(args, fewest, most, per_cycle, top),
             f"expected ledger lines: about {13 * base} to {15 * (top + args.leaks)} (about 15 per read, from the first session: 181 lines / 12 reads)",
             f"re-login allowed: {allow_relogin} (0 = the session ends when the login expires)", "replies: locked (read + text analysis only)",
             "tid guard: ON in --watch (a thread id not above the highest known one is skipped and counted; an assumption from our data, not a site guarantee)" if args.watch else "tid guard: not used (not --watch)",
@@ -158,6 +188,8 @@ def confirmed(args, input_fn=input, isatty=None):
         return False
     try:
         answer = input_fn("type yes to start: ")
+    except SystemExit:
+        raise            # SIGTERM / SIGHUP at the prompt (handler installed by confirm_or_close): NOT a "no" - the caller closes the gate
     except BaseException as exc:  # noqa: BLE001 - fail closed: EOF, Ctrl-C, an undecodable keystroke (UnicodeDecodeError with another keyboard layout), anything
         print(f"input not usable ({type(exc).__name__}): treated as NO. Type the Latin word yes (switch the keyboard to English).")
         return False
@@ -165,6 +197,30 @@ def confirmed(args, input_fn=input, isatty=None):
         print("the answer was not exactly the Latin word yes: treated as NO.")
         return False
     return True
+
+
+def confirm_or_close(args, data_dir, session_id, confirm=None):
+    """D-103: ask for the typed yes. A SIGTERM / SIGHUP while the question is open (kill, terminal closed) CLOSES the session gate (SESSION_DONE.flag) before the process ends, so a terminated prompt
+    never leaves an open gate behind. A plain "no", EOF or Ctrl-C keeps the gate open (the owner may start again within its 6 hours or close it with open_pilot_gate.py --session --close)."""
+    confirm = confirm or confirmed
+    if args.yes:
+        return confirm(args)
+
+    def _terminate(signum, frame):
+        raise SystemExit(128 + signum)
+    old = {sig: signal.signal(sig, _terminate) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        return confirm(args)
+    except SystemExit:
+        try:
+            site_guard.close_session(data_dir, "run_session.py terminated at the confirmation prompt", session_id, {"leaks": 0, "documents": 0, "limits": limits(args)})
+            print("terminated at the confirmation prompt: the session gate was closed (SESSION_DONE.flag); nothing was requested.")
+        except OSError:
+            print("terminated at the confirmation prompt but the gate could NOT be closed: run  .venv/bin/python tools/open_pilot_gate.py --session --close")
+        raise
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
 
 
 def summary(args, data_dir, session_id, started, reason, exit_code):
@@ -191,6 +247,7 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
     if args.watch:
         marked, cycles, skipped, floor = _watch_numbers(args.db, session_id, started)
         watch_line = [f"وضع المراقبة (watch): علّمت {marked} موضوع كمشاهد بدون جلب بالدورة الأولى؛ عدد الدورات المسجلة: {cycles}",
+                      f"الـcatch-up المرحلة 1 (فوق أعلى id مخزّن، خلال {config.WATCH_CATCHUP_MAX_AGE_DAYS} أيام): انخزن {numbers.get('catchup', 0)} (ما بينعدّوا على سقف التسريبات)؛ المرحلة 2 (مواضيع جديدة تحت الأرضية بتاريخ حديث): انجلب {numbers.get('stage2', 0)}",
                       f"مواضيع تجاهلها حارس الـtid (رقم موضوع مش أعلى من أعلى رقم معروف {floor}؛ ما انجلبت ولا انخزنت): {skipped}  [افتراض من بياناتنا (12 من 12)، مش ضمان من الموقع]"]
     rows = [f"الجلسة: {session_id}", f"المدة: {elapsed / 60:.1f} دقيقة من {lim['minutes']}", f"تسريبات انقرأت: {numbers['leaks']}/{lim['leaks']}",
             f"تسريبات اتحللت (صفوف تحليل جديدة): {numbers['analysed']}", f"قراءات document: {docs}/{lim['reads']}", lines,
@@ -208,6 +265,8 @@ def main(argv=None, runner=subprocess.run):
     ap.add_argument("--pages", type=int, default=config.SESSION_DEFAULTS["pages"])
     ap.add_argument("--watch", action="store_true", help="WATCH mode: cycle every ~30 min within --minutes; the first cycle only marks the newest rows as seen (no thread fetched), later cycles store only NEW threads; "
                                                           "the leak cap counts across cycles; every guard / cap is the same")
+    ap.add_argument("--catchup", type=int, default=None, help=f"WATCH only: stage 1 catch-up cap (default {config.WATCH_CATCHUP_DEFAULT}, ceiling {config.WATCH_CATCHUP_CEILING}, 0 = off): the baseline cycle also fetches up to N threads above the "
+                                                          f"highest STORED thread id that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days; they do not count against --leaks. Stage 2 (always on in --watch): up to {config.WATCH_STAGE2_MAX_PER_CYCLE} never-seen threads per later cycle below the floor with a recent start date")
     ap.add_argument("--plan", action="store_true", help="print the pre-run plan and what would be refused, then exit WITHOUT any request")
     ap.add_argument("--yes", action="store_true", help="start the real-site run without the typed confirmation of the plan")
     ap.add_argument("--allow-relogin", type=int, default=0, help="REHEARSAL only: renewals allowed; on the real site the value signed into the session gate by the owner is used")
@@ -220,6 +279,8 @@ def main(argv=None, runner=subprocess.run):
     ap.add_argument("--interval", type=float)
     ap.add_argument("--first-delay-max", type=float)
     args = ap.parse_args(argv)
+    if args.catchup is None:
+        args.catchup = config.WATCH_CATCHUP_DEFAULT if args.watch else 0
     data_dir = (Path(args.data_dir) if args.data_dir else config.DATA_DIR).resolve()
     args.db = str(Path(args.db).resolve()) if args.db else str(data_dir / "darkwatch.db")
     if not args.base_url:
@@ -242,7 +303,7 @@ def main(argv=None, runner=subprocess.run):
         for r in reasons:
             print(" -", r)
         return 2
-    if not args.rehearsal and not confirmed(args):
+    if not args.rehearsal and not confirm_or_close(args, data_dir, session_id):
         print("NOT CONFIRMED: nothing was requested (the session gate stays open until it expires; close it with open_pilot_gate.py --session --close if you will not run). Use --yes or type yes at the prompt.")
         return 2
     cmd = [sys.executable, "tools/run_monitor.py", "--start", "--session", session_id, "--session-max-minutes", str(args.minutes), "--session-max-leaks", str(args.leaks),
@@ -251,7 +312,7 @@ def main(argv=None, runner=subprocess.run):
         if value is not None:
             cmd += [flag, str(value)]
     if args.watch:
-        cmd.append("--session-watch")
+        cmd += ["--session-watch", "--session-max-catchup", str(args.catchup)]
     if args.no_analysis:
         cmd.append("--no-analysis")
     started, code, reason = time.time(), None, "interrupted before the monitor ended"

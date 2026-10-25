@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from adapters.darkforums import auth, reply, selectors  # noqa: E402
 from core import session_launch, live_monitor, relogin, llm_client, block_detector, config, db, dedup, fetch, leak_analyzer, palestine_pipeline, rate_limiter, request_budget, scheduler, site_guard, watchlist  # noqa: E402
 from core import backfill_eta  # noqa: E402
+from core import monitor_cycle  # noqa: E402
 from core.monitor_cycle import make_cycle  # noqa: E402
 from tools import run_backfill  # noqa: E402
 
@@ -185,6 +186,9 @@ def process_new_factory(args, data_dir):
 
 def cmd_start(args):
     data_dir = Path(args.data_dir)
+    if not 0 <= (args.session_max_catchup or 0) <= config.WATCH_CATCHUP_CEILING:
+        print(f"REFUSED: --session-max-catchup must be between 0 and {config.WATCH_CATCHUP_CEILING} (owner ceiling in core/config.py)")
+        return 2
     if args.session and not site_guard.is_loopback_host(urlparse(args.base_url).hostname) and not session_launch.verify(data_dir, args.session):
         print("REFUSED: a real session must be started by tools/run_session.py (it shows the plan and asks for the typed yes); run_monitor --session was called directly")
         return 2
@@ -252,14 +256,15 @@ def cmd_start(args):
         started = float(checkpoints.get(conn, f"session_started:{sid}", time.time()))
         deadline = started + args.session_max_minutes * 60
         used = request_budget.total_used(data_dir, cap_kind)
-        stored = max(0, conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0] - int(baseline))
+        stored = max(0, conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0] - int(baseline) - len(monitor_cycle.catchup_ids(conn, sid)))      # stage 1 catch-up leaks do not count against --leaks
         if site_guard.session_closed(data_dir, sid) or used >= args.session_max_reads or stored >= args.session_max_leaks or time.time() >= deadline:
             print(f"REFUSED: session {sid} is finished ({stored} leaks, {used} reads, or its time is over)")
             return 2
         if checkpoints.get(conn, f"watch_seen:{sid}") is not None and not args.session_watch:
             print(f"REFUSED: session {sid} was started with --watch (its seen-list exists): restart it with --session-watch, or the seen threads would be fetched as new")
             return 2
-        session_limits = {"max_leaks": args.session_max_leaks, "max_pages": args.session_max_pages, "baseline": int(baseline), "id": args.session, "watch": bool(args.session_watch)}
+        session_limits = {"max_leaks": args.session_max_leaks, "max_pages": args.session_max_pages, "baseline": int(baseline), "id": args.session, "watch": bool(args.session_watch),
+                          "catchup": args.session_max_catchup if args.session_watch else 0}
     session_path = args.session_path or auth.session_path()
     probe = policy = None
     if session_limits is not None:
@@ -330,6 +335,7 @@ def main(argv=None):
     ap.add_argument("--session-max-leaks", type=int)
     ap.add_argument("--session-max-reads", type=int)
     ap.add_argument("--session-max-pages", type=int)
+    ap.add_argument("--session-max-catchup", type=int, default=0, help="WATCH sessions: stage 1 catch-up cap (threads above the highest stored id, started within the age window, fetched by the baseline cycle); 0 = off")
     ap.add_argument("--session-watch", action="store_true", help="WATCH session: the first cycle only marks the newest rows as seen (no thread fetched), later cycles store only new threads")
     ap.add_argument("--session-allow-relogin", type=int, default=0, help="renewals allowed for this session (the signed session gate's value wins on the real site; ceiling core/config.py RELOGIN_MAX_PER_SESSION)")
     ap.add_argument("--reset-pilot", action="store_true", help="clear the pilot counters (owner only, after reviewing the pilot)")

@@ -142,7 +142,7 @@ def test_run_session_watch_end_to_end_stores_only_the_threads_that_arrive(tmp_pa
             time.sleep(0.2)
     t = threading.Thread(target=new_threads_arrive_after_the_baseline, daemon=True)
     t.start()
-    code = rehearse(tmp_path, "--watch", "--leaks", "2", "--minutes", "3")
+    code = rehearse(tmp_path, "--watch", "--catchup", "0", "--leaks", "2", "--minutes", "3")
     out = capsys.readouterr().out
     t.join(timeout=5)
     log = requests.get(mock.base_url + "/__mock/state", timeout=5).json()["log"]

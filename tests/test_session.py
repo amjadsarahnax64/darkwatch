@@ -611,3 +611,31 @@ def test_launch_record_replaces_a_symlink_and_a_wide_file_and_a_real_child_passe
     assert ok.returncode == 0                                                               # a real child process: ppid == the writer's pid
     bad = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=str(config.ROOT), env={**os.environ, session_launch.ENV_NAME: nonce})
     assert bad.returncode == 3                                                              # the nonce of the previous record no longer matches
+
+
+def test_sigterm_at_the_confirmation_prompt_closes_the_session_gate(tmp_path, capsys, monkeypatch):
+    import signal
+    from core import site_guard
+    site_guard.write_signed_flag(tmp_path, site_guard.SESSION_GATE_FLAG, {"session_id": "s1", "allow_relogin": 0})
+    assert (tmp_path / site_guard.SESSION_GATE_FLAG).exists()
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(""))
+    monkeypatch.setattr(run_session.sys.stdin, "isatty", lambda: True, raising=False)
+
+    def killed_while_waiting(_):
+        os.kill(os.getpid(), signal.SIGTERM)             # the real signal, handled by the handler confirm_or_close installed
+        time.sleep(1)
+        raise AssertionError("the SIGTERM handler must have ended the prompt")
+    args = _args()
+    with pytest.raises(SystemExit) as exc:
+        run_session.confirm_or_close(args, tmp_path, "s1", confirm=lambda a: run_session.confirmed(a, input_fn=killed_while_waiting, isatty=True))
+    assert exc.value.code == 128 + signal.SIGTERM
+    assert not (tmp_path / site_guard.SESSION_GATE_FLAG).exists() and (tmp_path / site_guard.SESSION_DONE_FLAG).exists()
+    assert "gate was closed" in capsys.readouterr().out
+    assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL or callable(signal.getsignal(signal.SIGTERM))
+
+
+def test_a_plain_no_or_ctrl_c_keeps_the_gate_open_as_documented(tmp_path):
+    from core import site_guard
+    site_guard.write_signed_flag(tmp_path, site_guard.SESSION_GATE_FLAG, {"session_id": "s1", "allow_relogin": 0})
+    assert run_session.confirm_or_close(_args(), tmp_path, "s1", confirm=lambda a: run_session.confirmed(a, input_fn=lambda _: "no", isatty=True)) is False
+    assert (tmp_path / site_guard.SESSION_GATE_FLAG).exists() and not (tmp_path / site_guard.SESSION_DONE_FLAG).exists()

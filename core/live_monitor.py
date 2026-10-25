@@ -54,6 +54,11 @@ class CycleResult:
     errors: list = field(default_factory=list)  # (source_post_id, exception class) - the cycle continues
     analysed: int = 0
     skipped_ids: list = field(default_factory=list)   # D-098 (watch): rows skipped by the tid guard (not fetched, not stored)
+    stage2_ids: list = field(default_factory=list)    # D-103 (watch stage 2): never-seen rows BELOW the floor fetched because their start date is recent
+    catchup_leak_ids: list = field(default_factory=list)   # D-103 (watch stage 1): leaks stored by the baseline catch-up
+    catchup_failed: list = field(default_factory=list)     # stage 1 candidates whose fetch failed (kept OUT of the seen list so they are retried)
+    catchup_candidates: int = 0
+    catchup_undated: int = 0                                # rows above the stored maximum without a readable start date: never fetched
 
     @property
     def skipped_bumped(self):
@@ -64,6 +69,30 @@ def tid_of(source_post_id):
     """The numeric thread id of 't-123', else None."""
     match = re.fullmatch(r"t-(\d+)", str(source_post_id or ""))
     return int(match.group(1)) if match else None
+
+
+def row_age_days(row, now=None):
+    """Age in days of a list row from its start date (`ThreadRow.started_at`, 'YYYY-MM-DD HH:MM:SS' on the site's clock), or None when the date is missing / unreadable / more than a day in the future.
+    The site clock offset is a few hours at most, irrelevant against a window of days."""
+    text = str(getattr(row, "started_at", "") or "").strip()
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            when = datetime.strptime(text[:19] if fmt.endswith("%S") else text[:16] if fmt.endswith("%M") else text[:10], fmt)
+            break
+        except ValueError:
+            continue
+    else:
+        return None
+    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    days = (now - when).total_seconds() / 86400.0
+    return days if days >= -1.0 else None
+
+
+def is_recent(row, max_age_days, now=None):
+    age = row_age_days(row, now)
+    return age is not None and age <= max_age_days
 
 
 def catch_up(fetch_items, key, is_known, max_pages, start_page=1, report=None):
@@ -116,6 +145,30 @@ def mark_stale_runs(conn):
         return 0
 
 
+def _fetch_store(conn, site_id, rows, thread_source, guard, result, run_id):
+    """Fetch and store the given rows (one by one, a bad thread never stops the rest). Returns the new leak ids; fills result.stored / duplicates / errors."""
+    new_ids = []
+    for row in rows:
+        guard()
+        try:
+            data = adopt_row_identity(thread_source(row), row)
+            data.views, data.replies = row.views, row.replies
+            stored = dedup.store_thread(conn, site_id, data, run_id, origin="live")
+        except FATAL:
+            raise
+        except MonitorStop:
+            raise
+        except Exception as exc:  # noqa: BLE001 - one bad thread never stops the cycle
+            result.errors.append((row.source_post_id, type(exc).__name__))
+            continue
+        if stored.status == "new":
+            result.stored += 1
+            new_ids.append(stored.leak_id)
+        else:
+            result.duplicates += 1
+    return new_ids
+
+
 def run_cycle(conn, site_id, list_source, thread_source, **kw):
     """One live cycle, recorded in `scrape_runs` (mode 'live'): status `running` at the start, then - in a finally, also on a stop - `completed`,
     `halted_block` (a block / CAPTCHA) or `failed` (anything else, the reason in error_log). The new leaks carry this run's id in raw_leaks.scrape_run_id.
@@ -126,7 +179,7 @@ def run_cycle(conn, site_id, list_source, thread_source, **kw):
     try:
         baseline_key = kw.pop("baseline_key", None)
         if baseline_key:
-            result = _baseline(conn, site_id, list_source, run_id=run_id, baseline_key=baseline_key, **kw)
+            result = _baseline(conn, site_id, list_source, run_id=run_id, baseline_key=baseline_key, thread_source=thread_source, **kw)
         else:
             result = _run_cycle(conn, site_id, list_source, thread_source, run_id=run_id, **kw)
         status, note = "completed", {"errors": [list(e) for e in result.errors[:50]]}
@@ -147,22 +200,56 @@ def run_cycle(conn, site_id, list_source, thread_source, **kw):
             pass
 
 
-def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=lambda: None, max_ids=500, **_ignored):
-    """D-092 `--watch`, FIRST cycle: read the newest list page and remember its rows as SEEN, without fetching a single thread and without storing anything (the later cycles store
-    only what appears afterwards). One document read. An empty page is an error (never 'nothing to watch')."""
+def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=lambda: None, max_ids=500, thread_source=None, process_new=None,
+              catchup_max=0, catchup_age_days=None, stored_tid_max=0, now=None, **_ignored):
+    """D-092 `--watch`, FIRST cycle: read the newest list page and remember its rows as SEEN. Without catch-up nothing else happens (no thread fetched, nothing stored).
+    D-103 STAGE 1 (catchup_max > 0): up to `catchup_max` rows that are NOT stored, whose thread id is ABOVE the highest STORED id (`stored_tid_max`) and whose start date (from the row) is within
+    `catchup_age_days` are fetched and stored (newest id first) and analysed like any new thread; a row without a readable start date is never fetched. Every other row is marked seen. A candidate whose
+    fetch FAILED is left out of the seen list so the retry rule (3 attempts, later cycles) can pick it up. An empty page is an error (never 'nothing to watch')."""
     guard()
     rows = list_source(1).threads
     if not rows:
         raise ValueError("list page 1 without any thread rows (markup changed / error page / empty answer)")
     if len(rows) < config.WATCH_MIN_BASELINE_ROWS:
         raise ValueError(f"watch baseline refused: only {len(rows)} rows on list page 1 (minimum {config.WATCH_MIN_BASELINE_ROWS}); a partial page would make old threads look new")
-    ids = [r.source_post_id for r in rows][:max_ids]
+    result = CycleResult(fetched_pages=1, new_found=min(len(rows), max_ids), stored=0)
+    failed = set()
+    if catchup_max and thread_source is not None:
+        age = config.WATCH_CATCHUP_MAX_AGE_DAYS if catchup_age_days is None else catchup_age_days
+        stored_ids = {r[0] for r in conn.execute("SELECT source_post_id FROM raw_leaks")}
+        candidates = []
+        for row in rows:
+            tid = tid_of(row.source_post_id)
+            if tid is None or tid <= int(stored_tid_max or 0) or row.source_post_id in stored_ids:
+                continue
+            if not is_recent(row, age, now):
+                if row_age_days(row, now) is None:
+                    result.catchup_undated += 1
+                continue
+            candidates.append(row)
+        candidates.sort(key=lambda r: tid_of(r.source_post_id), reverse=True)
+        result.catchup_candidates = len(candidates)
+        chosen = list(reversed(candidates[:int(catchup_max)]))          # oldest of the chosen first: ids are stored in publication order
+        new_ids = _fetch_store(conn, site_id, chosen, thread_source, guard, result, run_id)
+        result.catchup_leak_ids = list(new_ids)
+        failed = {e[0] for e in result.errors}
+        result.catchup_failed = sorted(failed)
+        if process_new is not None and new_ids:
+            try:
+                result.analysed = process_new(conn, new_ids) or 0
+            except FATAL:
+                raise
+            except MonitorStop:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the leaks stay stored; the next cycle analyses whatever is still un-analysed
+                result.errors.append(("process_new", type(exc).__name__))
+    ids = [r.source_post_id for r in rows if r.source_post_id not in failed][:max_ids]
     checkpoints.set(conn, baseline_key, json.dumps(ids))
-    return CycleResult(fetched_pages=1, new_found=len(ids), stored=0)
+    return result
 
 
 def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_pages=None, process_new=None, guard=lambda: None,
-               newest_first=False, use_frontier=True, run_id=None, also_known=None, tid_floor=None, tid_retry=None):
+               newest_first=False, use_frontier=True, run_id=None, also_known=None, tid_floor=None, tid_retry=None, stage2_age_days=None, stage2_max=0, now=None):
     """The cycle itself. list_source(page_no) -> ListPage, thread_source(ThreadRow) -> ThreadData. `guard` is called before every
     request (it raises MonitorStop on a kill flag). FATAL errors propagate; a bad thread is recorded and skipped."""
     try:
@@ -173,10 +260,13 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
     max_pages = config.LIVE_MAX_GAP_PAGES if max_pages is None else max_pages
     result = CycleResult()
     skipped = set()
+    rows_by_id, stage2 = {}, []
 
     def fetch_rows(page_no):
         guard()
         threads = list_source(page_no).threads
+        for t in threads:
+            rows_by_id.setdefault(t.source_post_id, t)
         if page_no == 1 and not threads:
             raise ValueError("list page 1 without any thread rows (markup changed / error page / empty answer)")  # L5-02: never 'no news'
         return threads
@@ -191,6 +281,11 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
         if tid_floor is not None:             # D-098 (watch) FAIL-SAFE tid guard: a row whose thread id is not above the highest known one (or has no readable id) is SKIPPED, never fetched
             tid = tid_of(source_post_id)
             if tid is None or tid <= tid_floor:
+                if (tid is not None and stage2_max and (source_post_id in stage2 or len(stage2) < stage2_max)
+                        and is_recent(rows_by_id.get(source_post_id), config.WATCH_CATCHUP_MAX_AGE_DAYS if stage2_age_days is None else stage2_age_days, now)):
+                    if source_post_id not in stage2:           # D-103 STAGE 2: never seen, not stored, below the floor, but STARTED recently: a missed new thread, not an old one bumped
+                        stage2.append(source_post_id)
+                    return False
                 skipped.add(source_post_id)
                 return True
         return False
@@ -216,28 +311,11 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
         checkpoints.set(conn, FRONTIER_KEY, 0)  # the gap is closed
     result.new_found = len(rows)
     result.skipped_ids = sorted(skipped)
+    result.stage2_ids = sorted(stage2)
     # normal: oldest first, so ids are stored in publication order; pilot: the NEWEST ones (rows are newest first), then oldest of those first
     todo = list(reversed(rows[:max_new])) if newest_first else list(reversed(rows))
     result.deferred = max(0, len(rows) - max_new)
-    new_ids = []
-    for row in (todo if newest_first else todo[:max_new]):
-        guard()
-        try:
-            data = adopt_row_identity(thread_source(row), row)
-            data.views, data.replies = row.views, row.replies
-            stored = dedup.store_thread(conn, site_id, data, run_id, origin="live")
-        except FATAL:
-            raise
-        except MonitorStop:
-            raise
-        except Exception as exc:  # noqa: BLE001 - one bad thread never stops the cycle
-            result.errors.append((row.source_post_id, type(exc).__name__))
-            continue
-        if stored.status == "new":
-            result.stored += 1
-            new_ids.append(stored.leak_id)
-        else:
-            result.duplicates += 1
+    new_ids = _fetch_store(conn, site_id, (todo if newest_first else todo[:max_new]), thread_source, guard, result, run_id)
     if todo and result.errors and result.stored == 0 and result.duplicates == 0:
         raise RuntimeError(f"every thread fetch failed ({len(result.errors)} of {len(todo)}): site error / markup change")  # L5-02
     unanalysed = conn.execute("SELECT 1 FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM leak_analysis a WHERE a.leak_id = l.id AND a.pass_type = 'preliminary') LIMIT 1").fetchone()
