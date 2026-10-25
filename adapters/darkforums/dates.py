@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 ABSOLUTE = re.compile(r"(\d{1,2})-(\d{1,2})-(\d{2,4}),?\s+(\d{1,2}):(\d{2})\s*([AaPp][Mm])")
 DAY_WORD = re.compile(r"(today|yesterday),?\s+(\d{1,2}):(\d{2})\s*([AaPp][Mm])", re.I)
+DAY_ONLY = re.compile(r"^\s*(today|yesterday)\s*$", re.I)       # D-104: the bare words (no time) also occur; midnight of that day is enough for a window of days
 RELATIVE = re.compile(r"(\d+|an?|less than a)\s+(second|minute|hour|day|week)s?\s+ago", re.I)
 UNITS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 7 * 86400}
 
@@ -37,6 +38,10 @@ def parse_forum_datetime(text, now=None):
             hour, minute = _to_24h(hh, mm, ap)
             base = now - timedelta(days=1 if word.lower() == "yesterday" else 0)
             return base.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        m = DAY_ONLY.search(text)
+        if m:
+            base = now - timedelta(days=1 if m.group(1).lower() == "yesterday" else 0)
+            return base.replace(hour=0, minute=0, second=0, microsecond=0)
         m = RELATIVE.search(text)
         if m:
             amount, unit = m.groups()

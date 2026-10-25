@@ -15,6 +15,20 @@ def _db_max_tid(conn):
     return int(row[0] or 0)
 
 
+def record_unreadable(conn, session_id, live):
+    """D-104: remember (union, capped) the ids and a few raw texts of rows whose start date could not be read; the session summary prints the count."""
+    if not live.date_unreadable:
+        return
+    key = f"watch_date_unreadable:{session_id}"
+    try:
+        old = json.loads(checkpoints.get(conn, key) or "{}")
+    except ValueError:
+        old = {}
+    ids = sorted(set(old.get("ids", [])) | set(live.date_unreadable))[-500:]
+    samples = (list(old.get("samples", [])) + list(live.date_unreadable_samples))[:5]
+    checkpoints.set(conn, key, json.dumps({"ids": ids, "samples": samples}))
+
+
 def catchup_ids(conn, session_id):
     """D-103: ids of the leaks stored by the stage 1 catch-up of a watch session (they do NOT count against --leaks)."""
     try:
@@ -68,12 +82,13 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                                                   catchup_key=f"watch_catchup_ids:{session['id']}")
                     page_tids = [t for t in (live_monitor.tid_of(i) for i in json.loads(checkpoints.get(conn, seen_key) or "[]")) if t is not None]
                     checkpoints.set(conn, max_key, max([_db_max_tid(conn), *page_tids]))
+                    record_unreadable(conn, session["id"], live)
                     if live.catchup_leak_ids:
                         checkpoints.set(conn, f"watch_catchup_ids:{session['id']}", json.dumps(sorted(set(catchup_ids(conn, session["id"])) | set(live.catchup_leak_ids))))
                     if live.catchup_failed:
                         checkpoints.set(conn, f"watch_retry:{session['id']}", json.dumps({k: 1 for k in live.catchup_failed}))      # the first attempt failed: 2 more in later cycles
                     return {"session": True, "watch": "baseline", "marked_seen": live.new_found, "live_pages": live.fetched_pages, "live_new": 0,
-                            "catchup_stored": len(live.catchup_leak_ids), "catchup_candidates": live.catchup_candidates, "catchup_undated": live.catchup_undated,
+                            "catchup_stored": len(live.catchup_leak_ids), "catchup_candidates": live.catchup_candidates, "catchup_undated": live.catchup_undated, "date_unreadable": len(live.date_unreadable), "date_unreadable_samples": live.date_unreadable_samples,
                             "catchup_failed": live.catchup_failed, "stored_tid_max": stored_max_before,
                             "session_leaks_stored": stored_so_far, "live_errors": len(live.errors), "analysed": live.analysed, "requests": counter["n"]}
                 try:
@@ -109,9 +124,10 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                 checkpoints.set(conn, retry_key, json.dumps(dict(list(new_retry.items())[-200:])))
                 checkpoints.set(conn, skipped_key, json.dumps(merged))
                 checkpoints.set(conn, max_key, max(extra.get("tid_floor", 0), _db_max_tid(conn)))
+                record_unreadable(conn, session["id"], live)
                 if live.stage2_ids:
                     checkpoints.set(conn, f"watch_stage2:{session['id']}", json.dumps(sorted(set(json.loads(checkpoints.get(conn, f"watch_stage2:{session['id']}") or "[]")) | set(live.stage2_ids))))
-                skipped_note = {"stage2_fetched": live.stage2_ids, "skipped_bumped": live.skipped_bumped, "skipped_total": len(merged), "tid_floor": extra.get("tid_floor"), "retrying": sorted(new_retry)}
+                skipped_note = {"date_unreadable": len(live.date_unreadable), "stage2_fetched": live.stage2_ids, "skipped_bumped": live.skipped_bumped, "skipped_total": len(merged), "tid_floor": extra.get("tid_floor"), "retrying": sorted(new_retry)}
                 if live.skipped_bumped > 5 * max(1, live.stored):
                     logging.getLogger("darkwatch.watch").warning("watch: the tid guard skipped %d thread(s) and %d were stored: if the floor looks wrong (one huge stored id?) check watch_max_tid", live.skipped_bumped, live.stored)
                 if live.skipped_bumped:

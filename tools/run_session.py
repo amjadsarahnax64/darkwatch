@@ -81,7 +81,7 @@ def refusals(args, data_dir, session_id):
 
 
 def _db_numbers(db_path, session_id, since_epoch):
-    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0}
+    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0, "date_unreadable": 0, "date_samples": []}
     if not Path(db_path).is_file():
         return out
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
@@ -94,6 +94,13 @@ def _db_numbers(db_path, session_id, since_epoch):
         except ValueError:
             catchup = 0
         out["catchup"] = catchup
+        row3 = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_date_unreadable:{session_id}",)).fetchone()
+        try:
+            du = json.loads(row3[0]) if row3 else {}
+            out["date_unreadable"] = len(du.get("ids", []))
+            out["date_samples"] = du.get("samples", [])
+        except ValueError:
+            pass
         row2 = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_stage2:{session_id}",)).fetchone()
         try:
             out["stage2"] = len(json.loads(row2[0])) if row2 else 0
@@ -257,6 +264,7 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
         marked, cycles, skipped, floor = _watch_numbers(args.db, session_id, started)
         watch_line = [f"وضع المراقبة (watch): علّمت {marked} موضوع كمشاهد بدون جلب بالدورة الأولى؛ عدد الدورات المسجلة: {cycles}",
                       f"الـcatch-up المرحلة 1 (فوق أعلى id مخزّن، خلال {config.WATCH_CATCHUP_MAX_AGE_DAYS} أيام): انخزن {numbers.get('catchup', 0)} (ما بينعدّوا على سقف التسريبات)؛ المرحلة 2 (مواضيع جديدة تحت الأرضية بتاريخ حديث): انجلب {numbers.get('stage2', 0)}",
+                      f"مواضيع ما انحكم عليها لأنه تاريخ بدايتها ناقص أو ما انقرا (ما انجلبت، date_unreadable): {numbers.get('date_unreadable', 0)}" + (f"  [أمثلة من النص: {'; '.join(numbers['date_samples'])}]" if numbers.get('date_samples') else ""),
                       f"مواضيع تجاهلها حارس الـtid (رقم موضوع مش أعلى من أعلى رقم معروف {floor}؛ ما انجلبت ولا انخزنت): {skipped}  [افتراض من بياناتنا (12 من 12)، مش ضمان من الموقع]"]
     rows = [f"الجلسة: {session_id}", f"المدة: {elapsed / 60:.1f} دقيقة من {lim['minutes']}", f"تسريبات انقرأت: {numbers['leaks']}/{lim['leaks']}",
             f"تسريبات اتحللت (صفوف تحليل جديدة): {numbers['analysed']}", f"قراءات document: {docs}/{lim['reads']}", lines,

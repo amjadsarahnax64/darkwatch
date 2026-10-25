@@ -59,6 +59,8 @@ class CycleResult:
     catchup_failed: list = field(default_factory=list)     # stage 1 candidates whose fetch failed (kept OUT of the seen list so they are retried)
     catchup_candidates: int = 0
     catchup_undated: int = 0                                # rows above the stored maximum without a readable start date: never fetched
+    date_unreadable: list = field(default_factory=list)     # D-104: ids of rows a stage could not judge because the start date is missing / unreadable (NOT fetched, but visible)
+    date_unreadable_samples: list = field(default_factory=list)   # up to 5 raw date texts of such rows (a date text is not sensitive; it shows a format change)
 
     @property
     def skipped_bumped(self):
@@ -88,6 +90,14 @@ def row_age_days(row, now=None):
     now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     days = (now - when).total_seconds() / 86400.0
     return days if days >= -1.0 else None
+
+
+def note_unreadable(result, row):
+    if row.source_post_id not in result.date_unreadable:
+        result.date_unreadable.append(row.source_post_id)
+        text = str(getattr(row, "started_text", "") or "")[:40]
+        if len(result.date_unreadable_samples) < 5:
+            result.date_unreadable_samples.append(text or "(empty)")
 
 
 def is_recent(row, max_age_days, now=None):
@@ -225,6 +235,7 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
             if not is_recent(row, age, now):
                 if row_age_days(row, now) is None:
                     result.catchup_undated += 1
+                    note_unreadable(result, row)
                 continue
             candidates.append(row)
         candidates.sort(key=lambda r: tid_of(r.source_post_id), reverse=True)
@@ -287,6 +298,8 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
         if tid_floor is not None:             # D-098 (watch) FAIL-SAFE tid guard: a row whose thread id is not above the highest known one (or has no readable id) is SKIPPED, never fetched
             tid = tid_of(source_post_id)
             if tid is None or tid <= tid_floor:
+                if tid is not None and stage2_max and row_age_days(rows_by_id.get(source_post_id), now) is None and rows_by_id.get(source_post_id) is not None:
+                    note_unreadable(result, rows_by_id[source_post_id])      # D-104: not judged, not fetched, but counted
                 if (tid is not None and stage2_max and (source_post_id in stage2 or len(stage2) < stage2_max)
                         and is_recent(rows_by_id.get(source_post_id), config.WATCH_CATCHUP_MAX_AGE_DAYS if stage2_age_days is None else stage2_age_days, now)):
                     if source_post_id not in stage2:           # D-103 STAGE 2: never seen, not stored, below the floor, but STARTED recently: a missed new thread, not an old one bumped
