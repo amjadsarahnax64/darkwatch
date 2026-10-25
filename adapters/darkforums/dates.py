@@ -30,6 +30,8 @@ def parse_forum_datetime(text, now=None):
             day, month, year, hh, mm, ap = m.groups()
             year = int(year)
             year += 2000 if year < 100 else 0
+            if not 1990 <= year <= 2100:
+                return None                      # '24-10-126' and similar garbage: unreadable (counted), not year 126
             hour, minute = _to_24h(hh, mm, ap)
             return datetime(year, int(month), int(day), hour, minute)
         m = DAY_WORD.search(text)

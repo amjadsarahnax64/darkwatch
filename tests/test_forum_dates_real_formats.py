@@ -40,7 +40,7 @@ def test_the_parser_returns_the_expected_datetime_for_every_real_format(text, ex
     assert live_monitor.is_recent(row, config.WATCH_CATCHUP_MAX_AGE_DAYS, NOW) is fetched
 
 
-@pytest.mark.parametrize("text", ["", "Sometime", "32-13-26, 10:45 PM", "23-10-26, 13:45 PM", "23/10/26 10:45", "ago 1 hour", None])
+@pytest.mark.parametrize("text", ["24-10-126, 10:45 PM", "24-10-1, 10:45 PM", "", "Sometime", "32-13-26, 10:45 PM", "23-10-26, 13:45 PM", "23/10/26 10:45", "ago 1 hour", None])
 def test_unreadable_texts_give_none(text):
     assert parse_forum_datetime(text, NOW) is None
 
@@ -123,7 +123,7 @@ def test_unreadable_dates_are_counted_in_stage_1_and_stage_2_and_never_fetched(e
     assert out["date_unreadable"] == 1 and out["stage2_fetched"] == ["t-95"]
     import json
     state = json.loads(checkpoints.get(conn, "watch_date_unreadable:w1"))
-    assert sorted(state["ids"]) == ["t-117", "t-118", "t-94"] and "weird date 2" in state["samples"] + ["weird date 2"]
+    assert sorted(state["ids"]) == ["t-117", "t-118", "t-94"] and "weird date 2" in state["samples"]
 
 
 def test_the_session_summary_prints_the_unreadable_count(env):
@@ -133,3 +133,22 @@ def test_the_session_summary_prints_the_unreadable_count(env):
     checkpoints.set(conn, "session_baseline:w1", "0")
     numbers = run_session._db_numbers(str(tmp / "d.db"), "w1", 0)
     assert numbers["date_unreadable"] == 2 and numbers["date_samples"] == ["weird date 1"]
+
+
+def test_noon_and_midnight_and_the_bounds_of_the_unreadable_record(env):
+    from core.monitor_cycle import record_unreadable
+    assert parse_forum_datetime("Today, 12:05 PM", NOW) == datetime(2026, 10, 25, 12, 5)
+    assert parse_forum_datetime("Today, 12:05 AM", NOW) == datetime(2026, 10, 25, 0, 5)
+    conn, site, tmp = env
+    res = live_monitor.CycleResult()
+    for i in range(1, 601):
+        live_monitor.note_unreadable(res, ThreadRow(f"t-{i}", str(i), "u", "t", started_text="x\x1b[31m" + "y" * 100))
+    live_monitor.note_unreadable(res, ThreadRow("t-1", "1", "u", "t", started_text="again"))       # the same id twice: counted once
+    assert len(res.date_unreadable) == 600 and len(res.date_unreadable_samples) == 5
+    assert all(len(x) <= 40 and "\x1b" not in x for x in res.date_unreadable_samples)
+    record_unreadable(conn, "w9", res)
+    import json
+    state = json.loads(checkpoints.get(conn, "watch_date_unreadable:w9"))
+    assert len(state["ids"]) == 500 and state["ids"][-1] == "t-600" and state["ids"][0] == "t-101"       # the newest 500, numerically
+    assert live_monitor.row_age_days(ThreadRow("t-1", "1", "u", "t", started_at="2026-10-26 11:00:00"), NOW) is not None      # inside the one-day site-clock allowance
+    assert live_monitor.row_age_days(ThreadRow("t-1", "1", "u", "t", started_at="2026-10-26 13:00:00"), NOW) is None            # more than a day ahead: unreadable

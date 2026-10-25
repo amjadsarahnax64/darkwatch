@@ -95,7 +95,7 @@ def row_age_days(row, now=None):
 def note_unreadable(result, row):
     if row.source_post_id not in result.date_unreadable:
         result.date_unreadable.append(row.source_post_id)
-        text = str(getattr(row, "started_text", "") or "")[:40]
+        text = "".join(c for c in str(getattr(row, "started_text", "") or "") if c.isprintable())[:40]      # raw page text: control characters never reach the summary
         if len(result.date_unreadable_samples) < 5:
             result.date_unreadable_samples.append(text or "(empty)")
 

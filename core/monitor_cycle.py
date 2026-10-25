@@ -24,7 +24,7 @@ def record_unreadable(conn, session_id, live):
         old = json.loads(checkpoints.get(conn, key) or "{}")
     except ValueError:
         old = {}
-    ids = sorted(set(old.get("ids", [])) | set(live.date_unreadable))[-500:]
+    ids = sorted(set(old.get("ids", [])) | set(live.date_unreadable), key=lambda i: (live_monitor.tid_of(i) or 0, i))[-500:]      # the 500 NEWEST ids (numeric order)
     samples = (list(old.get("samples", [])) + list(live.date_unreadable_samples))[:5]
     checkpoints.set(conn, key, json.dumps({"ids": ids, "samples": samples}))
 
