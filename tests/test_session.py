@@ -469,7 +469,7 @@ def test_ctrl_c_at_the_prompt_is_a_no():
     assert run_session.confirmed(_args(), input_fn=boom, isatty=True) is False
 
 
-# ---- owner decisions 2026-10-25 (D-101): confirmation for every real session, interval floor 1200 s for real hosts
+# ---- owner decisions 2026-10-25 (D-101): confirmation for every real session, interval floor 1500 s for real hosts (D-102)
 def _fake_real(monkeypatch):
     from core import site_guard
     monkeypatch.setattr(site_guard, "real_host", lambda *a, **k: "x")
@@ -501,13 +501,15 @@ def test_a_normal_real_session_starts_with_yes(tmp_path, capsys, monkeypatch):
     assert started and "--session" in started[0]
 
 
-def test_real_session_refuses_an_interval_below_1200_but_the_rehearsal_does_not(tmp_path, monkeypatch):
+def test_real_session_refuses_an_interval_below_1500_but_the_rehearsal_does_not(tmp_path, monkeypatch):
     import argparse
     args = argparse.Namespace(rehearsal=False, minutes=60, leaks=10, reads=60, pages=1, base_url="https://real.example/", interval=600.0, session_path=None, db=str(tmp_path / "d.db"), watch=False)
     monkeypatch.setattr(run_session.preflight_window, "run_checks", lambda *a, **k: [])
     monkeypatch.setattr(run_session.site_guard, "session_info", lambda d: None)
-    assert any("below the real-site minimum 1200" in r for r in run_session.refusals(args, tmp_path, "s1"))
-    args.interval = 1200.0
+    assert any("below the real-site minimum 1500" in r for r in run_session.refusals(args, tmp_path, "s1"))
+    args.interval = 1499.0
+    assert any("minimum" in r for r in run_session.refusals(args, tmp_path, "s1"))
+    args.interval = 1500.0
     assert not any("minimum" in r for r in run_session.refusals(args, tmp_path, "s1"))
     args.interval = None                                                       # default 1800 +-20% stays allowed
     assert not any("minimum" in r for r in run_session.refusals(args, tmp_path, "s1"))
@@ -519,8 +521,8 @@ def test_run_monitor_refuses_a_short_interval_against_a_real_host_but_not_the_mo
     from tools import run_monitor
     base = ["--start", "--db", str(tmp_path / "m.db"), "--data-dir", str(tmp_path)]
     assert run_monitor.main([*base, "--base-url", "https://real.example/", "--interval", "600"]) == 2
-    assert "below the real-site minimum 1200" in capsys.readouterr().out
-    assert config.REAL_MIN_INTERVAL_S == 1200 and config.LIVE_INTERVAL_SECONDS == 1800
+    assert "below the real-site minimum 1500" in capsys.readouterr().out
+    assert config.REAL_MIN_INTERVAL_S == 1500 and config.REAL_MIN_INTERVAL_S * (1 - config.LIVE_JITTER) >= 1200 and config.LIVE_INTERVAL_SECONDS == 1800
 
 
 def test_interval_floor_covers_background_pilot_and_nan_and_exempts_the_mock(tmp_path, capsys):
@@ -534,3 +536,57 @@ def test_interval_floor_covers_background_pilot_and_nan_and_exempts_the_mock(tmp
     args = argparse.Namespace(rehearsal=False, minutes=60, leaks=10, reads=60, pages=1, base_url="https://real.example/", interval=float("nan"), session_path=None, db=str(tmp_path / "d.db"), watch=False)
     from tools import run_session as rs
     assert any("minimum" in r for r in rs.refusals(args, tmp_path, "s1"))
+
+
+# ---- owner order 2026-10-25 (D-102): fail-closed input, interval floor 1500, real --session only through run_session.py
+def test_undecodable_or_non_yes_input_is_a_clear_no(capsys):
+    def bad(_):
+        raise UnicodeDecodeError("utf-8", b"\xd9", 0, 1, "invalid continuation byte")        # what input() raises for an Arabic-layout keystroke on a non-UTF-8 terminal
+    assert run_session.confirmed(_args(), input_fn=bad, isatty=True) is False
+    out = capsys.readouterr().out
+    assert "treated as NO" in out and "UnicodeDecodeError" in out
+    for answer in ("نعم", "yes please", "", "y", "ｙｅｓ", "yes\u200b"):
+        assert run_session.confirmed(_args(), input_fn=lambda _, a=answer: a, isatty=True) is False
+        assert "treated as NO" in capsys.readouterr().out
+    assert run_session.confirmed(_args(), input_fn=lambda _: "  YES ", isatty=True) is True
+
+
+def test_launch_record_binds_the_monitor_to_run_session(tmp_path):
+    from core import session_launch
+    nonce = session_launch.write(tmp_path, "s1")
+    env = {session_launch.ENV_NAME: nonce}
+    me = os.getpid()
+    assert session_launch.verify(tmp_path, "s1", env=env, ppid=me) is True
+    assert session_launch.verify(tmp_path, "s2", env=env, ppid=me) is False                 # another session id
+    assert session_launch.verify(tmp_path, "s1", env={session_launch.ENV_NAME: "x" * 32}, ppid=me) is False       # wrong nonce
+    assert session_launch.verify(tmp_path, "s1", env={}, ppid=me) is False                  # no nonce in the environment
+    assert session_launch.verify(tmp_path, "s1", env=env, ppid=me + 1) is False             # parent is not the wrapper
+    assert oct((tmp_path / session_launch.LAUNCH_NAME).stat().st_mode & 0o777) == "0o600"
+    session_launch.clear(tmp_path)
+    assert session_launch.verify(tmp_path, "s1", env=env, ppid=me) is False                 # record gone
+
+
+def test_run_monitor_session_on_a_real_host_needs_the_launch_record_but_the_mock_does_not(tmp_path, capsys):
+    from tools import run_monitor
+    base = ["--start", "--session", "s1", "--db", str(tmp_path / "m.db"), "--data-dir", str(tmp_path), "--interval", "1500"]
+    assert run_monitor.main([*base, "--base-url", "https://real.example/"]) == 2
+    assert "must be started by tools/run_session.py" in capsys.readouterr().out
+
+
+def test_run_session_hands_the_launch_nonce_to_a_real_monitor_and_removes_the_record(tmp_path, monkeypatch, capsys):
+    from core import session_launch
+    _fake_real(monkeypatch)
+    monkeypatch.setattr(run_session, "refusals", lambda *a, **k: [])
+    seen = {}
+
+    class Done:
+        returncode = 0
+
+    def runner(cmd, **k):
+        seen["env"] = k["env"]
+        seen["record"] = (tmp_path / session_launch.LAUNCH_NAME).is_file()
+        return Done()
+    run_session.main(["--yes", "--data-dir", str(tmp_path), "--db", str(tmp_path / "x.db")], runner=runner)
+    capsys.readouterr()
+    assert seen["record"] and len(seen["env"][session_launch.ENV_NAME]) == 32
+    assert not (tmp_path / session_launch.LAUNCH_NAME).exists()                             # cleaned in every exit path

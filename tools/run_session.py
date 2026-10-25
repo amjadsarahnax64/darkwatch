@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import config, request_budget, scheduler, site_guard  # noqa: E402
+from core import config, request_budget, scheduler, session_launch, site_guard  # noqa: E402
 from tools import preflight_window  # noqa: E402
 
 OK_ENDS = ("finished:", "stopped: session time limit", "stopped: stop requested")
@@ -157,9 +157,14 @@ def confirmed(args, input_fn=input, isatty=None):
     if not tty:
         return False
     try:
-        return input_fn("type yes to start: ").strip().lower() == "yes"
-    except (EOFError, KeyboardInterrupt):
+        answer = input_fn("type yes to start: ")
+    except BaseException as exc:  # noqa: BLE001 - fail closed: EOF, Ctrl-C, an undecodable keystroke (UnicodeDecodeError with another keyboard layout), anything
+        print(f"input not usable ({type(exc).__name__}): treated as NO. Type the Latin word yes (switch the keyboard to English).")
         return False
+    if answer.strip().lower() != "yes":
+        print("the answer was not exactly the Latin word yes: treated as NO.")
+        return False
+    return True
 
 
 def summary(args, data_dir, session_id, started, reason, exit_code):
@@ -262,7 +267,10 @@ def main(argv=None, runner=subprocess.run):
         log_path = log_dir / f"session-{session_id}.log"
         print("monitor output:", log_path, "(tail -f it in another terminal; the heartbeat watcher is tools/watchdog.py)")
         with open(log_path, "w", encoding="utf-8") as log:
-            proc = runner(cmd, cwd=str(config.ROOT), stdout=log, stderr=subprocess.STDOUT, text=True, env={**os.environ, "DARKWATCH_LEDGER_PHASE": f"session:{session_id}"})
+            env = {**os.environ, "DARKWATCH_LEDGER_PHASE": f"session:{session_id}"}
+            if not args.rehearsal:
+                env[session_launch.ENV_NAME] = session_launch.write(data_dir, session_id)      # D-102: run_monitor refuses a real session without this record
+            proc = runner(cmd, cwd=str(config.ROOT), stdout=log, stderr=subprocess.STDOUT, text=True, env=env)
         code = proc.returncode
         tail = [line for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines() if line.startswith("monitor ended:")]
         reason = tail[-1][len("monitor ended:"):].strip() if tail else f"no 'monitor ended' line (exit {code})"
@@ -270,6 +278,7 @@ def main(argv=None, runner=subprocess.run):
         reason = f"runner failed: {type(exc).__name__}"
         code = 1
     finally:
+        session_launch.clear(data_dir)
         for sig, handler in old.items():
             signal.signal(sig, handler)
         text, numbers, docs = summary(args, data_dir, session_id, started, reason, code)

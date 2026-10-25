@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from adapters.darkforums import auth, reply, selectors  # noqa: E402
-from core import live_monitor, relogin, llm_client, block_detector, config, db, dedup, fetch, leak_analyzer, palestine_pipeline, rate_limiter, request_budget, scheduler, site_guard, watchlist  # noqa: E402
+from core import session_launch, live_monitor, relogin, llm_client, block_detector, config, db, dedup, fetch, leak_analyzer, palestine_pipeline, rate_limiter, request_budget, scheduler, site_guard, watchlist  # noqa: E402
 from core import backfill_eta  # noqa: E402
 from core.monitor_cycle import make_cycle  # noqa: E402
 from tools import run_backfill  # noqa: E402
@@ -185,6 +185,9 @@ def process_new_factory(args, data_dir):
 
 def cmd_start(args):
     data_dir = Path(args.data_dir)
+    if args.session and not site_guard.is_loopback_host(urlparse(args.base_url).hostname) and not session_launch.verify(data_dir, args.session):
+        print("REFUSED: a real session must be started by tools/run_session.py (it shows the plan and asks for the typed yes); run_monitor --session was called directly")
+        return 2
     if args.interval is not None and not (args.interval >= config.REAL_MIN_INTERVAL_S) and not site_guard.is_loopback_host(urlparse(args.base_url).hostname):
         print(f"REFUSED: --interval {args.interval:g} s is below the real-site minimum {config.REAL_MIN_INTERVAL_S} s (core/config.py REAL_MIN_INTERVAL_S)")
         return 2
