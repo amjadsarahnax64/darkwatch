@@ -52,9 +52,12 @@ def test_a_real_host_without_the_pilot_gate_is_refused_before_anything_starts(to
 @pytest.mark.parametrize("tool", TOOLS)
 def test_the_delay_scale_variable_is_ignored_for_a_real_host(tool, tmp_path, reached, gate):
     # TL01, TL11 and the run_replies twin: tests may shrink the delays on the mock only
-    with pytest.raises(Reached) as seen:
-        tool.main(argv(gate))
-    assert seen.value.kwargs["scale"] == 1.0
+    if tool is run_backfill:                      # D-110: the old backfill is FORBIDDEN on the real site, it never reaches the limiter at all
+        assert tool.main(argv(gate)) == 2
+    else:
+        with pytest.raises(Reached) as seen:
+            tool.main(argv(gate))
+        assert seen.value.kwargs["scale"] == 1.0
     with pytest.raises(Reached) as seen:
         tool.main(argv(gate, base=config.MOCK_BASE_URL))
     assert seen.value.kwargs["scale"] == 0.0
