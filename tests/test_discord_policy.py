@@ -50,22 +50,46 @@ def test_an_upgrade_from_normal_to_critical_notifies_once(conn, tmp_path):
     assert conn.execute("SELECT severity FROM alerts WHERE leak_id = 2").fetchone()[0] == "critical"
 
 
-def test_the_hourly_cap_suppresses_and_the_next_message_announces_how_many(conn, tmp_path, monkeypatch):
+def test_over_the_hourly_cap_the_push_waits_for_the_next_window_and_is_sent_later_in_order(conn, tmp_path, monkeypatch):
+    """D-110 (owner): Palestine-critical pushes over the limit are NOT dropped / counted as suppressed: they stay discord_pending and go out when the window has room."""
     cap = config.DISCORD_PALESTINE_MAX_PER_HOUR
     for i in range(1, cap + 4):
         palestine_pipeline.raise_alert(conn, leak(conn, i), 9, data_dir=tmp_path)
-    assert len(SENT) == cap  # 3 more critical leaks stayed dashboard-only
-    assert conn.execute("SELECT COUNT(*) FROM alerts WHERE severity = 'critical'").fetchone()[0] == cap + 3  # all of them exist in the database
-    assert int(conn.execute("SELECT value FROM checkpoints WHERE key = 'discord_palestine_suppressed'").fetchone()[0]) == 3
-    # a new window: the next message carries the suppressed count and the counter resets
+    assert len(SENT) == cap                                                      # 3 more critical leaks are waiting
+    assert conn.execute("SELECT COUNT(*) FROM alerts WHERE severity = 'critical'").fetchone()[0] == cap + 3      # all of them exist in the database
+    assert palestine_notify.pending_ids(conn) == [cap + 1, cap + 2, cap + 3]
+    assert conn.execute("SELECT value FROM checkpoints WHERE key = 'discord_palestine_suppressed'").fetchone() is None or int(conn.execute("SELECT value FROM checkpoints WHERE key = 'discord_palestine_suppressed'").fetchone()[0]) == 0
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp_path) == [(cap + 1, "deferred_cap")] and len(SENT) == cap       # same window: still waiting, nothing lost
     import sqlite3
     budget = sqlite3.connect(tmp_path / "request_budget.db")
-    budget.execute("UPDATE request_log SET ts = ts - 3700 WHERE kind = 'discord_palestine'")  # the sent messages are now an hour and more old
+    budget.execute("UPDATE request_log SET ts = ts - 3700 WHERE kind = 'discord_palestine'")      # the sent messages are now more than an hour old
     budget.commit()
     budget.close()
-    palestine_pipeline.raise_alert(conn, leak(conn, cap + 4), 9, data_dir=tmp_path)
-    assert "suppressed_before=3" in SENT[-1]
-    assert int(conn.execute("SELECT value FROM checkpoints WHERE key = 'discord_palestine_suppressed'").fetchone()[0]) == 0
+    out = palestine_notify.renotify_pending(conn, data_dir=tmp_path)
+    assert out == [(cap + 1, "sent"), (cap + 2, "sent"), (cap + 3, "sent")] and len(SENT) == cap + 3      # the next window sends all of them, in order
+    assert all("suppressed_before" not in m for m in SENT) and palestine_notify.pending_ids(conn) == []
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp_path) == []      # once only
+
+
+def test_the_daily_cap_also_makes_the_push_wait(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DISCORD_PALESTINE_MAX_PER_HOUR", 100)
+    monkeypatch.setattr(config, "DISCORD_PALESTINE_MAX_PER_DAY", 2)
+    for i in range(1, 5):
+        palestine_pipeline.raise_alert(conn, leak(conn, i), 9, data_dir=tmp_path)
+    assert len(SENT) == 2 and palestine_notify.pending_ids(conn) == [3, 4]
+    import sqlite3
+    budget = sqlite3.connect(tmp_path / "request_budget.db")
+    budget.execute("UPDATE request_log SET ts = ts - 3700 WHERE kind = 'discord_palestine'")      # an hour later the daily limit still holds
+    budget.commit()
+    budget.close()
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp_path) == [(3, "deferred_cap")] and len(SENT) == 2
+
+
+def test_other_alert_types_keep_their_behaviour_no_pending_state_is_created_for_them(conn, tmp_path):
+    from core import discord_notify
+    sent = []
+    assert discord_notify.send_alert_status("x", sender=lambda url, text: sent.append(text) or 204, webhook_url="https://discord.example/w") == (True, "HTTP 204") and sent == ["x"]
+    assert palestine_notify.pending_ids(conn) == []
 
 
 def test_a_failing_discord_never_stops_the_pipeline_and_is_retried_by_a_later_pass(conn, tmp_path, monkeypatch):

@@ -29,6 +29,19 @@ def record_unreadable(conn, session_id, live):
     checkpoints.set(conn, key, json.dumps({"ids": ids, "samples": samples}))
 
 
+def record_unfetched(conn, session_id, label, reasons):
+    """D-110: after every watch cycle, how many ELIGIBLE candidates (not stored, started within the window) were left unfetched and WHY, so the owner can measure it. A list of snapshots (last 30);
+    reasons = {name: count}: catchup_cap (beyond --catchup), stage1_stopped (not tried because stage 1 stopped), stage2_cap (beyond the 3 stage 2 slots), leak_cap (beyond the leak allowance left),
+    abnormal_stop (not tried because of the abnormal-page breaker), retry_waiting (failed, will be retried)."""
+    key = f"watch_unfetched:{session_id}"
+    try:
+        history = json.loads(checkpoints.get(conn, key) or "[]")
+    except ValueError:
+        history = []
+    history.append({"cycle": label, "reasons": {k: int(v) for k, v in reasons.items() if v}})
+    checkpoints.set(conn, key, json.dumps(history[-30:]))
+
+
 def catchup_ids(conn, session_id):
     """D-103: ids of the leaks stored by the stage 1 catch-up of a watch session (they do NOT count against --leaks)."""
     try:
@@ -88,6 +101,8 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                     page_tids = [t for t in (live_monitor.tid_of(i) for i in json.loads(checkpoints.get(conn, seen_key) or "[]")) if t is not None]
                     checkpoints.set(conn, max_key, max([_db_max_tid(conn), *page_tids]))
                     record_unreadable(conn, session["id"], live)
+                    record_unfetched(conn, session["id"], "baseline", {"catchup_cap": len(live.catchup_overflow) - len(live.unfetched), "stage1_stopped": len(live.unfetched),
+                                                                       "retry_waiting": len(live.catchup_failed)})
                     checkpoints.set(conn, f"watch_overflow:{session['id']}", json.dumps(live.catchup_overflow))      # eligible rows beyond the cap: unseen on purpose, stage 2 takes them (3 per cycle)
                     if live.catchup_leak_ids:
                         checkpoints.set(conn, f"watch_catchup_ids:{session['id']}", json.dumps(sorted(set(catchup_ids(conn, session["id"])) | set(live.catchup_leak_ids))))
@@ -143,6 +158,8 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                 checkpoints.set(conn, skipped_key, json.dumps(merged))
                 checkpoints.set(conn, max_key, max(extra.get("tid_floor", 0), _db_max_tid(conn)))
                 record_unreadable(conn, session["id"], live)
+                record_unfetched(conn, session["id"], f"cycle {int(checkpoints.get(conn, 'monitor_cycles', 0) or 0) + 1}",
+                                 {"stage2_cap": len(live.overflow_deferred), "leak_cap": live.deferred, "abnormal_stop": len(live.unfetched), "retry_waiting": len(failed_now)})
                 if live.stage2_ids:
                     checkpoints.set(conn, f"watch_stage2:{session['id']}", json.dumps(sorted(set(json.loads(checkpoints.get(conn, f"watch_stage2:{session['id']}") or "[]")) | set(live.stage2_ids))))
                 skipped_note = {"list_boundary_crossed": live.list_boundary_crossed, "auto_pages": live.auto_pages, "ranked_down": live.ranked_down, "overflow_deferred": len(live.overflow_deferred), "date_unreadable": len(live.date_unreadable), "stage2_fetched": live.stage2_ids, "skipped_bumped": live.skipped_bumped, "skipped_total": len(merged), "tid_floor": extra.get("tid_floor"), "retrying": sorted(new_retry)}

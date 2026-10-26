@@ -22,6 +22,25 @@ from core import pii_mask, urltext, model_ledger, alert_states, backfill_eta, bl
 from adapters.darkforums import reply, selectors
 
 PAGE_SIZE = 50
+PALESTINE_RELEVANCE_TIP = "How relevant this leak is to Palestine: palestine / israel_only / ambiguous / not_applicable. It is NOT the country of the victim - see the 'Victim country' column."
+
+
+def countries_text(value):
+    """The analysis `countries` field (a JSON list text, or already a list) as 'Peru, Argentina'; '-' when empty or unreadable. Plain text only (the template escapes it)."""
+    if value in (None, ""):
+        return "-"
+    items = value
+    if isinstance(value, str):
+        try:
+            items = json.loads(value)
+        except ValueError:
+            items = [value]
+    if not isinstance(items, (list, tuple)):
+        items = [items]
+    names = [" ".join(str(i).split())[:60] for i in items if isinstance(i, (str, int)) and str(i).strip()]
+    return ", ".join(names[:6]) or "-"
+
+
 LIST_SIZE = 200  # rows per page of the review lists (alerts, urgent, attention, geo-review, replies); L5-04: never truncate silently
 MAX_PAGE = 100000
 ALLOWED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
@@ -41,6 +60,8 @@ def create_app(db_path=None, data_dir=None, port=None):
     app.jinja_env.globals["pii"] = lambda text: pii_mask.mask(text) if pii_mask.enabled(request.args.get("raw") == "1") else text      # D-094: real personal data is masked on screen by default (?raw=1 shows it)
     app.jinja_env.globals["pii_on"] = lambda: pii_mask.enabled(request.args.get("raw") == "1")
     app.jinja_env.globals["url_clean"] = urltext.clean_for_display
+    app.jinja_env.globals["countries_text"] = countries_text      # D-110: the victim COUNTRY (analysis `countries`), a column of its own
+    app.jinja_env.globals["PALESTINE_RELEVANCE_TIP"] = PALESTINE_RELEVANCE_TIP
     app.jinja_env.globals["is_partial_summary"] = hidden_placeholder.is_partial_summary
     app.jinja_env.globals["hidden_ph"] = lambda text, status: status != "revealed" and hidden_placeholder.detect(text)    # D-077: the site's placeholder is still the only text
     app.jinja_env.finalize = lambda value: value.replace("\x00", "") if isinstance(value, str) else value  # no raw NUL bytes in the HTML
@@ -207,7 +228,8 @@ def create_app(db_path=None, data_dir=None, port=None):
         with read() as c:
             total = c.execute(f"SELECT COUNT(*) FROM leaks l {where}", args).fetchone()[0]
             rows = c.execute(f"SELECT l.id, l.title, l.actor, l.published_at, l.origin, l.hidden_content_status, l.needs_manual_attention, l.description, "
-                             f"(SELECT geo_classification FROM leak_analysis a WHERE a.leak_id = l.id ORDER BY a.analyzed_at DESC, a.id DESC LIMIT 1) AS geo "
+                             f"(SELECT geo_classification FROM leak_analysis a WHERE a.leak_id = l.id ORDER BY a.analyzed_at DESC, a.id DESC LIMIT 1) AS geo, "
+                             f"(SELECT countries FROM leak_analysis a WHERE a.leak_id = l.id ORDER BY a.analyzed_at DESC, a.id DESC LIMIT 1) AS victim_countries "
                              f"FROM leaks l {where} ORDER BY l.id DESC LIMIT ? OFFSET ?", [*args, PAGE_SIZE, offset]).fetchall()
         return render_template("leaks.html", rows=rows, total=total, page=page, pages=max(1, -(-total // PAGE_SIZE)),
                                q=q, geo=geo_f, status=status_f, origin=origin_f)

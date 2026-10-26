@@ -202,6 +202,9 @@ def cmd_start(args):
     if args.session and not site_guard.is_loopback_host(urlparse(args.base_url).hostname) and not session_launch.verify(data_dir, args.session):
         print("REFUSED: a real session must be started by tools/run_session.py (it shows the plan and asks for the typed yes); run_monitor --session was called directly")
         return 2
+    if args.with_backfill and not site_guard.is_loopback_host(urlparse(args.base_url).hostname):
+        print("REFUSED: the old backfill is FORBIDDEN on the real site until an abnormal-page breaker exists (D-110)")
+        return 2
     if args.interval is not None and not (args.interval >= config.REAL_MIN_INTERVAL_S) and not site_guard.is_loopback_host(urlparse(args.base_url).hostname):
         print(f"REFUSED: --interval {args.interval:g} s is below the real-site minimum {config.REAL_MIN_INTERVAL_S} s (core/config.py REAL_MIN_INTERVAL_S)")
         return 2

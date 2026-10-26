@@ -30,6 +30,10 @@ from tools import preflight_window  # noqa: E402
 OK_ENDS = ("finished:", "stopped: session time limit", "stopped: stop requested")
 
 
+UNFETCHED_WHY = {"catchup_cap": "فوق سقف --catchup", "stage1_stopped": "المرحلة 1 وقفت قبلهم", "stage2_cap": "فوق الـ3 slots تبع المرحلة 2", "leak_cap": "فوق ما تبقى من سقف --leaks",
+                 "abnormal_stop": "قاطع الصفحات غير الطبيعية", "retry_waiting": "فشل جلبهم وبينعاد"}
+
+
 def limits(args):
     return {"minutes": args.minutes, "leaks": args.leaks, "reads": args.reads, "pages": args.pages}
 
@@ -81,7 +85,7 @@ def refusals(args, data_dir, session_id):
 
 
 def _db_numbers(db_path, session_id, since_epoch):
-    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0, "date_unreadable": 0, "date_samples": [], "stored_session": 0, "analysed_session": 0, "stored_unanalysed": 0}
+    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0, "date_unreadable": 0, "date_samples": [], "stored_session": 0, "analysed_session": 0, "stored_unanalysed": 0, "unfetched_last": {}, "unfetched_cycle": None, "unfetched_peak": 0, "unfetched_overflow_left": 0}
     if not Path(db_path).is_file():
         return out
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
@@ -115,6 +119,22 @@ def _db_numbers(db_path, session_id, since_epoch):
             ids = [r[0] for r in conn.execute(f"SELECT DISTINCT l.id FROM leaks l JOIN raw_leaks r ON r.id = l.raw_leak_id WHERE r.scrape_run_id IN ({marks})", runs)]
             analysed = {r[0] for r in conn.execute(f"SELECT DISTINCT leak_id FROM leak_analysis WHERE leak_id IN ({','.join('?' * len(ids))})", ids)} if ids else set()
             out["stored_session"], out["analysed_session"], out["stored_unanalysed"] = len(ids), len(analysed), len(ids) - len(analysed)
+        row4 = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_unfetched:{session_id}",)).fetchone()
+        try:
+            hist = json.loads(row4[0]) if row4 else []
+        except ValueError:
+            hist = []
+        if hist:
+            last = hist[-1]
+            out["unfetched_last"], out["unfetched_cycle"] = dict(last.get("reasons", {})), last.get("cycle")
+            out["unfetched_peak"] = max((sum(h.get("reasons", {}).values()) for h in hist), default=0)
+            overflow_row = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_overflow:{session_id}",)).fetchone()
+            try:
+                ov = json.loads(overflow_row[0]) if overflow_row else []
+            except ValueError:
+                ov = []
+            stored = {r[0] for r in conn.execute("SELECT source_post_id FROM raw_leaks")}
+            out["unfetched_overflow_left"] = len([i for i in ov if i not in stored])
         prog = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_stage1:{session_id}",)).fetchone()
         seen_done = conn.execute("SELECT 1 FROM checkpoints WHERE key = ?", (f"watch_seen:{session_id}",)).fetchone() is not None
         try:
@@ -301,7 +321,10 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
     rows = [f"الجلسة: {session_id}", f"المدة: {elapsed / 60:.1f} دقيقة من {lim['minutes']}", f"تسريبات انقرأت: {numbers['leaks']}/{lim['leaks']}",
             f"تسريبات اتحللت (صفوف تحليل جديدة): {numbers['analysed']}",
             f"محسوب من الـDB لهالجلسة: انخزن {numbers['stored_session']} (كل المراحل)، اتحلّل منها {numbers['analysed_session']}، مخزّن بدون تحليل {numbers['stored_unanalysed']}"
-            + (f"  *** المرحلة 1 انقطعت بعد {numbers['stage1_cut']} ***" if numbers.get('stage1_cut') else ""), f"قراءات document: {docs}/{lim['reads']}", lines,
+            + (f"  *** المرحلة 1 انقطعت بعد {numbers['stage1_cut']} ***" if numbers.get('stage1_cut') else ""),
+            "مرشحين مؤهلين (غير مخزّنين وبدأوا خلال 7 أيام) ما انجلبوا: " + (
+                f"بآخر دورة ({numbers['unfetched_cycle']}) {sum(numbers['unfetched_last'].values())} ({'، '.join(f'{UNFETCHED_WHY.get(k, k)} {v}' for k, v in numbers['unfetched_last'].items()) or 'ولا واحد'})؛ "
+                f"أعلى رقم بدورة وحدة {numbers['unfetched_peak']}؛ لسا غير مخزّن بقائمة الانتظار (overflow) بنهاية الجلسة: {numbers['unfetched_overflow_left']}" if numbers.get('unfetched_cycle') else "ما في بيانات (الجلسة ما وصلت دورة watch)"), f"قراءات document: {docs}/{lim['reads']}", lines,
             *watch_line, f"تنبيهات: {numbers['alerts']}", f"تسريبات تحتاج انتباه (الكل): {numbers['attention']}", "الردود: مقفلة (الجلسة قراءة وتحليل فقط)",
             "البوابة: انسكّرت (SESSION_DONE.flag؛ PILOT_DONE.flag ما انلمس)", f"سبب الإنهاء: {reason[:120]}", "أشياء غير عادية: " + ("; ".join(odd) if odd else "ما في")]
     return "\n".join(rows), numbers, docs

@@ -20,12 +20,13 @@
 <h3>Analyses</h3>
 {% if analyses and hidden_ph(leak.description, leak.hidden_content_status) %}<p class="banner"><strong>PARTIAL: from title/visible text only, content hidden</strong>: the model judged only the title, visible text, author, date and URL words; the hidden content was NOT seen.</p>{% endif %}
 {% for a in analyses %}<table class="kv analysis"><tr><td>pass</td><td>{{ a.pass_type }} ({{ a.analyzed_at }}, model <span dir="ltr">{{ a.model_used }}</span>)</td></tr>
-<tr><td>geo</td><td>{{ a.geo_classification }} (Palestine confidence {% if a.palestine_confidence is none %}n/a (partial: the hidden content was not seen){% else %}{{ a.palestine_confidence }}{% if is_partial_summary(a.summary) %} (partial: visible part only){% endif %}{% endif %}, Israel signal {{ a.israel_signal_flag }})</td></tr>
+<tr><td title="{{ PALESTINE_RELEVANCE_TIP }}">Palestine relevance</td><td>{{ a.geo_classification }} (Palestine confidence {% if a.palestine_confidence is none %}n/a (partial: the hidden content was not seen){% else %}{{ a.palestine_confidence }}{% if is_partial_summary(a.summary) %} (partial: visible part only){% endif %}{% endif %}, Israel signal {{ a.israel_signal_flag }})</td></tr>
 <tr><td>category / severity</td><td dir="auto">{{ a.category }} / {{ a.severity_score }}</td></tr>
 <tr><td>summary</td><td dir="auto">{{ pii(a.summary) }}</td></tr>
 <tr><td>reasoning</td><td dir="auto">{{ pii(a.palestine_reasoning) }}</td></tr>
 <tr><td>evidence (quote)</td><td dir="auto">{{ pii(a.evidence) }}</td></tr>
-<tr><td>companies / countries / data types</td><td dir="auto">{{ pii(a.companies_mentioned) }} / {{ pii(a.countries) }} / {{ pii(a.data_types) }}</td></tr>
+<tr><td title="The country (or countries) of the victim named by the analysis; '-' = not named">Victim country</td><td dir="auto">{{ countries_text(a.countries) }}</td></tr>
+<tr><td>companies / data types</td><td dir="auto">{{ pii(a.companies_mentioned) }} / {{ pii(a.data_types) }}</td></tr>
 <tr><td>watchlist matches</td><td dir="auto">{{ a.matched_watchlist_terms }}</td></tr></table>
 {% else %}<p class="muted">Not analysed yet.</p>{% endfor %}
 {% if deep %}<h3>Palestine deep analysis</h3><table class="kv">

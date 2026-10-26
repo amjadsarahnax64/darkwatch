@@ -455,3 +455,36 @@ def test_a_pending_push_whose_alert_is_gone_or_not_critical_is_dropped_not_sent(
     monkeypatch.setattr(palestine_notify, "NOTIFY", lambda msg: sent.append(msg) or True)
     assert palestine_notify.renotify_pending(conn, data_dir=tmp) == [(leak_id, "gone")] and sent == []
     assert palestine_notify.pending_ids(conn) == []
+
+
+# ---------------------------------------------------------------- D-110: the old backfill is forbidden on the real site
+def test_the_old_backfill_is_refused_for_a_real_host_in_both_entry_points(tmp_path, capsys):
+    from tools import run_backfill, run_monitor
+    assert run_backfill.main(["--start", "--base-url", "https://forum.example/", "--db", str(tmp_path / "b.db"), "--data-dir", str(tmp_path)]) == 2
+    assert "FORBIDDEN on the real site" in capsys.readouterr().out
+    assert run_monitor.main(["--start", "--with-backfill", "--base-url", "https://forum.example/", "--db", str(tmp_path / "m.db"), "--data-dir", str(tmp_path)]) == 2
+    assert "FORBIDDEN on the real site" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- D-110: the summary says how many eligible candidates were left unfetched and why
+def test_the_summary_counts_eligible_candidates_left_unfetched_and_the_reason(env):
+    from tools import run_session
+    conn, site, tmp = env
+    store(conn, site, 100)
+    ids = [150, 149, 148, 147, 146, 145]
+    fake = Site([ids + filler()], {i: dict(age=1, prefix="DATABASE", replies=2, views=100, title=f"leak {i}") for i in ids})
+    cyc(env, fake, catchup=2, max_leaks=2)(lambda: None)                              # baseline: 2 fetched, 4 beyond --catchup stay unseen
+    n = run_session._db_numbers(str(tmp / "p.db"), "w1", 0)
+    assert n["unfetched_cycle"] == "baseline" and n["unfetched_last"] == {"catchup_cap": 4}
+    cyc(env, fake, catchup=2, max_leaks=10)(lambda: None)                              # stage 2 takes 3 of the 4 waiting rows; 1 is beyond the 3 slots
+    n = run_session._db_numbers(str(tmp / "p.db"), "w1", 0)
+    assert n["unfetched_peak"] == 4 and n["unfetched_last"] == {"stage2_cap": 1} and n["unfetched_overflow_left"] == 1 and n["unfetched_cycle"].startswith("cycle")
+    text = run_session.summary(type("A", (), {"minutes": 60, "leaks": 5, "reads": 40, "pages": 1, "watch": True, "db": str(tmp / "p.db")})(), tmp, "w1", 0.0, "finished: x", 0)[0]
+    assert "مرشحين مؤهلين" in text and "ما انجلبوا" in text
+
+
+def test_a_summary_without_watch_data_says_so(env):
+    from tools import run_session
+    conn, site, tmp = env
+    text = run_session.summary(type("A", (), {"minutes": 60, "leaks": 5, "reads": 40, "pages": 1, "watch": True, "db": str(tmp / "p.db")})(), tmp, "none", 0.0, "finished: x", 0)[0]
+    assert "ما في بيانات" in text

@@ -3,13 +3,13 @@
 <h2>Leaks ({{ total }})</h2>
 <form method="get" class="filters">
 <input name="q" value="{{ q }}" placeholder="search title / text / author" dir="auto">
-<select name="geo"><option value="">any geo</option>{% for g in ['palestine', 'israel_only', 'ambiguous', 'not_applicable'] %}<option value="{{ g }}"{% if g == geo %} selected{% endif %}>{{ g }}</option>{% endfor %}</select>
+<select name="geo" title="{{ PALESTINE_RELEVANCE_TIP }}"><option value="">any Palestine relevance</option>{% for g in ['palestine', 'israel_only', 'ambiguous', 'not_applicable'] %}<option value="{{ g }}"{% if g == geo %} selected{% endif %}>{{ g }}</option>{% endfor %}</select>
 <select name="status"><option value="">any reply status</option>{% for s in ['pending', 'queued', 'revealed', 'skipped_low_interest', 'not_applicable', 'failed'] %}<option value="{{ s }}"{% if s == status %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>
 <select name="origin"><option value="">live + backfill</option>{% for o in ['live', 'backfill'] %}<option value="{{ o }}"{% if o == origin %} selected{% endif %}>{{ o }}</option>{% endfor %}</select>
 <button>Filter</button></form>
-<table><tr><th>#</th><th>title</th><th>author</th><th>geo</th><th>reply status</th><th>origin</th><th>attention</th></tr>
-{% for r in rows %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td dir="auto">{{ r.actor }}</td><td>{{ r.geo or '-' }}</td><td>{{ r.hidden_content_status }}{% if hidden_ph(r.description, r.hidden_content_status) %} <span class="muted">hidden content (needs reply to reveal)</span>{% endif %}</td><td>{{ r.origin }}</td><td>{{ 'yes' if r.needs_manual_attention else '' }}</td></tr>
-{% else %}<tr><td colspan="7" class="muted">No leaks.</td></tr>{% endfor %}</table>
+<table><tr><th>#</th><th>title</th><th>author</th><th title="{{ PALESTINE_RELEVANCE_TIP }}">Palestine relevance</th><th title="The country (or countries) of the victim named by the analysis; '-' = not named">Victim country</th><th>reply status</th><th>origin</th><th>attention</th></tr>
+{% for r in rows %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td dir="auto">{{ r.actor }}</td><td>{{ r.geo or '-' }}</td><td dir="auto">{{ countries_text(r.victim_countries) }}</td><td>{{ r.hidden_content_status }}{% if hidden_ph(r.description, r.hidden_content_status) %} <span class="muted">hidden content (needs reply to reveal)</span>{% endif %}</td><td>{{ r.origin }}</td><td>{{ 'yes' if r.needs_manual_attention else '' }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No leaks.</td></tr>{% endfor %}</table>
 <p>Page {{ page }} / {{ pages }}
 {% if page > 1 %}<a href="{{ url_for('leaks', page=page-1, q=q, geo=geo, status=status, origin=origin) }}">previous</a>{% endif %}
 {% if page < pages %}<a href="{{ url_for('leaks', page=page+1, q=q, geo=geo, status=status, origin=origin) }}">next</a>{% endif %}</p>

@@ -51,6 +51,9 @@ def main(argv=None):
     if not args.start:
         print("not started: pass --start (manual start only)")
         return 0
+    if not site_guard.is_loopback_host(urlparse(args.base_url).hostname):
+        print("REFUSED: the old backfill is FORBIDDEN on the real site until an abnormal-page breaker exists (D-110, owner decision 2026-10-26)")
+        return 2
     try:
         block_detector.guard_startup(args.data_dir)
         site_guard.check_url_allowed(args.base_url + args.list_path, "GET", data_dir=args.data_dir)

@@ -177,7 +177,7 @@ def test_a_palestinian_result_in_analysis_only_mode_still_writes_the_alert_and_t
     assert conn.execute("SELECT COUNT(*) FROM alerts WHERE alert_type = 'palestine_leak'").fetchone()[0] == 2        # no duplicate alert rows
 
 
-def test_renotify_does_nothing_while_analysis_only_is_on_and_respects_the_caps(world, monkeypatch):
+def test_renotify_does_nothing_while_analysis_only_is_on_and_waits_when_the_limit_is_used_up(world, monkeypatch):
     from core import checkpoints, palestine_notify
     tmp, conn, path = world
     sent = []
@@ -189,8 +189,8 @@ def test_renotify_does_nothing_while_analysis_only_is_on_and_respects_the_caps(w
     (tmp / "BLOCKED.flag").unlink()
     monkeypatch.setattr(config, "DISCORD_PALESTINE_MAX_PER_HOUR", 1)
     out = palestine_notify.renotify_pending(conn, data_dir=tmp)
-    assert [r for _, r in out] == ["sent", "suppressed"] and len(sent) == 1                       # the usual hourly cap applies; the second is counted as suppressed, not lost silently
-    assert int(checkpoints.get(conn, "discord_palestine_suppressed", 0) or 0) == 1
+    assert [r for _, r in out] == ["sent", "deferred_cap"] and len(sent) == 1                      # the usual limit applies; the second WAITS (D-110), it is not dropped
+    assert palestine_notify.pending_ids(conn) == [2] and int(checkpoints.get(conn, "discord_palestine_suppressed", 0) or 0) == 0
 
 
 def test_the_renotify_tool_refuses_while_blocked_and_sends_after(world, monkeypatch, capsys):
