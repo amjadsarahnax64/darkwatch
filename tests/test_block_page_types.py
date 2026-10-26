@@ -181,3 +181,16 @@ def test_the_flag_is_0600_even_with_a_permissive_umask_and_the_alert_row_needs_d
     import inspect
     from tools import run_monitor
     assert "BlockMonitor(data_dir=data_dir, db_path=args.db" in inspect.getsource(run_monitor.cmd_start)         # the session monitor writes the system_block alert row
+
+
+def test_the_reply_acceptance_hook_ignores_a_real_blocked_flag(tmp_path, monkeypatch):
+    """D-108: the owner's real data/BLOCKED.flag (present after the 2026-10-26 stop) failed the hook P8.5 because it read the real data dir. It must use its temp dir only."""
+    import acceptance_hooks
+    from core import config
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "realdata")
+    (tmp_path / "realdata").mkdir()
+    (tmp_path / "realdata" / "BLOCKED.flag").write_text("source=real\nreason=x\ntime=y\n")
+    path = tmp_path / "h.db"
+    db.init_db(path)
+    out = acceptance_hooks.reply_twice(str(path), "t-77")
+    assert out["sent"] == [True, False]                                           # sent once, never twice

@@ -192,7 +192,8 @@ def reply_twice(db_path, thread_id):
         def post_reply(self, url, page_html, text):
             self.posted = True
 
-    rate_limiter.configure(tempfile.mkdtemp(prefix="dw_hook_"), scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")))
+    tmp_dir = tempfile.mkdtemp(prefix="dw_hook_")      # D-108: ALL flags (BLOCKED.flag, KILL_*, the reply switch) are read from this temp dir, never from the real data/ (a real BLOCKED.flag must not fail the hook)
+    rate_limiter.configure(tmp_dir, scale=float(os.environ.get("ACCEPT_DELAY_SCALE", "1.0")))
     conn = db.connect(db_path)
     site_id = dedup.ensure_site(conn)
     conn.execute("INSERT INTO leaks (site_id, external_id, raw_url, hidden_content_status) VALUES (?, ?, ?, 'queued')",
@@ -201,7 +202,7 @@ def reply_twice(db_path, thread_id):
     leak_id = conn.execute("SELECT id FROM leaks WHERE external_id = ?", (str(thread_id),)).fetchone()[0]
     sender, sent = FakeSender(), []
     for _ in range(2):
-        sent.append(bool(reply.send_reply(conn, leak_id, sender=sender, sel=selectors.MOCK_REPLY_STRUCTURE).sent))
+        sent.append(bool(reply.send_reply(conn, leak_id, sender=sender, sel=selectors.MOCK_REPLY_STRUCTURE, data_dir=tmp_dir).sent))
         conn.execute("UPDATE leaks SET hidden_content_status = 'queued' WHERE id = ?", (leak_id,))  # even if re-queued: never twice
         conn.commit()
     conn.close()
