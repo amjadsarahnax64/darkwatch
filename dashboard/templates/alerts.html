@@ -4,9 +4,9 @@
 <p>Filter: <a href="{{ url_for('alerts') }}">all</a>{% for s in states %} | <a href="{{ url_for('alerts', state=s) }}">{{ s }}</a>{% endfor %}{% if selected %} (showing: {{ selected }}){% endif %}</p>
 <section id="palestine-alerts"><h3>Palestine alerts</h3>
 {{ m.pager(pg_pal, 'alerts', selected) }}
-{% if palestine %}<table><tr><th>#</th><th>severity</th><th>state</th><th>message</th><th>leak</th><th>created</th><th>review</th></tr>
+{% if palestine %}<table><tr><th>#</th><th>severity</th><th>state</th><th>message</th><th>leak</th><th title="{{ PALESTINE_RELEVANCE_TIP }}">Palestine relevance</th><th title="The country (or countries) of the victim named by the analysis; '-' = not named">Victim country</th><th>created</th><th>review</th></tr>
 {% for a in palestine %}<tr class="sev-{{ a.severity }}"><td>{{ a.id }}</td><td>{{ a.severity }}</td><td>{{ m.state_badge(a.state) }}</td><td dir="auto">{{ pii(a.message) }}{% if hidden_ph(a.leak_description, a.leak_status) %} <strong>PARTIAL: from title/visible text only, content hidden</strong>{% endif %}</td>
-<td>{% if a.leak_id %}{{ m.leak_link(a.leak_id, a.leak_title) }}{% endif %}</td><td>{{ a.created_at }}</td><td>{{ m.state_form(a, csrf) }}</td></tr>{% endfor %}</table>
+<td>{% if a.leak_id %}{{ m.leak_link(a.leak_id, a.leak_title) }}{% endif %}</td><td>{{ a.leak_geo or '-' }}</td><td dir="auto">{{ pii(countries_text(a.victim_countries)) }}</td><td>{{ a.created_at }}</td><td>{{ m.state_form(a, csrf) }}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">None.</p>{% endif %}</section>
 <section id="system-alerts"><h3>System alerts</h3>
 {{ m.pager(pg_sys, 'alerts', selected) }}

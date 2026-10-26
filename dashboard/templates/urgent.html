@@ -3,12 +3,12 @@
 <h2>Urgent leaks (view over the latest analysis)</h2>
 <section id="palestine-section"><h3>Palestine</h3>
 {{ m.pager(pg_pal, 'urgent') }}
-{% if palestine %}<table><tr><th>#</th><th>title</th><th>author</th><th>published</th><th>origin</th><th>reply status</th></tr>
-{% for r in palestine %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td dir="auto">{{ r.actor }}</td><td>{{ r.published_at }}</td><td>{{ r.origin }}</td><td>{{ r.hidden_content_status }}{% if hidden_ph(r.description, r.hidden_content_status) %} <strong>PARTIAL: from title/visible text only, content hidden</strong>{% endif %}</td></tr>{% endfor %}</table>
+{% if palestine %}<table><tr><th>#</th><th>title</th><th>author</th><th>published</th><th title="{{ PALESTINE_RELEVANCE_TIP }}">Palestine relevance</th><th title="The country (or countries) of the victim named by the analysis; '-' = not named">Victim country</th><th>origin</th><th>reply status</th></tr>
+{% for r in palestine %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td dir="auto">{{ r.actor }}</td><td>{{ r.published_at }}</td><td>{{ r.geo or '-' }}</td><td dir="auto">{{ pii(countries_text(r.victim_countries)) }}</td><td>{{ r.origin }}</td><td>{{ r.hidden_content_status }}{% if hidden_ph(r.description, r.hidden_content_status) %} <strong>PARTIAL: from title/visible text only, content hidden</strong>{% endif %}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">None.</p>{% endif %}</section>
 <section id="israel-only-section" class="quiet"><h3>israel_only (stored for reference; no banner, no alert)</h3>
 {{ m.pager(pg_isr, 'urgent') }}
-{% if israel %}<table><tr><th>#</th><th>title</th><th>author</th><th>published</th><th>origin</th><th>reply status</th></tr>
-{% for r in israel %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td dir="auto">{{ r.actor }}</td><td>{{ r.published_at }}</td><td>{{ r.origin }}</td><td>{{ r.hidden_content_status }}{% if hidden_ph(r.description, r.hidden_content_status) %} <strong>PARTIAL: from title/visible text only, content hidden</strong>{% endif %}</td></tr>{% endfor %}</table>
+{% if israel %}<table><tr><th>#</th><th>title</th><th>author</th><th>published</th><th title="{{ PALESTINE_RELEVANCE_TIP }}">Palestine relevance</th><th title="The country (or countries) of the victim named by the analysis; '-' = not named">Victim country</th><th>origin</th><th>reply status</th></tr>
+{% for r in israel %}<tr><td>{{ r.id }}</td><td>{{ m.leak_link(r.id, r.title) }}</td><td dir="auto">{{ r.actor }}</td><td>{{ r.published_at }}</td><td>{{ r.geo or '-' }}</td><td dir="auto">{{ pii(countries_text(r.victim_countries)) }}</td><td>{{ r.origin }}</td><td>{{ r.hidden_content_status }}{% if hidden_ph(r.description, r.hidden_content_status) %} <strong>PARTIAL: from title/visible text only, content hidden</strong>{% endif %}</td></tr>{% endfor %}</table>
 {% else %}<p class="muted">None.</p>{% endif %}</section>
 {% endblock %}

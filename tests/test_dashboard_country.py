@@ -117,3 +117,75 @@ def test_the_latest_analysis_decides_the_country_and_the_header_tooltip_exists(d
     assert rows["leak none"][names.index("Victim country")] == "Chile"                  # the newer 'full' analysis wins over the older NULL one
     th = [t for t in soup.find_all("th") if t.get_text(strip=True) == "Victim country"][0]
     assert "country" in th["title"] and "victim" in th["title"]
+
+
+# ---------------------------------------------------------------- the Urgent and Alerts pages carry the same two columns, same masking / escaping (owner 2026-10-26)
+@pytest.fixture(scope="module")
+def world2(tmp_path_factory):
+    base = tmp_path_factory.mktemp("country2")
+    path = base / "c2.db"
+    db.init_db(path)
+    c = db.connect(path)
+    site = dedup.ensure_site(c)
+    ids = {}
+    for n, (name, geo_label, countries) in enumerate((("p1", "palestine", ["Peru"]), ("i1", "israel_only", ["Argentina"]), ("p3", "palestine", ["mail a@b.com", "<script>x</script>"]), ("p4", "palestine", None))):
+        c.execute("INSERT INTO raw_leaks (source_post_id, title_raw) VALUES (?, ?)", (f"t-{n}", name))
+        raw_id = c.execute("SELECT id FROM raw_leaks WHERE source_post_id = ?", (f"t-{n}",)).fetchone()[0]
+        lid = c.execute("INSERT INTO leaks (site_id, external_id, raw_leak_id, title, description, actor, raw_url, hidden_content_status, origin, published_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (site, f"t-{n}", raw_id, f"leak {name}", "body", "actor", "http://x/", "pending", "live", "2026-01-01 00:00:00")).lastrowid
+        ids[name] = lid
+        c.execute("INSERT INTO leak_analysis (leak_id, pass_type, category, severity_score, geo_classification, palestine_confidence, israel_signal_flag, summary, countries, analyzed_at) "
+                  "VALUES (?, 'preliminary', 'data_leak', 5, ?, 0.9, 0, 's', ?, '2026-01-02 00:00:00')", (lid, geo_label, json.dumps(countries) if countries is not None else None))
+        if geo_label == "palestine":
+            c.execute("INSERT INTO alerts (leak_id, alert_type, severity, message, created_at) VALUES (?, 'palestine_leak', 'critical', ?, '2026-01-06')", (lid, f"Palestinian leak detected: {name}"))
+    c.execute("INSERT INTO alerts (leak_id, alert_type, severity, message, created_at) VALUES (NULL, 'system_block', 'critical', 'sys', '2026-01-07')")
+    c.commit()
+    c.close()
+    return path, base, ids
+
+
+@pytest.fixture(scope="module")
+def dash2(world2):
+    path, base, _ = world2
+    with server.RunningDashboard(path, base, port=0) as d:
+        yield d
+
+
+def _rows(html, section_id):
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.find(id=section_id).find("table")
+    names = [th.get_text(strip=True) for th in table.find_all("th")]
+    rows = {}
+    for tr in table.find_all("tr")[1:]:
+        tds = [td.get_text(strip=True) for td in tr.find_all("td")]
+        rows[tds[1]] = dict(zip(names, tds))
+    return names, rows, table
+
+
+def test_the_urgent_page_shows_relevance_and_victim_country_masked_and_escaped(dash2):
+    html = get(dash2, "/urgent")
+    names, pal, table = _rows(html, "palestine-section")
+    assert "Palestine relevance" in names and "Victim country" in names and names.index("Victim country") == names.index("Palestine relevance") + 1
+    assert [th["title"] for th in table.find_all("th") if th.get_text(strip=True) == "Palestine relevance"] == [PALESTINE_RELEVANCE_TIP]
+    assert pal["leak p1"]["Palestine relevance"] == "palestine" and pal["leak p1"]["Victim country"] == "Peru" and pal["leak p4"]["Victim country"] == "-"
+    assert "a@b.com" not in html and "a***@b***.com" in pal["leak p3"]["Victim country"]
+    assert "&lt;script&gt;x&lt;/script&gt;" in html and not BeautifulSoup(html, "html.parser").find_all("script")
+    _, isr, _ = _rows(html, "israel-only-section")
+    assert isr["leak i1"]["Palestine relevance"] == "israel_only" and isr["leak i1"]["Victim country"] == "Argentina"
+
+
+def test_the_alerts_page_shows_them_for_palestine_alerts_and_leaves_the_system_table_alone(dash2):
+    html = get(dash2, "/alerts")
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.find(id="palestine-alerts").find("table")
+    names = [th.get_text(strip=True) for th in table.find_all("th")]
+    assert names.index("Palestine relevance") == names.index("leak") + 1 and names.index("Victim country") == names.index("leak") + 2
+    rows = {}
+    for tr in table.find_all("tr")[1:]:
+        tds = [td.get_text(strip=True) for td in tr.find_all("td")]
+        rows[tds[names.index("leak")]] = dict(zip(names, tds))
+    assert rows["leak p1"]["Palestine relevance"] == "palestine" and rows["leak p1"]["Victim country"] == "Peru" and rows["leak p4"]["Victim country"] == "-"
+    assert "a@b.com" not in html and "&lt;script&gt;x&lt;/script&gt;" in html and not soup.find_all("script")
+    system = [th.get_text(strip=True) for th in soup.find(id="system-alerts").find("table").find_all("th")]
+    assert "Victim country" not in system and "Palestine relevance" not in system                 # system alerts have no leak
+    assert "sys" in html

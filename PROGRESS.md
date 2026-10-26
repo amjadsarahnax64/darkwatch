@@ -742,3 +742,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: discord/dashboard/analysis/priority tests 97 passed
 - Decisions: D-110
 - Next: final gate
+
+## [2026-10-26 15:18] Phase 13 -- D-111 Urgent/Alerts columns, checklist lines
+- What: D-111 Urgent/Alerts columns, checklist lines
+- Files: dashboard/ tests/test_dashboard_country.py docs/SESSION_CHECKLIST.md DECISIONS_LOCAL.md RESUME.md
+- Tests: dashboard tests 48 passed
+- Decisions: D-111
+- Next: final gate
