@@ -94,7 +94,7 @@ def test_stage_1_takes_any_unstored_recent_row_newest_first_leaves_the_overflow_
     fake = DatedSite([page(120, 118, 115, 112, 110, 99, fill_from=60)], ages={120: 1, 118: 3, 115: 10, 112: None, 110: 2, 99: 1})
     summary = cycle(env, fake, catchup=2)(lambda: None)
     # eligible (unstored, within 7 days), newest start date first, ties by the higher id: 120 (1d), 99 (1d, BELOW the stored maximum: no id condition), 110 (2d), 118 (3d)
-    assert fetched(fake) == ["t-99", "t-120"]                                    # the two newest, stored oldest-id first
+    assert fetched(fake) == ["t-120", "t-99"]                                    # the two best-ranked (same start day: higher id first), best first (D-109)
     assert summary["watch"] == "baseline" and summary["catchup_stored"] == 2 and summary["catchup_candidates"] == 4 and summary["catchup_overflow"] == 2
     assert summary["date_unreadable"] == 1 == summary["catchup_undated"] and summary["live_new"] == 0
     seen = set(json.loads(checkpoints.get(conn, "watch_seen:w1")))
@@ -210,17 +210,17 @@ def test_a_failed_catch_up_fetch_stops_stage_1_keeps_the_rest_unseen_and_is_retr
     conn, site, tmp = env
     store(conn, site, 100)
     fake = DatedSite([page(120, 118)], ages={120: 1, 118: 1})
-    fake.bad = "t-118"                                                           # the OLDEST-id chosen row is tried first and fails: an abnormal page ends stage 1 (D-107)
+    fake.bad = "t-120"                                                           # the BEST-ranked row is tried first and fails: an abnormal page ends stage 1 (D-107)
     summary = cycle(env, fake, catchup=5)(lambda: None)
-    assert summary["catchup_failed"] == ["t-118"] and summary["catchup_stored"] == 0 and summary["stage1_stopped"].startswith("t-118:")
-    assert fetched(fake) == ["t-118"]                                            # t-120 was NOT tried
+    assert summary["catchup_failed"] == ["t-120"] and summary["catchup_stored"] == 0 and summary["stage1_stopped"].startswith("t-120:")
+    assert fetched(fake) == ["t-120"]                                            # t-118 was NOT tried
     seen = set(json.loads(checkpoints.get(conn, "watch_seen:w1")))
-    assert "t-118" not in seen and "t-120" not in seen and sorted(json.loads(checkpoints.get(conn, "watch_overflow:w1"))) == ["t-120"]
-    assert json.loads(checkpoints.get(conn, "watch_retry:w1")) == {"t-118": 1}
+    assert "t-118" not in seen and "t-120" not in seen and sorted(json.loads(checkpoints.get(conn, "watch_overflow:w1"))) == ["t-118"]
+    assert json.loads(checkpoints.get(conn, "watch_retry:w1")) == {"t-120": 1}
     fake.bad = None
     fake.calls.clear()
     out = cycle(env, fake, catchup=5)(lambda: None)
-    assert sorted(fetched(fake)) == ["t-118", "t-120"] and out["live_new"] == 2      # the retry takes t-118, stage 2 takes the overflow row t-120
+    assert sorted(fetched(fake)) == ["t-118", "t-120"] and out["live_new"] == 2      # the retry takes t-120, stage 2 takes the overflow row t-118
 
 
 # ---------------------------------------------------------------- stage 2
@@ -446,11 +446,11 @@ def test_plan_for_two_list_pages_and_catchup_10_states_reads_worst_case_and_the_
     text = run_session.plan_text(ns, "s1", 0)
     assert "reads per cycle without new threads: 3 (1 session check + 2 list)" in text and "about 40 list rows considered" in text and "2-5 s apart" in text
     assert "expected reads with NO new thread: 9 to 12" in text
-    assert "worst-case reads if every candidate exists and every fetch succeeds: 36 (read cap 40; a --reads of 36 covers it)" in text and "NOT in this figure" in text and "WARNING" not in text
+    assert "worst-case reads if every candidate exists and every fetch succeeds: 40 (read cap 40; a --reads of 40 covers it)" in text and "NOT in this figure" in text and "WARNING" not in text
     ns.minutes = 120
     long_text = run_session.plan_text(ns, "s1", 0)
-    assert "every fetch succeeds: 48" in long_text and "WARNING: above the read cap: raise --reads to at least 48" in long_text
-    ns.reads = 50
+    assert "every fetch succeeds: 54" in long_text and "WARNING: above the read cap: raise --reads to at least 54" in long_text
+    ns.reads = 54
     assert "WARNING" not in run_session.plan_text(ns, "s1", 0)
 
 
@@ -536,7 +536,7 @@ def test_stage_1_pauses_between_thread_reads_only_and_honours_the_guard_during_t
         now["t"] += sec
     out = live_monitor.run_cycle(conn, site, fake.list_source, fake.thread_source, baseline_key="watch_seen:w1", catchup_max=5, thread_source_unused=None,
                                  catchup_delay=(8, 20), rng=lambda lo, hi: 10.0, sleeper=sleeper, clock=lambda: now["t"])
-    assert out.stored == 3 and fetched(fake) == ["t-138", "t-139", "t-140"]
+    assert out.stored == 3 and fetched(fake) == ["t-140", "t-139", "t-138"]
     assert sum(slept) == pytest.approx(20.0) and max(slept) <= 0.5               # 3 reads = 2 pauses of 10 s, in 0.5 s slices; none before the first read
     # a guard that raises during a pause (kill flag / time limit) ends it at once
     fake2 = DatedSite([page(150, 149, fill_from=60)], ages={150: 1, 149: 1})

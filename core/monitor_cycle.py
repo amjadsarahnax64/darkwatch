@@ -91,7 +91,7 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                         checkpoints.set(conn, f"watch_retry:{session['id']}", json.dumps({k: 1 for k in live.catchup_failed}))      # the first attempt failed: 2 more in later cycles
                     return {"session": True, "watch": "baseline", "marked_seen": live.new_found, "live_pages": live.fetched_pages, "live_new": 0,
                             "catchup_stored": len(live.catchup_leak_ids), "catchup_candidates": live.catchup_candidates, "catchup_undated": live.catchup_undated, "date_unreadable": len(live.date_unreadable), "date_unreadable_samples": live.date_unreadable_samples,
-                            "catchup_failed": live.catchup_failed, "catchup_overflow": len(live.catchup_overflow), "stage1_stopped": live.stage1_stopped, "stored_tid_max": stored_max_before,
+                            "catchup_failed": live.catchup_failed, "catchup_overflow": len(live.catchup_overflow), "stage1_stopped": live.stage1_stopped, "ranked_down": live.ranked_down, "list_boundary_crossed": live.list_boundary_crossed, "stored_tid_max": stored_max_before,
                             "session_leaks_stored": stored_so_far, "live_errors": len(live.errors), "analysed": live.analysed, "requests": counter["n"]}
                 try:
                     ids = json.loads(raw)
@@ -120,8 +120,7 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                     overflow = [i for i in overflow if i not in stored_now]
                     checkpoints.set(conn, overflow_key, json.dumps(overflow))
                 extra["overflow"] = set(overflow)
-                if int(session["max_pages"]) > 1:
-                    extra["fixed_pages"] = int(session["max_pages"])
+                extra["fixed_pages"] = int(session["max_pages"])      # D-105/D-109: exactly this many list pages every watch cycle (+ at most one automatic extra page when the boundary is crossed)
             live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), process_new=process_new, guard=guard,
                                           max_new=left, max_pages=int(session["max_pages"]), newest_first=True, use_frontier=False,
                                           stage2_max=config.WATCH_STAGE2_MAX_PER_CYCLE if session.get("watch") else 0, stage2_age_days=config.WATCH_CATCHUP_MAX_AGE_DAYS, **extra)
@@ -142,7 +141,7 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                 record_unreadable(conn, session["id"], live)
                 if live.stage2_ids:
                     checkpoints.set(conn, f"watch_stage2:{session['id']}", json.dumps(sorted(set(json.loads(checkpoints.get(conn, f"watch_stage2:{session['id']}") or "[]")) | set(live.stage2_ids))))
-                skipped_note = {"overflow_deferred": len(live.overflow_deferred), "date_unreadable": len(live.date_unreadable), "stage2_fetched": live.stage2_ids, "skipped_bumped": live.skipped_bumped, "skipped_total": len(merged), "tid_floor": extra.get("tid_floor"), "retrying": sorted(new_retry)}
+                skipped_note = {"list_boundary_crossed": live.list_boundary_crossed, "auto_pages": live.auto_pages, "ranked_down": live.ranked_down, "overflow_deferred": len(live.overflow_deferred), "date_unreadable": len(live.date_unreadable), "stage2_fetched": live.stage2_ids, "skipped_bumped": live.skipped_bumped, "skipped_total": len(merged), "tid_floor": extra.get("tid_floor"), "retrying": sorted(new_retry)}
                 if live.skipped_bumped > 5 * max(1, live.stored):
                     logging.getLogger("darkwatch.watch").warning("watch: the tid guard skipped %d thread(s) and %d were stored: if the floor looks wrong (one huge stored id?) check watch_max_tid", live.skipped_bumped, live.stored)
                 if live.skipped_bumped:

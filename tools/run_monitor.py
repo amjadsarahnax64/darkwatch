@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from adapters.darkforums import auth, reply, selectors  # noqa: E402
 from core import session_launch, live_monitor, relogin, llm_client, block_detector, config, db, dedup, fetch, leak_analyzer, palestine_pipeline, rate_limiter, request_budget, scheduler, site_guard, watchlist  # noqa: E402
-from core import backfill_eta  # noqa: E402
+from core import backfill_eta, palestine_notify  # noqa: E402
 from core import monitor_cycle  # noqa: E402
 from core.monitor_cycle import make_cycle  # noqa: E402
 from tools import run_backfill  # noqa: E402
@@ -169,6 +169,10 @@ def process_new_factory(args, data_dir):
     """Preliminary analysis of everything un-analysed (re-queues itself if the proxy is down), then - mock/pilot only - replies,
     the full pass on revealed leaks and the Palestine pipeline."""
     def process_new(conn, new_ids):
+        try:
+            palestine_notify.renotify_pending(conn, data_dir=data_dir)      # D-109: pushes deferred by analysis-only mode go out now (once, under the usual caps)
+        except Exception:  # noqa: BLE001 - never stops the cycle
+            pass
         entries = watchlist.load_entries(conn)
         done = leak_analyzer.run_preliminary(conn, entries, data_dir=data_dir).analyzed
         if args.with_replies:

@@ -6,7 +6,7 @@
 * The text carries ids and numbers only (leak id, score, origin, dashboard path): never a title, a company, a link or any leak content.
 * Best effort: never raises, never stops the pipeline; a failed send is retried by the next pass over the same leak.
 """
-from core import checkpoints, config, discord_notify, request_budget
+from core import analysis_mode, checkpoints, config, discord_notify, request_budget
 
 NOTIFY = None  # None = Discord (core.discord_notify.send_alert); tests replace it so no test can reach the network
 
@@ -17,6 +17,9 @@ def notify_critical(conn, leak, severity_score, *, data_dir=None):
         marker = f"discord_palestine:{leak['id']}"
         if checkpoints.get(conn, marker) is not None:
             return "already"
+        if analysis_mode.is_on():      # D-109: analysis-only mode sends NOTHING; the push is remembered and re-sent by renotify_pending() once the flag is cleared (the alert row exists already)
+            checkpoints.set(conn, f"discord_pending:{leak['id']}", "analysis_only")
+            return "deferred"
         used_hour, used_day = request_budget.usage(data_dir, "discord_palestine"), None
         if used_hour[0] >= config.DISCORD_PALESTINE_MAX_PER_HOUR or used_hour[1] >= config.DISCORD_PALESTINE_MAX_PER_DAY:
             checkpoints.set(conn, marker, "suppressed")
@@ -38,3 +41,39 @@ def notify_critical(conn, leak, severity_score, *, data_dir=None):
         return "failed"
     except Exception:  # noqa: BLE001 - an alert problem never stops the pipeline
         return "failed"
+
+
+def pending_ids(conn):
+    """Leak ids whose critical Palestine push was deferred by analysis-only mode and not sent yet."""
+    out = []
+    for (key,) in conn.execute("SELECT key FROM checkpoints WHERE key LIKE 'discord_pending:%' AND value = 'analysis_only'"):
+        try:
+            out.append(int(key.split(":", 1)[1]))
+        except ValueError:
+            continue
+    return sorted(out)
+
+
+def renotify_pending(conn, *, data_dir=None, apply=True):
+    """D-109: re-send the pushes that analysis-only mode deferred. Returns [(leak_id, result)] with result 'would_send' (dry run) | 'sent' | 'suppressed' | 'already' | 'failed' | 'gone'.
+    Same policy as always (one compact message per critical leak, hourly / daily caps, ids and numbers only). Does nothing while analysis-only mode is on."""
+    out = []
+    if analysis_mode.is_on():
+        return out
+    for lid in pending_ids(conn):
+        leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (lid,)).fetchone()
+        alert = conn.execute("SELECT severity FROM alerts WHERE leak_id = ? AND alert_type = 'palestine_leak'", (lid,)).fetchone()
+        if leak is None or alert is None or alert[0] != "critical":
+            if apply:
+                checkpoints.set(conn, f"discord_pending:{lid}", "gone")
+            out.append((lid, "gone"))
+            continue
+        if not apply:
+            out.append((lid, "would_send"))
+            continue
+        score = conn.execute("SELECT severity_score FROM leak_analysis WHERE leak_id = ? ORDER BY analyzed_at DESC, id DESC LIMIT 1", (lid,)).fetchone()
+        result = notify_critical(conn, leak, score[0] if score else None, data_dir=data_dir)
+        if result in ("sent", "suppressed", "already"):
+            checkpoints.set(conn, f"discord_pending:{lid}", "done:" + result)
+        out.append((lid, result))
+    return out

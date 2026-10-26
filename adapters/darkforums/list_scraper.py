@@ -25,6 +25,7 @@ class ThreadRow:
     views: int | None = None
     started_text: str = ""
     started_at: str | None = None
+    author_id: int | None = None      # D-109: numeric account id when the author link carries one (`User-<digits>` or `uid=<digits>`); None = unknown
 
 
 @dataclass
@@ -59,6 +60,14 @@ def _thread_url(href, page_url):
     return url
 
 
+_AUTHOR_ID = re.compile(r"(?:/User-|[?&]uid=)(\d{1,12})(?:[/?#&]|$)")
+
+
+def _author_id(url):
+    match = _AUTHOR_ID.search(url or "")
+    return int(match.group(1)) if match else None
+
+
 def _parse_row(row, page_url, now):
     marker = row.select_one("span[id^=tid_]")
     link = marker.select_one("a[href]") if marker else None
@@ -81,7 +90,8 @@ def _parse_row(row, page_url, now):
         author_url=urljoin(page_url, author["href"]) if author else "",
         replies=_int(cells[2].get_text()) if len(cells) > 2 else None,
         views=_int(cells[3].get_text()) if len(cells) > 3 else None,
-        started_text=started_text, started_at=started_dt.isoformat(sep=" ") if started_dt else None)
+        started_text=started_text, started_at=started_dt.isoformat(sep=" ") if started_dt else None,
+        author_id=_author_id(urljoin(page_url, author["href"])) if author else None)
 
 
 def _page_numbers(soup):

@@ -151,6 +151,13 @@ WATCH_CATCHUP_DEFAULT = 3       # --catchup default for --watch (D-107: 3 for th
 WATCH_CATCHUP_DELAY_S = (8, 20)  # D-107: random pause between two stage 1 thread reads on a REAL host (loopback / mock runs use none)
 WATCH_CATCHUP_CEILING = 10      # --catchup can never exceed this
 WATCH_STAGE2_MAX_PER_CYCLE = 3
+# D-109: a thread page that PARSES but looks abnormal is not stored and stops stage 1 (a stop, not a block): no css/js at all although this process has already seen pages with assets,
+# or no title. ABNORMAL_ASSET_BASELINE_MIN = how many sub-resources a page of this process must have shown before "zero sub-resources" counts as abnormal (the mock never does).
+ABNORMAL_ASSET_BASELINE_MIN = 3
+# D-109 catch-up PRIORITY (never exclusion): labelled leak threads first. Prefix labels counted as leak threads (compared upper-case):
+WATCH_LEAK_PREFIXES = ("DATABASE", "DOCUMENTS")
+WATCH_SPAM_MAX_VIEWS = 60       # an unlabelled thread with 0 replies and at most this many views is ranked down (still fetched when slots remain)
+WATCH_AUTO_PAGES_CEILING = 3    # the automatic extra list page (only when the page boundary is crossed, only with --pages >= 2) never goes beyond this many pages
 MAIN_DOCUMENT_MAX_HOPS = 5   # D-087 (audit M1): one document read may follow at most this many redirect / navigation hops (each is ledgered); further ones are aborted
 # D-083: supervised sessions after the pilot (tools/run_session.py). DEFAULTS, and the CEILINGS the owner's flags can never exceed (enforced in code).
 SESSION_DEFAULTS = {"minutes": 60, "leaks": 10, "reads": 60, "pages": 1}

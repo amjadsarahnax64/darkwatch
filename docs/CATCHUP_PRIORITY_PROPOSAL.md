@@ -1,3 +1,4 @@
+# Proposals - IMPLEMENTED in D-109 (owner approval 2026-10-26): priority (6a), boundary flag + one automatic extra page (6c, adaptive third page); the prefix-filter URL option stays unverified. Original text:
 # Proposals (no code yet): list-row priority for catch-up, and a spam wave on the list (owner items 6a and 6c; 6b is in evidence/block_page_types_2026-10-26.md)
 
 Context: the owner's screenshot of the Databases list shows a wave of brand-new threads from new accounts (account ids about 109k-111k, 0-1 replies, 22-54 views), several spam-like titles, one title posted twice 2 minutes apart ("MAKE 400$ IN 20 MINUTES"), while established leak threads carry the blue `DATABASE` prefix label and have replies and page counts. Start dates are in the title row ("6 minutes ago", "Yesterday, 08:32 AM", "19-09-26, 08:09 PM").

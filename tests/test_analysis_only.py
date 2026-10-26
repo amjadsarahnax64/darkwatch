@@ -147,3 +147,79 @@ def test_analysis_only_sends_no_discord_message_even_for_a_palestinian_critical_
     analysis_mode.disable()
     sent = []
     assert discord_notify.send_alert_status("hello", sender=lambda url, text: sent.append(text) or 204, webhook_url="https://discord.example/webhook") == (True, "HTTP 204") and sent == ["hello"]
+
+
+# ---------------------------------------------------------------- D-109: a Palestine-positive result in analysis-only mode: alert row + urgent list yes, Discord push deferred and re-sent later
+def palestinian(model, messages, max_tokens=0, **kw):
+    llm_client._interrupt(True)
+    return classifier(0.97, 9)
+
+
+def test_a_palestinian_result_in_analysis_only_mode_still_writes_the_alert_and_the_urgent_entry_and_defers_only_the_push(world, monkeypatch):
+    from core import palestine_notify
+    tmp, conn, path = world
+    attempts = forbid_network(monkeypatch)
+    sent = []
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda msg: sent.append(msg) or True)
+    analysis_mode.enable()
+    leak_analyzer.run_preliminary(conn, [], call=palestinian, data_dir=tmp)
+    alerts = conn.execute("SELECT alert_type, severity FROM alerts ORDER BY leak_id").fetchall()
+    assert len(alerts) == 2 and all(tuple(a) == ("palestine_leak", "critical") for a in alerts)           # the dashboard's Alerts page has them
+    assert conn.execute("SELECT COUNT(*) FROM urgent_leaks").fetchone()[0] == 2                         # and the Urgent list (view over the latest analysis)
+    assert palestine_notify.pending_ids(conn) == [1, 2] and sent == [] and attempts == []              # only the push is deferred; nothing was sent, no network
+    # the missed push, once the flag is cleared and analysis-only mode is off
+    analysis_mode.disable()
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp, apply=False) == [(1, "would_send"), (2, "would_send")] and sent == []      # dry run
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp) == [(1, "sent"), (2, "sent")] and len(sent) == 2
+    assert palestine_notify.pending_ids(conn) == [] and palestine_notify.renotify_pending(conn, data_dir=tmp) == [] and len(sent) == 2       # once only
+    assert conn.execute("SELECT COUNT(*) FROM alerts WHERE alert_type = 'palestine_leak'").fetchone()[0] == 2        # no duplicate alert rows
+
+
+def test_renotify_does_nothing_while_analysis_only_is_on_and_respects_the_caps(world, monkeypatch):
+    from core import checkpoints, palestine_notify
+    tmp, conn, path = world
+    sent = []
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda msg: sent.append(msg) or True)
+    analysis_mode.enable()
+    leak_analyzer.run_preliminary(conn, [], call=palestinian, data_dir=tmp)
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp) == [] and sent == []              # still on: nothing goes out
+    analysis_mode.disable()
+    monkeypatch.setattr(config, "DISCORD_PALESTINE_MAX_PER_HOUR", 1)
+    out = palestine_notify.renotify_pending(conn, data_dir=tmp)
+    assert [r for _, r in out] == ["sent", "suppressed"] and len(sent) == 1                       # the usual hourly cap applies; the second is counted as suppressed, not lost silently
+    assert int(checkpoints.get(conn, "discord_palestine_suppressed", 0) or 0) == 1
+
+
+def test_the_renotify_tool_refuses_while_blocked_and_sends_after(world, monkeypatch, capsys):
+    from core import palestine_notify
+    from tools import renotify_pending
+    tmp, conn, path = world
+    sent = []
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda msg: sent.append(msg) or True)
+    analysis_mode.enable()
+    leak_analyzer.run_preliminary(conn, [], call=palestinian, data_dir=tmp)
+    analysis_mode.disable()
+    conn.close()
+    assert renotify_pending.main(["--db", str(path), "--apply"]) == 2 and sent == []              # BLOCKED.flag is still there
+    assert "REFUSED" in capsys.readouterr().out
+    (tmp / "BLOCKED.flag").unlink()
+    assert renotify_pending.main(["--db", str(path)]) == 0 and sent == []                          # dry run lists
+    assert "would_send" in capsys.readouterr().out
+    assert renotify_pending.main(["--db", str(path), "--apply"]) == 0 and len(sent) == 2
+
+
+def test_the_monitor_cycle_re_sends_deferred_pushes_before_its_normal_work(world, monkeypatch):
+    import argparse
+    from core import palestine_notify, palestine_pipeline
+    from tools import run_monitor
+    tmp, conn, path = world
+    sent = []
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda msg: sent.append(msg) or True)
+    analysis_mode.enable()
+    leak_analyzer.run_preliminary(conn, [], call=palestinian, data_dir=tmp)
+    analysis_mode.disable()
+    (tmp / "BLOCKED.flag").unlink()
+    monkeypatch.setattr(leak_analyzer, "run_preliminary", lambda *a, **k: type("R", (), {"analyzed": 0})())
+    monkeypatch.setattr(palestine_pipeline, "run_pending", lambda *a, **k: {})
+    run_monitor.process_new_factory(argparse.Namespace(with_replies=False), tmp)(conn, [])
+    assert len(sent) == 2

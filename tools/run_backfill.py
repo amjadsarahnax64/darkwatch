@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from adapters.darkforums import auth  # noqa: E402
 from adapters.darkforums.list_scraper import parse_list_page  # noqa: E402
 from adapters.darkforums.thread_scraper import parse_thread_page  # noqa: E402
-from core import request_budget, backfill, backfill_eta, block_detector, config, db, dedup, fetch, rate_limiter, site_guard  # noqa: E402
+from core import page_checks, request_budget, backfill, backfill_eta, block_detector, config, db, dedup, fetch, rate_limiter, site_guard  # noqa: E402
 
 LIST_PATH = "/Forum-Databases"
 
@@ -32,7 +32,9 @@ def make_sources(session, base_url, list_path, data_dir=None, monitor=None):
 
     def thread_source(row):
         page = fetch.require_ok(fetch.fetch_page(row.url, session=session, data_dir=data_dir, monitor=monitor, logged_in=True))
-        return parse_thread_page(page.html, page.final_url)
+        data = parse_thread_page(page.html, page.final_url)
+        page_checks.check_thread_page(page, data, data_dir=data_dir)     # D-109: an abnormal page is not stored; it stops stage 1 (evidence saved)
+        return data
     return list_source, thread_source
 
 

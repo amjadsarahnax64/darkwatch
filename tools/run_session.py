@@ -178,7 +178,8 @@ def catchup_lines(args, fewest, most, per_cycle, top):
         return []
     c = int(getattr(args, "catchup", 0) or 0)
     s2 = config.WATCH_STAGE2_MAX_PER_CYCLE
-    worst = top + args.leaks + c + s2 * (most - 1)
+    auto = most if 2 <= int(args.pages) < config.WATCH_AUTO_PAGES_CEILING else 0         # the automatic extra list page (only when the boundary is crossed, only with --pages >= 2)
+    worst = top + args.leaks + c + s2 * (most - 1) + auto
     lines = [f"stage 1 catch-up (baseline cycle): up to {c} extra thread reads (any NOT stored thread that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days, newest first; rows without a readable start date are never fetched); "
              f"they are stored and analysed but do NOT count against the leak cap" if c else "stage 1 catch-up: OFF (--catchup 0): the baseline marks the newest rows as seen without fetching any",
              (f"stage 1 pacing: a random {config.WATCH_CATCHUP_DELAY_S[0]}-{config.WATCH_CATCHUP_DELAY_S[1]} s pause between two catch-up thread reads on the real site (about {max(0, c - 1) * sum(config.WATCH_CATCHUP_DELAY_S) // 2} s in total for {c} threads); "
@@ -186,6 +187,10 @@ def catchup_lines(args, fewest, most, per_cycle, top):
              f"stage 2 (later cycles): up to {s2} extra thread reads per cycle for never-seen threads below the floor that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days; they count against the leak cap",
              f"stage 1 looks at up to {20 * args.pages} list rows (every NOT stored row that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days is a candidate; newest start date first; no condition on the thread id); eligible rows beyond the cap stay UNSEEN and stage 2 takes them, "
              f"{s2} per cycle (they count against the leak cap). Rows that are too old or have no readable date are marked seen (the unreadable ones are counted as date_unreadable)",
+             (f"automatic extra list page: with --pages {args.pages} one more list page (page {int(args.pages) + 1}) is read in a cycle ONLY when the last row of the last page read is still unseen and recent (the list may have more new rows than we read); at most one per cycle, never beyond page {config.WATCH_AUTO_PAGES_CEILING}; worst case +{auto} reads in this plan"
+              if auto else "automatic extra list page: off for this plan (needs --pages 2; with --pages 1 a crossed boundary is only REPORTED as list_boundary_crossed)"),
+             f"catch-up priority (never exclusion): labelled leak threads ({', '.join(config.WATCH_LEAK_PREFIXES)}) first, spam signals (a title posted twice, no replies and <= {config.WATCH_SPAM_MAX_VIEWS} views, a 'make $N in M minutes' title) only rank a thread DOWN, then more replies, more views, older account; applies to stage 1 and to the 3 stage 2 slots",
+             "abnormal page: a thread page that parses but shows no css/js (after a page with assets was seen) or no title is NOT stored and ends stage 1 (a stop, not a block); evidence goes to data/block_evidence/",
              f"worst-case reads if every candidate exists and every fetch succeeds: {worst} (read cap {args.reads}; a --reads of {worst} covers it). A failed thread is retried in later cycles, 3 attempts at most, each attempt one more read that is NOT in this figure: the read cap still stops the session" + (f"  *** WARNING: above the read cap: raise --reads to at least {worst} (ceiling {config.SESSION_CEILINGS['reads']}) or the cap will stop the session ***" if worst > args.reads else "")]
     return lines
 

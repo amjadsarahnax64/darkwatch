@@ -44,6 +44,11 @@ class FetchResult:
     final_url: str
     html: str
     redirects: list = field(default_factory=list)
+    subresources: int | None = None       # D-109: css/js/xhr requests the page triggered (loopback ones included), None when not measured
+    ledger_id: str | None = None          # D-109: ledger id of the (last) main document
+
+
+ASSET_BASELINE = {"max": 0}               # D-109: the most sub-resources any page of THIS process loaded: "zero assets" is abnormal only after a page with assets was seen
 
 
 class BrowserSession:
@@ -137,7 +142,7 @@ def _log_tripwire(state, reason, data_dir):
 
 
 def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
-    state = {"sub": 0, "aborted": 0, "main": 0, "logged": set()}     # one document = one fetch_page = one handler
+    state = {"sub": 0, "aborted": 0, "main": 0, "logged": set(), "seen_sub": 0}     # one document = one fetch_page = one handler
     session.route_state = state                                           # D-107: the block evidence reports how many sub-resources the page loaded
 
     def handler(route):
@@ -148,6 +153,8 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
             return
         is_nav = request.is_navigation_request()
         main = _is_main_document(request, is_nav)
+        if not main:
+            state["seen_sub"] += 1                                       # D-109: counted for loopback too (the mock) so the baseline logic can be tested
         try:
             site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
                                          allow_login_post=allow_login_post)
@@ -421,6 +428,10 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
                 session.context.unroute("**/*")
             status = response.status if response else 0
             result = FetchResult(status, url, final_url, result_html)
+            seen = (getattr(session, "route_state", None) or {}).get("seen_sub")
+            result.subresources, result.ledger_id = seen, getattr(session, "main_rid", None)
+            if isinstance(seen, int):
+                ASSET_BASELINE["max"] = max(ASSET_BASELINE["max"], seen)
         elif method == "POST":
             status, final_url, html, hops = _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post, kind == "reply")
             result = FetchResult(status, url, final_url, html, hops)

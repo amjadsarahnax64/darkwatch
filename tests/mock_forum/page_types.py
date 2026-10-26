@@ -16,8 +16,14 @@ def themed(title, message, status_note=""):
 NORMAL = ("<html><head><title>Mock Forum - Normal thread</title><link rel='stylesheet' href='/static/global.css'></head><body>"
           "<div class='post classic'><div class='post_body'>An ordinary post that happens to discuss captcha pages, Cloudflare 'just a moment' screens and 'verify you are human' prompts.</div></div></body></html>")
 
+THREAD_NO_TITLE = "<html><body><div class='post classic'><div class='post_body'>A post with a body but the page has no title element and no thread header.</div></div></body></html>"
+THREAD_WITH_ASSETS = ("<html><head><title>Mock Forum - Thread with assets</title><link rel='stylesheet' href='/static/a.css'><link rel='stylesheet' href='/static/b.css'><script src='/static/a.js'></script>"
+                      "<script src='/static/b.js'></script></head><body><div class='post classic'><div class='post_body'>A normal thread page that loads css and js.</div></div></body></html>")
+
 # name -> (html, http status)
 PAGES = {
+    "thread_post_without_title": (THREAD_NO_TITLE, 200),
+    "thread_with_assets": (THREAD_WITH_ASSETS, 200),
     "normal_thread_talking_about_captchas": (NORMAL, 200),
     "permission_denied_themed": (themed("Error", "You do not have permission to access this page. If you are trying to view a hidden thread, please log in first."), 200),
     "permission_denied_bare": ("<html><head><title>Error</title></head><body>You do not have permission to access this page.</body></html>", 200),
