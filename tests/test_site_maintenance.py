@@ -191,3 +191,30 @@ def test_a_maintenance_stop_at_the_session_check_leaves_a_run_row_and_the_summar
     text = run_session.summary(args, tmp, "s1", since, "stopped: site under maintenance (the site's own closed-board page; not a block, BLOCKED.flag was not written)", 0)[0]
     assert "الموقع تحت الصيانة (site under maintenance)" in text and "no list was read" in text and "أشياء غير عادية: ما في" not in text
     assert run_session.is_clean_end(0, "stopped: site under maintenance (...)", n) is False
+
+
+# ---------------------------------------------------------------- D-113 audit follow-ups (M1, M2, L5)
+def test_audit_m1_a_login_page_with_maintenance_words_still_reports_the_expired_session():
+    html = "<html><head><title>Login</title></head><body><form action='member.php'><input name='password'></form><footer>Parts of the forum are under maintenance, back soon.</footer></body></html>"
+    r = bd.BlockDetector().observe({"status": 200, "url": "https://f/Forum-Databases", "final_url": "https://f/member.php?action=login", "html": html, "logged_in": True, "headers": {}})
+    assert r["blocked"] is True and r["reason"] == "unexpected_login_redirect_with_valid_session" and "maintenance" not in r
+
+
+def test_audit_m2_login_does_not_count_site_maintenance_as_a_failed_attempt(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("SITE_PASSWORD", "x")
+
+    def boom(*a, **k):
+        raise bd.SiteMaintenance("site under maintenance: test")
+    monkeypatch.setattr(fetch, "fetch_page", boom)
+    with pytest.raises(bd.SiteMaintenance):
+        auth.login(str(tmp_path / "s.json"), data_dir=site, notify=lambda m: None)
+    assert auth.login_failures(site) == 0
+
+
+def test_audit_l5_the_excerpt_masks_links_handles_and_the_phrase_before_a_forum_marker_is_found():
+    html = ("<html><head><title>DarkForums</title></head><body><h1>This bulletin board is currently closed</h1>"
+            "<p>Updates: https://t.me/example_channel @example_handle www.example.org mail me a@b.co</p></body></html>")
+    r = observe(html, 503)
+    ex = r["maintenance"]["excerpt"]
+    assert "t.me" not in ex and "example_handle" not in ex and "www." not in ex and "[link]" in ex or "currently closed" in ex
+    assert "t.me" not in json.dumps(r["maintenance"]) and "example_handle" not in json.dumps(r["maintenance"])

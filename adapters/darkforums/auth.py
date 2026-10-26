@@ -153,7 +153,7 @@ def login(path=None, *, base_url=None, data_dir=None, monitor=None, sel=None, he
                 session.save_state(path)
                 reset_login_cap(data_dir)
                 return True
-        except (block_detector.BlockedError, RealSiteRefused, BudgetExhausted):
+        except (block_detector.BlockedError, block_detector.SiteMaintenance, RealSiteRefused, BudgetExhausted):  # D-113 audit M2: maintenance is not a failed login attempt
             raise
         except LoginNeedsManual:
             _note_login_failure(data_dir)  # credentials rejected / 2FA / unexpected page: one failed attempt

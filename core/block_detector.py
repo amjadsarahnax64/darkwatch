@@ -330,14 +330,15 @@ class BlockDetector:
             return {"blocked": True, "reason": "captcha_or_human_check", "evidence": _safe_explain(html, "captcha_or_human_check", obs)}
         if marker or _CHROME_TEXT.search(" ".join(parts)):
             return {"blocked": True, "reason": "challenge_or_block_page", "evidence": _safe_explain(html, "challenge_or_block_page", obs)}
+        # D-113 audit M1: the login-redirect rule runs BEFORE the maintenance branch (a login page with "under maintenance" in its footer must not hide an expired session)
+        if obs.get("logged_in") and _is_login(final_url) and not _is_login(url):
+            return {"blocked": True, "reason": "unexpected_login_redirect_with_valid_session"}
         maint = maintenance_markers(html, status)
         if maint:                                                      # D-113: only reached when NO challenge / rate-limit marker matched above
             ev = http_evidence(html, status, obs.get("headers"), obs)
             ev.update({"kind": "site_maintenance", "reason": "site_maintenance", "rule": "site_maintenance:" + ",".join(maint), "markers": maint, "part": "text"})
             ev["excerpt"] = _maintenance_excerpt(html, maint)
             return {"blocked": False, "reason": None, "maintenance": ev}
-        if obs.get("logged_in") and _is_login(final_url) and not _is_login(url):
-            return {"blocked": True, "reason": "unexpected_login_redirect_with_valid_session"}
         return {"blocked": False, "reason": None}
 
 
