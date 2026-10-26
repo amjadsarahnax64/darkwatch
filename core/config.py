@@ -125,6 +125,8 @@ LIVE_JITTER = 0.20  # each interval is drawn from +-20% (24-36 minutes)
 LIVE_MAX_NEW_THREADS = 40  # new threads fetched per cycle (the rest waits for the next cycle)
 LIVE_MAX_GAP_PAGES = 5  # pages walked back per cycle while a page holds no known source_post_id
 MONITOR_RESTART_DELAY_MAX = 300  # after downtime: ONE cycle after a random 0-300 s delay, never a catch-up burst
+SITE_5XX_STOP_AFTER = 2         # D-111: this many consecutive FAILED cycles that ended in an HTTP 5xx stop the monitor / session (a safe stop, not a block)
+RETRY_AFTER_MAX_S = 3600        # D-111: a Retry-After longer than this is capped (the monitor waits at least that long, never more)
 MONITOR_FAILURE_LIMIT = 3  # consecutive failed (non-block) cycles that stop the monitor with an alert
 MONITOR_BACKOFF_MINUTES = (5, 10, 20)
 # Budget of ALL site reads (live + backfill + session checks), rolling windows, persisted in data/request_budget.db

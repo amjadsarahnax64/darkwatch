@@ -193,6 +193,18 @@ class Monitor:
             signal.signal(sig, handler)
 
     # ---------------------------------------------------------------- the loop -----------------------------------------
+    def _record_unavailable(self, reason):
+        """D-111: the safe stop after repeated HTTP 5xx: a WARNING alert row and message, never BLOCKED.flag."""
+        try:
+            with self.conn:
+                self.conn.execute("INSERT INTO alerts (alert_type, severity, message, created_at) VALUES ('script_stopped', 'normal', ?, datetime('now'))", (reason,))
+        except sqlite3.Error:
+            pass
+        try:
+            self.notify(discord_notify.format_alert("WARNING", "site unavailable", reason=reason))
+        except Exception:  # noqa: BLE001
+            pass
+
     def _alert(self, reason):
         try:
             self.notify(discord_notify.format_alert("CRITICAL", "monitor stopped", reason=reason))
@@ -221,6 +233,7 @@ class Monitor:
         if stale:
             log.warning("%d stale live scrape run(s) marked failed", stale)
         reason, cycles_done, failures = "stop requested", 0, int(_num(self._get("monitor_failures", 0)) or 0)
+        http5xx, self._last_exc = 0, None
         try:
             self._set("monitor_running", "1")
             self._set("monitor_started_at", _iso(self.clock()))
@@ -238,6 +251,8 @@ class Monitor:
                     break
                 outcome = self._one_cycle()
                 cycles_done += 1
+                if outcome != "failed":
+                    http5xx = 0
                 if outcome == "ok":
                     failures = 0
                     wait = next_delay(self.rng, self.interval, self.jitter)
@@ -245,12 +260,21 @@ class Monitor:
                     wait = next_delay(self.rng, self.interval, self.jitter)
                 elif outcome == "failed":
                     failures += 1
+                    exc = self._last_exc
+                    status = getattr(exc, "status", None)
+                    retry_after = min(float(getattr(exc, "retry_after_s", None) or 0.0), float(config.RETRY_AFTER_MAX_S))      # capped here too
+                    http5xx = http5xx + 1 if (type(exc).__name__ == "HttpStatusError" and isinstance(status, int) and status >= 500) else 0
+                    if http5xx >= config.SITE_5XX_STOP_AFTER:          # D-111: a SAFE stop (not a block): the site answered HTTP 5xx in this many consecutive failed cycles
+                        reason = f"stopped: site unavailable (HTTP {status} in {http5xx} consecutive failed cycles; not a block, BLOCKED.flag was not written)"
+                        self._record_unavailable(reason)
+                        break
                     if failures >= self.failure_limit:
                         reason = f"stopped: {failures} failed cycles in a row"
                         self._alert(reason)
                         break
                     wait = max(next_delay(self.rng, self.interval, self.jitter),
-                               60 * self.backoff[min(failures - 1, len(self.backoff) - 1)])
+                               60 * self.backoff[min(failures - 1, len(self.backoff) - 1)], retry_after)       # D-111: never earlier than the site's Retry-After (capped)
+                    max_wait = max(max_wait, wait * 1.5 + 60)
                 else:  # budget: wait for the budget window, never an error
                     wait = max(next_delay(self.rng, self.interval, self.jitter), self._budget_wait)
                     max_wait = max(max_wait, wait * 1.5 + 60)
@@ -323,6 +347,7 @@ class Monitor:
             self._set("monitor_last_cycle_at", _iso(started))
             return "budget"
         except Exception as exc:  # noqa: BLE001 - a transient problem (network, 5xx, proxy down): back off, count, maybe stop
+            self._last_exc = exc                     # D-111: the run loop looks at it (HTTP 5xx streak, Retry-After)
             log.warning("cycle failed: %s: %s", type(exc).__name__, str(exc).replace("\n", " ")[:200])  # L4-12 (messages are ours; browser errors are sanitised)
             self._set("monitor_last_error", type(exc).__name__)
             self._set("monitor_last_cycle_at", _iso(started))

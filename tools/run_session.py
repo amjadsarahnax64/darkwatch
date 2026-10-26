@@ -30,6 +30,7 @@ from tools import preflight_window  # noqa: E402
 OK_ENDS = ("finished:", "stopped: session time limit", "stopped: stop requested")
 
 
+PLANNED_STOPS = ("PilotCapReached", "MonitorDone", "SessionTimeUp", "MonitorStop", "BudgetExhausted")      # run notes of cycles that ended on purpose (caps, time, stop request)
 UNFETCHED_WHY = {"catchup_cap": "فوق سقف --catchup", "stage1_stopped": "المرحلة 1 وقفت قبلهم", "stage2_cap": "فوق الـ3 slots تبع المرحلة 2", "leak_cap": "فوق ما تبقى من سقف --leaks",
                  "abnormal_stop": "قاطع الصفحات غير الطبيعية", "retry_waiting": "فشل جلبهم وبينعاد"}
 
@@ -85,7 +86,7 @@ def refusals(args, data_dir, session_id):
 
 
 def _db_numbers(db_path, session_id, since_epoch):
-    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0, "date_unreadable": 0, "date_samples": [], "stored_session": 0, "analysed_session": 0, "stored_unanalysed": 0, "unfetched_last": {}, "unfetched_cycle": None, "unfetched_peak": 0, "unfetched_overflow_left": 0}
+    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0, "date_unreadable": 0, "date_samples": [], "stored_session": 0, "analysed_session": 0, "stored_unanalysed": 0, "cycles_failed": 0, "cycles_ok": 0, "fail_reasons": {}, "lists_read": 0, "unfetched_last": {}, "unfetched_cycle": None, "unfetched_peak": 0, "unfetched_overflow_left": 0}
     if not Path(db_path).is_file():
         return out
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
@@ -113,7 +114,22 @@ def _db_numbers(db_path, session_id, since_epoch):
         out["leaks"] = max(0, total - int(base[0]) - catchup) if base and str(base[0]).isdigit() else 0
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(since_epoch))
         # D-107: numbers computed from the DATABASE (the leaks stored by this session's scrape runs), not from what a cycle managed to report before it was cut short
-        runs = [r[0] for r in conn.execute("SELECT id FROM scrape_runs WHERE mode = 'live' AND started_at >= ?", (since,))]
+        run_rows = conn.execute("SELECT id, status, error_log FROM scrape_runs WHERE mode = 'live' AND started_at >= ?", (since,)).fetchall()
+        runs = [r[0] for r in run_rows]
+        for _id, status, log_text in run_rows:           # D-111: a failed run must never look like a clean one
+            if status == "completed":
+                out["cycles_ok"] += 1
+                out["lists_read"] += 1
+            elif status in ("failed", "halted_block"):
+                try:
+                    note = json.loads(log_text or "{}").get("note") or status
+                except ValueError:
+                    note = status
+                if str(note).startswith(PLANNED_STOPS):           # a cap / time limit / stop request that ended the cycle on purpose is not a failed read
+                    out["cycles_stopped"] = out.get("cycles_stopped", 0) + 1
+                    continue
+                out["cycles_failed"] += 1
+                out["fail_reasons"][str(note)[:80]] = out["fail_reasons"].get(str(note)[:80], 0) + 1
         if runs:
             marks = ",".join("?" * len(runs))
             ids = [r[0] for r in conn.execute(f"SELECT DISTINCT l.id FROM leaks l JOIN raw_leaks r ON r.id = l.raw_leak_id WHERE r.scrape_run_id IN ({marks})", runs)]
@@ -308,6 +324,8 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
     flag = scheduler.scan_flags(data_dir)
     if flag:
         odd.append(f"فلاغ توقف: {flag}")
+    if numbers["cycles_failed"]:
+        odd.append(f"دورات فاشلة: {numbers['cycles_failed']}" + (" ولا قائمة انقرت" if not numbers["lists_read"] else ""))
     if numbers["alerts"]:
         odd.append(f"تنبيهات جديدة بالجلسة: {numbers['alerts']} (راجع صفحة Alerts)")
     lim = limits(args)
@@ -324,7 +342,10 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
             + (f"  *** المرحلة 1 انقطعت بعد {numbers['stage1_cut']} ***" if numbers.get('stage1_cut') else ""),
             "مرشحين مؤهلين (غير مخزّنين وبدأوا خلال 7 أيام) ما انجلبوا: " + (
                 f"بآخر دورة ({numbers['unfetched_cycle']}) {sum(numbers['unfetched_last'].values())} ({'، '.join(f'{UNFETCHED_WHY.get(k, k)} {v}' for k, v in numbers['unfetched_last'].items()) or 'ولا واحد'})؛ "
-                f"أعلى رقم بدورة وحدة {numbers['unfetched_peak']}؛ لسا غير مخزّن بقائمة الانتظار (overflow) بنهاية الجلسة: {numbers['unfetched_overflow_left']}" if numbers.get('unfetched_cycle') else "ما في بيانات (الجلسة ما وصلت دورة watch)"), f"قراءات document: {docs}/{lim['reads']}", lines,
+                f"أعلى رقم بدورة وحدة {numbers['unfetched_peak']}؛ لسا غير مخزّن بقائمة الانتظار (overflow) بنهاية الجلسة: {numbers['unfetched_overflow_left']}" if numbers.get('unfetched_cycle') else ("ما في بيانات: ما انقرت ولا قائمة (دورات فاشلة)" if numbers["cycles_failed"] and not numbers["lists_read"] else "ما في بيانات (الجلسة ما وصلت دورة watch)")), f"قراءات document: {docs}/{lim['reads']}", lines,
+            f"دورات فاشلة: {numbers['cycles_failed']}" + (" (" + "؛ ".join(f"{k} ×{v}" for k, v in numbers["fail_reasons"].items()) + ")" if numbers["fail_reasons"] else " (ولا واحدة)")
+            + f"  |  دورات ناجحة: {numbers['cycles_ok']}",
+            ("ما انقرت ولا قائمة (no list was read): ما في بيانات جديدة من الموقع بهالجلسة؛ هاد مش جلسة نظيفة" if not numbers["lists_read"] else f"قوائم انقرت: {numbers['lists_read']} دورة ناجحة"),
             *watch_line, f"تنبيهات: {numbers['alerts']}", f"تسريبات تحتاج انتباه (الكل): {numbers['attention']}", "الردود: مقفلة (الجلسة قراءة وتحليل فقط)",
             "البوابة: انسكّرت (SESSION_DONE.flag؛ PILOT_DONE.flag ما انلمس)", f"سبب الإنهاء: {reason[:120]}", "أشياء غير عادية: " + ("; ".join(odd) if odd else "ما في")]
     return "\n".join(rows), numbers, docs
@@ -422,7 +443,7 @@ def main(argv=None, runner=subprocess.run):
         except OSError as exc:
             text += f"\nتحذير: ما قدرت أكتب SESSION_DONE.flag ({type(exc).__name__}): سكّر البوابة يدوياً (open_pilot_gate.py --session --close)"
     print(text)
-    return 0 if code in (0, None) and reason.startswith(OK_ENDS) else 1
+    return 0 if code in (0, None) and reason.startswith(OK_ENDS) and not (numbers["cycles_failed"] and not numbers["lists_read"]) else 1
 
 
 if __name__ == "__main__":

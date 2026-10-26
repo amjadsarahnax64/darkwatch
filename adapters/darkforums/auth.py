@@ -80,6 +80,8 @@ def check_session(path=None, *, base_url=None, data_dir=None, monitor=None, sel=
         return SessionStatus(False, "session file is corrupt (not valid JSON)")
     result = fetch.fetch_page(_url(base_url, sel["protected_path"]), session_path=path, headless=headless,
                               logged_in=False, data_dir=data_dir, monitor=monitor)
+    if result.status >= 400 or result.status == 0:      # D-111: a themed 503 page can carry the logged-in marker; an error answer is NOT "session valid" and not "expired" either (no re-login): the read failed
+        fetch.require_ok(result)
     if sel["logged_in_marker"] in result.html:
         return SessionStatus(True, "session valid")
     return SessionStatus(False, "session expired or invalid (login page / no logged-in marker)")

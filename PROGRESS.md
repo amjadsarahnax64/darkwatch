@@ -749,3 +749,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: dashboard tests 48 passed
 - Decisions: D-111
 - Next: final gate
+
+## [2026-10-26 18:16] Phase 13 -- D-112 HTTP error evidence, 5xx rules, session check, summary
+- What: D-112 HTTP error evidence, 5xx rules, session check, summary
+- Files: core/block_detector.py core/fetch.py core/scheduler.py adapters/darkforums/auth.py tools/run_session.py tests/ docs/ evidence/session_503_2026-10-26.md
+- Tests: http/monitor/session/block tests pass
+- Decisions: D-112
+- Next: auditor, then gates

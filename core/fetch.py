@@ -46,6 +46,7 @@ class FetchResult:
     redirects: list = field(default_factory=list)
     subresources: int | None = None       # D-109: css/js/xhr requests the page triggered (loopback ones included), None when not measured
     ledger_id: str | None = None          # D-109: ledger id of the (last) main document
+    headers: dict = field(default_factory=dict)      # D-111: the selected response headers of the (last) main document (block_detector.safe_headers: no cookies / locations)
 
 
 ASSET_BASELINE = {"max": 0}               # D-109: the most sub-resources any page of THIS process loaded: "zero assets" is abnormal only after a page with assets was seen
@@ -180,6 +181,8 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
             headers = {**request.headers, "accept-encoding": "identity"}  # no compression: the size on the wire is the real size
             response = route.fetch(max_redirects=0, headers=headers, timeout=NAV_TIMEOUT_MS)
             site_guard.note_real_response(data_dir, rid, response.status)
+            if main:
+                session.main_headers = block_detector.safe_headers(getattr(response, "headers", None))      # D-111: kept for the evidence / Retry-After of an error page
             # D-089 (found by the real-Chromium test): a fulfilled 3xx makes Chromium follow the NEXT hops itself, outside this handler - unchecked, unledgered, uncapped. So every redirect
             # is followed HERE: each hop's target passes the guard, is ledgered, and counts against MAIN_DOCUMENT_MAX_HOPS; only the final non-redirect answer is handed to the browser.
             current, hops = url, 0
@@ -211,6 +214,8 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
                     hop_headers = {k: v for k, v in headers.items() if k.lower() not in ("content-length", "content-type")}
                 response = route.fetch(url=current, max_redirects=0, headers=hop_headers, timeout=NAV_TIMEOUT_MS, **kwargs)
                 site_guard.note_real_response(data_dir, rid, response.status)
+                if main:
+                    session.main_headers = block_detector.safe_headers(getattr(response, "headers", None))
             if main:
                 session.main_final_url = current                       # the browser still shows the first URL; fetch_page reports THIS one (the login-redirect rule needs it)
             try:
@@ -306,13 +311,18 @@ def _safe_error_text(exc):
 
 
 class HttpStatusError(RuntimeError):
-    """A read answered with an HTTP error status (404/5xx ...): an item / cycle failure, never an empty page (L5-02)."""
+    """A read answered with an HTTP error status (404/5xx ...): an item / cycle failure, never an empty page (L5-02). D-111: it carries the status and the Retry-After (seconds, capped)
+    so the scheduler can stop after repeated 5xx cycles and wait at least as long as the site asked."""
+
+    def __init__(self, message, status=None, retry_after_s=None):
+        super().__init__(message)
+        self.status, self.retry_after_s = status, retry_after_s
 
 
 def require_ok(result):
     """Reads must not treat an error page as content: raise on status >= 400 (a 403/429 was already stopped as a block)."""
     if result.status >= 400 or result.status == 0:
-        raise HttpStatusError(f"HTTP {result.status}")
+        raise HttpStatusError(f"HTTP {result.status}", status=result.status, retry_after_s=block_detector.retry_after_seconds(getattr(result, "headers", None)))
     return result
 
 
@@ -430,6 +440,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
             result = FetchResult(status, url, final_url, result_html)
             seen = (getattr(session, "route_state", None) or {}).get("seen_sub")
             result.subresources, result.ledger_id = seen, getattr(session, "main_rid", None)
+            result.headers = dict(getattr(session, "main_headers", None) or {})
             if isinstance(seen, int):
                 ASSET_BASELINE["max"] = max(ASSET_BASELINE["max"], seen)
         elif method == "POST":
@@ -437,7 +448,13 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
             result = FetchResult(status, url, final_url, html, hops)
         else:
             raise ValueError(f"unsupported method {method}")
-        monitor.check({"status": result.status, "url": url, "final_url": result.final_url,
+        if method == "GET" and (result.status >= 400 or result.status == 0):          # D-111: evidence of EVERY 4xx / 5xx document response, block or not (before the monitor may stop everything)
+            try:
+                ev = block_detector.http_evidence(result.html, result.status, result.headers, {"final_url": result.final_url, "url": url, "ledger_id": result.ledger_id, "subresources": result.subresources})
+                block_detector.write_evidence(ev, None, data_dir=data_dir, tag=f"http{result.status}")
+            except Exception:  # noqa: BLE001 - the evidence is a convenience; the read must go on to the block check
+                pass
+        monitor.check({"status": result.status, "url": url, "final_url": result.final_url, "headers": result.headers,
                        "html": result.html, "logged_in": logged_in, "ledger_id": getattr(session, "main_rid", None),
                        "subresources": (getattr(session, "route_state", None) or {}).get("sub")})
         return result

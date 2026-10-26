@@ -120,6 +120,90 @@ def _clean(text):
     return "".join(c for c in str(text) if c.isprintable())
 
 
+_SAFE_HEADER_NAMES = ("server", "content-type", "content-length", "retry-after", "cf-ray", "cf-mitigated", "cf-cache-status", "via", "x-cache", "age", "date", "x-served-by")
+_SAFE_HEADER_PREFIXES = ("x-ddos", "x-ratelimit", "ratelimit", "x-rate-limit")
+
+
+def safe_headers(headers):
+    """D-111: the response headers that tell WHO answered and how (server, cf-ray, ddos-guard, retry-after, content-type, rate-limit counters) - never cookies, locations, auth or anything
+    else; values are cut at 120 characters and stripped of control characters."""
+    out = {}
+    try:
+        items = list((headers or {}).items())
+    except Exception:  # noqa: BLE001
+        return out
+    for name, value in items:
+        key = str(name).strip().lower()
+        if key in ("set-cookie", "cookie", "authorization", "proxy-authorization", "location"):
+            continue
+        if key in _SAFE_HEADER_NAMES or key.startswith(_SAFE_HEADER_PREFIXES):
+            out[key] = "".join(c for c in str(value) if c.isprintable())[:120]
+    return dict(sorted(out.items())[:24])
+
+
+def header_markers(headers, status):
+    """Challenge / rate-limit markers in the HEADERS of an error response (status >= 400): cf-mitigated (a Cloudflare challenge), an exhausted rate-limit counter."""
+    out = []
+    if not isinstance(status, int) or status < 400:
+        return out
+    for key, value in (headers or {}).items():
+        k = str(key).lower()
+        if k == "cf-mitigated":
+            out.append("header:cf-mitigated")
+        elif k.startswith(_SAFE_HEADER_PREFIXES) and "remaining" in k and str(value).strip() == "0":
+            out.append("header:ratelimit-exhausted")
+    return out
+
+
+def retry_after_seconds(headers, cap=None):
+    """Retry-After as seconds (an integer, or an HTTP date); None when absent / unreadable. Capped at `cap` (default config.RETRY_AFTER_MAX_S)."""
+    raw = str((headers or {}).get("retry-after", "")).strip()
+    if not raw:
+        return None
+    cap = config.RETRY_AFTER_MAX_S if cap is None else cap
+    try:
+        seconds = float(raw)
+    except ValueError:
+        try:
+            from email.utils import parsedate_to_datetime
+            when = parsedate_to_datetime(raw)
+            seconds = (when - datetime.now(timezone.utc)).total_seconds() if when.tzinfo else (when - datetime.utcnow()).total_seconds()
+        except (TypeError, ValueError):
+            return None
+    return max(0.0, min(float(cap), seconds))
+
+
+def http_evidence(html, status, headers, obs=None):
+    """D-111 evidence of ANY 4xx / 5xx document response (a block or not): status, selected headers, body length, challenge markers found in the body and the headers, a short masked excerpt
+    of the visible text, sha256 of the body. No cookies, no query strings, never the page itself."""
+    import hashlib
+    obs = obs or {}
+    html = html or ""
+    d = _scan_detail(html)
+    markers = []
+    if d["marker"]:
+        markers.append(f"markup:{d['marker']}")
+    if d["captcha"]:
+        markers.append(f"captcha:{d['captcha_what']}")
+    judged = [t for _, t in d["chrome_items"]] + ([d["visible"]] if d["visible"] else [])
+    for text in judged:
+        for name, pattern in _CHROME_ALTS:
+            if re.search(pattern, text, re.I):
+                markers.append(f"chrome_text:{name}")
+    markers += header_markers(headers, status)
+    title = d["chrome_items"][0][1] if d["chrome_items"] else ""
+    text = d["visible"] or title or re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", html[:2000]))
+    try:
+        from core import pii_mask
+        text = pii_mask.mask(text)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"kind": "http_error", "reason": f"http_{status}", "rule": f"http_{status}:" + (",".join(sorted(set(markers))) or "no_markers"), "part": "response", "status": status,
+            "headers": safe_headers(headers), "markers": sorted(set(markers)), "retry_after_s": retry_after_seconds(headers), "body_len": len(html.encode("utf-8", "replace")), "page_chars": len(html),
+            "forum_markers": d["forum_markers"], "excerpt": _clean(" ".join(str(text).split()))[:160], "sha256": hashlib.sha256(html.encode("utf-8", "replace")).hexdigest(),
+            "path": _clean(urlparse(obs.get("final_url") or obs.get("url") or "").path)[:200], "ledger_id": obs.get("ledger_id"), "subresources": obs.get("subresources")}
+
+
 def _safe_explain(html, reason, obs):
     """explain() can never hide a block (audit H1/M1): any error inside it gives a minimal record."""
     try:
@@ -198,6 +282,11 @@ class BlockDetector:
                 return {"blocked": True, "reason": f"frequent_http_{status}"}
         else:
             self._streak = 0
+        hm = header_markers(obs.get("headers"), status)       # D-111: a challenge / exhausted-rate-limit HEADER on an error response is a block, whatever the body says
+        if hm:
+            ev = _safe_explain(html, "challenge_or_block_page", obs)
+            ev["rule"], ev["part"] = hm[0], "headers"
+            return {"blocked": True, "reason": "challenge_or_block_page" if hm[0] == "header:cf-mitigated" else "rate_limit_headers", "evidence": ev}
         captcha, parts, marker, _forum_page = _scan(html)
         if captcha:
             return {"blocked": True, "reason": "captcha_or_human_check", "evidence": _safe_explain(html, "captcha_or_human_check", obs)}
@@ -266,7 +355,7 @@ _EVIDENCE_COUNTER = _it.count(1)
 SAVE_HTML_ENV = "DARKWATCH_BLOCK_SAVE_HTML"      # the OWNER sets this to 1 to also keep the page itself (it may contain thread text); off by default
 
 
-def write_evidence(evidence, html, *, data_dir=None, stamp=None):
+def write_evidence(evidence, html, *, data_dir=None, stamp=None, tag=""):
     """D-107: data/block_evidence/<time>-<id>.json (directory 0700, file 0600, gitignored): the matched rule, part, a short excerpt and page facts - never the page. The page itself
     only when DARKWATCH_BLOCK_SAVE_HTML=1. Returns the file name or None (never raises: a failing evidence write must not hide the block)."""
     import itertools
@@ -277,7 +366,7 @@ def write_evidence(evidence, html, *, data_dir=None, stamp=None):
         base = (config.DATA_DIR if data_dir is None else Path(data_dir)) / EVIDENCE_DIR
         base.mkdir(parents=True, exist_ok=True)
         os.chmod(base, 0o700)
-        name = f"{(stamp or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))}-{os.getpid()}-{next(_EVIDENCE_COUNTER)}-{secrets.token_hex(3)}"
+        name = f"{(stamp or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))}{('-' + tag) if tag else ''}-{os.getpid()}-{next(_EVIDENCE_COUNTER)}-{secrets.token_hex(3)}"
         record = {**{k: v for k, v in evidence.items() if not k.startswith("_")}, "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                   "full_html_saved": bool(html) and os.environ.get(SAVE_HTML_ENV, "") == "1"}
         fd = os.open(base / f"{name}.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

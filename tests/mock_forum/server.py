@@ -119,6 +119,16 @@ def create_app(username="mockuser", credential="mock-credential-1"):
             return make_response("<h1>Forbidden</h1>", 403)
         if mode == "429":
             return make_response("<h1>Slow down</h1>", 429)
+        if mode in ("503_plain", "503_cfmitigated", "503_challenge_body", "429_retry_after"):      # D-111: error answers with headers (incl. a cookie that must never reach the evidence)
+            from tests.mock_forum.page_types import themed
+            headers = {"Server": "mock-edge", "Retry-After": "120", "CF-Ray": "abc123-FRA", "Set-Cookie": "secretcookie=SECRETVALUE; Path=/", "Location-Hint": "x"}
+            if mode == "503_cfmitigated":
+                headers["cf-mitigated"] = "challenge"
+            if mode == "503_challenge_body":
+                return make_response("<html><head><title>Just a moment...</title></head><body>Checking your browser before accessing</body></html>", 503, headers)
+            if mode == "429_retry_after":
+                return make_response(themed("Slow down", "Please slow down."), 429, headers)
+            return make_response(themed("Unavailable", "The service is temporarily unavailable. Contact victim@example.com"), 503, headers)
         if mode == "cloudflare":
             return make_response("<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>", 503)
         return None
