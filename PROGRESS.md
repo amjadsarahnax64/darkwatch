@@ -728,3 +728,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: block/analysis/watch/session/safety tests 163 passed
 - Decisions: D-107
 - Next: final gate
+
+## [2026-10-26 05:06] Phase 13 -- D-109 audit fixes + report saved
+- What: D-109 audit fixes + report saved
+- Files: core/ tests/ docs/ DECISIONS_LOCAL.md RESUME.md evidence/
+- Tests: priority/analysis/watch/session tests passed
+- Decisions: D-109
+- Next: final gate

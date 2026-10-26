@@ -169,6 +169,8 @@ def test_a_palestinian_result_in_analysis_only_mode_still_writes_the_alert_and_t
     assert palestine_notify.pending_ids(conn) == [1, 2] and sent == [] and attempts == []              # only the push is deferred; nothing was sent, no network
     # the missed push, once the flag is cleared and analysis-only mode is off
     analysis_mode.disable()
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp) == [] and sent == []                 # BLOCKED.flag still there: no push (audit L7)
+    (tmp / "BLOCKED.flag").unlink()
     assert palestine_notify.renotify_pending(conn, data_dir=tmp, apply=False) == [(1, "would_send"), (2, "would_send")] and sent == []      # dry run
     assert palestine_notify.renotify_pending(conn, data_dir=tmp) == [(1, "sent"), (2, "sent")] and len(sent) == 2
     assert palestine_notify.pending_ids(conn) == [] and palestine_notify.renotify_pending(conn, data_dir=tmp) == [] and len(sent) == 2       # once only
@@ -184,6 +186,7 @@ def test_renotify_does_nothing_while_analysis_only_is_on_and_respects_the_caps(w
     leak_analyzer.run_preliminary(conn, [], call=palestinian, data_dir=tmp)
     assert palestine_notify.renotify_pending(conn, data_dir=tmp) == [] and sent == []              # still on: nothing goes out
     analysis_mode.disable()
+    (tmp / "BLOCKED.flag").unlink()
     monkeypatch.setattr(config, "DISCORD_PALESTINE_MAX_PER_HOUR", 1)
     out = palestine_notify.renotify_pending(conn, data_dir=tmp)
     assert [r for _, r in out] == ["sent", "suppressed"] and len(sent) == 1                       # the usual hourly cap applies; the second is counted as suppressed, not lost silently

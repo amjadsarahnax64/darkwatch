@@ -6,7 +6,7 @@
 * The text carries ids and numbers only (leak id, score, origin, dashboard path): never a title, a company, a link or any leak content.
 * Best effort: never raises, never stops the pipeline; a failed send is retried by the next pass over the same leak.
 """
-from core import analysis_mode, checkpoints, config, discord_notify, request_budget
+from core import analysis_mode, block_detector, checkpoints, config, discord_notify, request_budget
 
 NOTIFY = None  # None = Discord (core.discord_notify.send_alert); tests replace it so no test can reach the network
 
@@ -59,6 +59,10 @@ def renotify_pending(conn, *, data_dir=None, apply=True):
     Same policy as always (one compact message per critical leak, hourly / daily caps, ids and numbers only). Does nothing while analysis-only mode is on."""
     out = []
     if analysis_mode.is_on():
+        return out
+    try:
+        block_detector.guard_all_flags(data_dir)       # audit L7: no push while BLOCKED.flag / a KILL flag exists (the owner clears it first)
+    except block_detector.BlockedError:
         return out
     for lid in pending_ids(conn):
         leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (lid,)).fetchone()

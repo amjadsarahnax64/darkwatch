@@ -57,7 +57,7 @@ def test_later_cycles_store_only_new_threads_and_never_the_seen_ones(env):
     fake.calls.clear()
     fake.pages = [[22, 21] + list(range(20, 0, -1))]                                         # two threads arrived on top
     summary = cycle_for(env, fake, max_leaks=10)(lambda: None)                              # a fresh cycle function = what a restart gives
-    assert threads_fetched(fake) == ["t-21", "t-22"] and summary["live_new"] == 2 and summary["session_leaks_stored"] == 2
+    assert threads_fetched(fake) == ["t-22", "t-21"] and summary["live_new"] == 2 and summary["session_leaks_stored"] == 2      # best first (equal ranks: page order, newest first)
     assert conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0] == 2
     fake.calls.clear()
     summary = cycle_for(env, fake, max_leaks=10)(lambda: None)                              # nothing new: one list page, no thread

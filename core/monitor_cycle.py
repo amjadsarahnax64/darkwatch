@@ -3,7 +3,7 @@ that only uses what is left of the read budget (live always goes first and keeps
 import json
 import logging
 
-from core import backfill, checkpoints, config, live_monitor, request_budget, site_guard
+from core import backfill, checkpoints, config, live_monitor, palestine_notify, request_budget, site_guard
 
 
 WATCH_MAX_FETCH_ATTEMPTS = 3      # a new thread whose fetch keeps failing is tried this many times, then given up (it stays visible in the log of errors)
@@ -60,6 +60,10 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
         if ensure_session is not None:
             guard()
             ensure_session()
+        try:
+            palestine_notify.renotify_pending(conn, data_dir=data_dir)      # D-109 audit M4: pushes deferred by analysis-only mode go out at the start of ANY cycle (also a quiet one)
+        except Exception:  # noqa: BLE001 - never stops the cycle
+            pass
         if session:
             # D-083 SUPERVISED SESSION: like the pilot (newest page(s) only, no walk back, no backfill, no replies) but with the owner's limits of THIS session:
             # `session` = {max_leaks, max_pages, baseline}; the count comes from the database (a kill -9 can never give the session more than max_leaks).

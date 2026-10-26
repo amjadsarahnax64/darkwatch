@@ -61,6 +61,7 @@ class CycleResult:
     list_boundary_crossed: bool = False                       # D-109: the last row of the last list page read was still unseen and recent (more new rows than the pages we read)
     auto_pages: int = 0                                       # D-109: automatic extra list pages read this cycle (0 or 1)
     ranked_down: int = 0                                      # D-109: candidates that show a spam signal (ranked down, still fetched when slots remain)
+    abnormal_stopped: str = ""                                # D-109: the cycle stopped reading threads after ABNORMAL_PAGES_PER_CYCLE abnormal pages
     stage1_stopped: str = ""                                  # D-107: stage 1 ended early at the first abnormal page ("t-123: ValueError")
     unfetched: list = field(default_factory=list)             # rows of the stage 1 plan not tried because it stopped
     catchup_overflow: list = field(default_factory=list)   # D-105: eligible rows beyond the stage 1 cap: NOT marked seen, stage 2 picks them up (3 per cycle)
@@ -162,12 +163,12 @@ def mark_stale_runs(conn):
         return 0
 
 
-def _fetch_store(conn, site_id, rows, thread_source, guard, result, run_id, *, on_stored=None, on_attempt=None, pause=None, stop_on_error=False):
+def _fetch_store(conn, site_id, rows, thread_source, guard, result, run_id, *, on_stored=None, on_attempt=None, pause=None, stop_on_error=False, abnormal_limit=None):
     """Fetch and store the given rows (one by one, a bad thread never stops the rest). Returns the new leak ids; fills result.stored / duplicates / errors.
     D-107: `on_stored(leak_id, row)` runs RIGHT AFTER each successful store (so a stop in the middle of the loop loses nothing); `on_attempt(done, row, ok)` after every attempt;
     `pause()` between two fetches (catch-up pacing); `stop_on_error`: the first non-fatal failure (bad / abnormal page, HTTP error, parse error) ends the loop and the rows not tried yet
     are returned in result.unfetched."""
-    new_ids = []
+    new_ids, abnormal = [], 0
     for n, row in enumerate(rows):
         if n and pause is not None:
             pause()
@@ -184,6 +185,12 @@ def _fetch_store(conn, site_id, rows, thread_source, guard, result, run_id, *, o
             result.errors.append((row.source_post_id, type(exc).__name__))
             if on_attempt is not None:
                 on_attempt(n + 1, row, False)
+            if abnormal_limit and type(exc).__name__ == "AbnormalPage":      # D-109 audit M3: a site that answers with abnormal pages (CDN outage, degraded markup) must not be read to the end
+                abnormal += 1
+                if abnormal >= abnormal_limit:
+                    result.abnormal_stopped = f"{abnormal} abnormal pages in one cycle"
+                    result.unfetched = [r.source_post_id for r in rows[n + 1:]]
+                    break
             if stop_on_error:
                 result.stage1_stopped = f"{row.source_post_id}: {type(exc).__name__}"
                 result.unfetched = [r.source_post_id for r in rows[n + 1:]]
@@ -415,11 +422,12 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
 
     report = {}
     if fixed_pages:      # D-105/D-109 (watch): read exactly `fixed_pages` list pages EVERY cycle, THEN judge the rows together (so the ranking sees all of them)
-        pages_read, all_rows, seen_here = 0, [], set()
+        pages_read, all_rows, seen_here, last_page_had_rows = 0, [], set(), True
         for n in range(1, int(fixed_pages) + 1):
             items = fetch_rows(n)
             result.fetched_pages += 1
             pages_read += 1
+            last_page_had_rows = bool(items)
             if not items:
                 break
             for item in items:
@@ -427,7 +435,7 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
                     seen_here.add(item.source_post_id)
                     all_rows.append(item)
         last = all_rows[-1] if all_rows else None
-        crossed = bool(last is not None and pages_read == int(fixed_pages) and classify(last.source_post_id) != "known" and is_recent(last, age_limit, now))
+        crossed = bool(last is not None and last_page_had_rows and pages_read == int(fixed_pages) and classify(last.source_post_id) != "known" and is_recent(last, age_limit, now))
         result.list_boundary_crossed = crossed
         if crossed and int(fixed_pages) >= 2 and pages_read < config.WATCH_AUTO_PAGES_CEILING:     # D-109: the page boundary was crossed (more new rows than we read): ONE automatic extra list page
             items = fetch_rows(pages_read + 1)
@@ -470,9 +478,11 @@ def _run_cycle(conn, site_id, list_source, thread_source, *, max_new=None, max_p
     result.stage2_ids = sorted(stage2)
     result.overflow_deferred = sorted(deferred)
     # normal: oldest first, so ids are stored in publication order; pilot: the NEWEST ones (rows are newest first), then oldest of those first
-    todo = list(reversed(rows[:max_new])) if newest_first else list(reversed(rows))
+    # normal: oldest first, so ids are stored in publication order; pilot: the NEWEST ones, then oldest of those first; WATCH (D-109): the rows are already ranked best first and are fetched best first (a stop mid-way loses the least valuable)
+    todo = list(rows[:max_new]) if stage2_max else (list(reversed(rows[:max_new])) if newest_first else list(reversed(rows)))
     result.deferred = max(0, len(rows) - max_new)
-    new_ids = _fetch_store(conn, site_id, (todo if newest_first else todo[:max_new]), thread_source, guard, result, run_id)
+    new_ids = _fetch_store(conn, site_id, (todo if newest_first else todo[:max_new]), thread_source, guard, result, run_id,
+                           abnormal_limit=config.ABNORMAL_PAGES_PER_CYCLE if stage2_max else None)
     if todo and result.errors and result.stored == 0 and result.duplicates == 0:
         raise RuntimeError(f"every thread fetch failed ({len(result.errors)} of {len(todo)}): site error / markup change")  # L5-02
     unanalysed = conn.execute("SELECT 1 FROM leaks l WHERE NOT EXISTS (SELECT 1 FROM leak_analysis a WHERE a.leak_id = l.id AND a.pass_type = 'preliminary') LIMIT 1").fetchone()

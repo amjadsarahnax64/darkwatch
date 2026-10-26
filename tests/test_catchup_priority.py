@@ -347,3 +347,111 @@ def test_the_plan_states_priority_auto_page_abnormal_page_and_the_extra_worst_ca
     assert "automatic extra list page: off for this plan" in one and "REPORTED as list_boundary_crossed" in one
     ns.pages = 3
     assert "automatic extra list page: off" in run_session.plan_text(ns, "s1", 0)
+
+
+# ---------------------------------------------------------------- audit D-109 follow-ups
+def test_live_rows_are_fetched_best_ranked_first_not_last(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = Site([[300, 299, 298] + filler()], {300: dict(age=0.1, replies=0, views=10, title="MAKE 400$ IN 20 MINUTES"), 299: dict(age=0.1, replies=1, views=50, title="plain"),
+                                                298: dict(age=0.1, prefix="DATABASE", replies=2, views=200, title="labelled leak")})
+    cyc(env, fake)(lambda: None)                                                      # baseline marks the page seen
+    fake.calls.clear()
+    fake.pages = [[310, 309, 308, 300, 299, 298] + filler()]
+    fake.attrs.update({310: dict(age=0.05, replies=0, views=5, title="free robux"), 309: dict(age=0.05, replies=3, views=90, title="plain news"),
+                       308: dict(age=0.05, prefix="DATABASE", replies=1, views=60, title="new labelled leak")})
+    cyc(env, fake)(lambda: None)
+    assert fetched(fake) == ["t-308", "t-309", "t-310"]                               # labelled first, spam-looking last; a stop after the first read still has the best one
+
+
+def _crossing(env, last_attrs, store_last=False, seen_last=False, empty_page_2=False, pages=2):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    p1 = list(range(300, 280, -1))
+    p2 = [] if empty_page_2 else list(range(200, 181, -1)) + [270]
+    fake = Site([p1, p2, [260] + filler(5, 150)][:max(pages, 2)] if pages >= 2 else [p2 or p1], {i: dict(age=400) for i in p1 + p2} | {270: last_attrs, 260: dict(age=0.3)})
+    known = [f"t-{i}" for i in p1 + p2 if i != 270 or seen_last]
+    checkpoints.set(conn, "watch_seen:w1", json.dumps(known))
+    checkpoints.set(conn, "watch_max_tid:w1", "300")
+    if store_last:
+        store(conn, site, 270)
+    return fake
+
+
+@pytest.mark.parametrize("name,kwargs,extra_expected", [
+    ("unseen_recent_last_row", dict(last_attrs=dict(age=0.5)), True),
+    ("last_row_old", dict(last_attrs=dict(age=400)), False),
+    ("last_row_without_a_date", dict(last_attrs=dict(age=None)), False),
+    ("last_row_already_seen", dict(last_attrs=dict(age=0.5), seen_last=True), False),
+    ("last_row_already_stored", dict(last_attrs=dict(age=0.5), store_last=True), False),
+    ("page_2_is_empty", dict(last_attrs=dict(age=0.5), empty_page_2=True), False),
+])
+def test_the_extra_list_page_condition_one_by_one(env, name, kwargs, extra_expected):
+    fake = _crossing(env, **kwargs)
+    out = cyc(env, fake, pages=2)(lambda: None)
+    pages_read = [c[1] for c in fake.calls if c[0] == "list"]
+    assert (pages_read == [1, 2, 3]) is extra_expected, (name, pages_read)
+    assert out["auto_pages"] == (1 if extra_expected else 0)
+
+
+def test_the_older_account_wins_a_tie_and_an_unknown_account_comes_last_in_stage_1(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    attrs = {i: dict(age=1, replies=2, views=100, title=f"same level {i}") for i in (140, 139, 138)}
+    attrs[140]["author_id"], attrs[139]["author_id"], attrs[138]["author_id"] = 111000, 100500, None
+    fake = Site([[140, 139, 138] + filler()], attrs)
+    cyc(env, fake, catchup=3)(lambda: None)
+    assert fetched(fake) == ["t-139", "t-140", "t-138"]
+
+
+def test_more_than_two_abnormal_pages_in_one_cycle_end_the_reading_of_the_cycle(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    ids = [310, 309, 308, 307, 306]
+    fake = Site([ids + filler()], {i: dict(age=0.1, replies=1, views=60, title=f"thread {i}") for i in ids})
+    cyc(env, fake)(lambda: None)                                                          # baseline
+    fake.calls.clear()
+    fake.pages = [[320 + k for k in range(5, 0, -1)] + ids + filler()]
+    fake.attrs.update({320 + k: dict(age=0.05, replies=1, views=60, title=f"newer {k}") for k in range(1, 6)})
+
+    class AbnormalPage(ValueError):
+        pass
+
+    def broken(row):
+        fake.calls.append(("thread", row.source_post_id))
+        raise AbnormalPage("no_assets")
+    conn2, site2, tmp2 = env
+    from core import live_monitor as lm
+    result = lm.CycleResult()
+    lm._fetch_store(conn2, site2, [ThreadRow(f"t-{i}", str(i), "u", "t") for i in range(330, 325, -1)], broken, lambda: None, result, None, abnormal_limit=config.ABNORMAL_PAGES_PER_CYCLE)
+    assert [c[1] for c in fake.calls if c[0] == "thread"] == ["t-330", "t-329"] and result.abnormal_stopped.startswith("2 abnormal pages") and len(result.unfetched) == 3
+
+
+def test_pushes_deferred_by_analysis_only_mode_go_out_at_the_start_of_a_quiet_cycle_too(env, monkeypatch):
+    from core import analysis_mode, palestine_notify
+    conn, site, tmp = env
+    store(conn, site, 100)
+    leak_id = conn.execute("SELECT id FROM leaks LIMIT 1").fetchone()[0]
+    conn.execute("INSERT INTO alerts (leak_id, alert_type, severity, message, created_at, acknowledged) VALUES (?, 'palestine_leak', 'critical', 'm', datetime('now'), 0)", (leak_id,))
+    conn.commit()
+    checkpoints.set(conn, f"discord_pending:{leak_id}", "analysis_only")
+    sent = []
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda msg: sent.append(msg) or True)
+    fake = Site([list(range(300, 280, -1))])
+    cyc(env, fake)(lambda: None)                                                          # a quiet baseline cycle: no new leak, no analysis, still the push goes out
+    assert len(sent) == 1 and palestine_notify.pending_ids(conn) == []
+    assert not analysis_mode.is_on()
+
+
+def test_a_pending_push_whose_alert_is_gone_or_not_critical_is_dropped_not_sent(env, monkeypatch):
+    from core import palestine_notify
+    conn, site, tmp = env
+    store(conn, site, 100)
+    leak_id = conn.execute("SELECT id FROM leaks LIMIT 1").fetchone()[0]
+    conn.execute("INSERT INTO alerts (leak_id, alert_type, severity, message, created_at, acknowledged) VALUES (?, 'palestine_leak', 'normal', 'm', datetime('now'), 0)", (leak_id,))
+    conn.commit()
+    checkpoints.set(conn, f"discord_pending:{leak_id}", "analysis_only")
+    sent = []
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda msg: sent.append(msg) or True)
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp) == [(leak_id, "gone")] and sent == []
+    assert palestine_notify.pending_ids(conn) == []

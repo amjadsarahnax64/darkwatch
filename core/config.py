@@ -154,6 +154,7 @@ WATCH_STAGE2_MAX_PER_CYCLE = 3
 # D-109: a thread page that PARSES but looks abnormal is not stored and stops stage 1 (a stop, not a block): no css/js at all although this process has already seen pages with assets,
 # or no title. ABNORMAL_ASSET_BASELINE_MIN = how many sub-resources a page of this process must have shown before "zero sub-resources" counts as abnormal (the mock never does).
 ABNORMAL_ASSET_BASELINE_MIN = 3
+ABNORMAL_PAGES_PER_CYCLE = 2     # a watch cycle stops reading threads after this many abnormal pages (a site-wide degradation must not be read to the end)
 # D-109 catch-up PRIORITY (never exclusion): labelled leak threads first. Prefix labels counted as leak threads (compared upper-case):
 WATCH_LEAK_PREFIXES = ("DATABASE", "DOCUMENTS")
 WATCH_SPAM_MAX_VIEWS = 60       # an unlabelled thread with 0 replies and at most this many views is ranked down (still fetched when slots remain)
