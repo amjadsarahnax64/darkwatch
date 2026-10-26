@@ -714,3 +714,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: catchup/watch/session/dates tests 123+ passed
 - Decisions: D-105
 - Next: final gate
+
+## [2026-10-26 02:59] Phase 13 -- Block stop analysis (no code change): evidence/block_stop_2026-10-26.m
+- What: Block stop analysis (no code change): evidence/block_stop_2026-10-26.md, D-106
+- Files: evidence/block_stop_2026-10-26.md DECISIONS_LOCAL.md RESUME.md
+- Tests: no code changed, no tests run (owner: only if code changes)
+- Decisions: D-106
+- Next: owner decides fixes and the flag
