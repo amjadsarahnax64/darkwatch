@@ -770,3 +770,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: maintenance/http/block/session tests pass
 - Decisions: D-113
 - Next: auditor, then gates
+
+## [2026-10-26 21:32] Phase 13 -- D-113 audit fixes M1/M2/M3 + tests
+- What: D-113 audit fixes M1/M2/M3 + tests
+- Files: core/block_detector.py adapters/darkforums/auth.py tests/test_site_maintenance.py evidence/*
+- Tests: 69 related tests passed; full gate pending
+- Decisions: D-113 follow-up
+- Next: full suite + both gates, then STOP
