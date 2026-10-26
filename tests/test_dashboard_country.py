@@ -20,7 +20,7 @@ def world(tmp_path_factory):
     site = dedup.ensure_site(c)
     ids = {}
     cases = (("peru", "not_applicable", json.dumps(["Peru", "Argentina"])), ("pal", "palestine", json.dumps([])), ("xss", "ambiguous", json.dumps(["<script>alert(1)</script>"])),
-             ("none", "israel_only", None), ("noanalysis", None, None))
+             ("none", "israel_only", None), ("noanalysis", None, None), ("pii", "not_applicable", json.dumps(["mail victim@example.com"])))
     for n, (name, geo_label, countries) in enumerate(cases):
         c.execute("INSERT INTO raw_leaks (source_post_id, title_raw) VALUES (?, ?)", (f"t-{n}", name))
         raw_id = c.execute("SELECT id FROM raw_leaks WHERE source_post_id = ?", (f"t-{n}",)).fetchone()[0]
@@ -94,3 +94,26 @@ def test_the_detail_page_shows_the_country_on_its_own_row_and_the_relevance_labe
     assert "Peru" not in cells["companies / data types"].get_text()                                    # the country moved out of the companies row
     soup = BeautifulSoup(get(dash, f"/leaks/{ids['none']}"), "html.parser")
     assert [tr for tr in soup.find_all("tr") if tr.find_all("td") and tr.find_all("td")[0].get_text(strip=True) == "Victim country"][0].find_all("td")[1].get_text(strip=True) == "-"
+
+
+def test_personal_data_in_a_country_value_is_masked_like_every_other_analysis_text(dash, world):
+    _, _, ids = world
+    page = get(dash, "/leaks")
+    assert "victim@example.com" not in page and "v***@e***.com" in page
+    assert "victim@example.com" not in get(dash, f"/leaks/{ids['pii']}")
+
+
+def test_the_latest_analysis_decides_the_country_and_the_header_tooltip_exists(dash, world):
+    import sqlite3
+    path, _, ids = world
+    c = sqlite3.connect(path)
+    c.execute("INSERT INTO leak_analysis (leak_id, pass_type, category, severity_score, geo_classification, palestine_confidence, israel_signal_flag, summary, countries, analyzed_at) "
+              "VALUES (?, 'full', 'data_leak', 5, 'not_applicable', 0.1, 0, 's', ?, '2026-02-01 00:00:00')", (ids["none"], json.dumps(["Chile"])))
+    c.commit()
+    c.close()
+    soup = BeautifulSoup(get(dash, "/leaks"), "html.parser")
+    names = [th.get_text(strip=True) for th in soup.find_all("th")]
+    rows = {tr.find_all("td")[1].get_text(strip=True): [td.get_text(strip=True) for td in tr.find_all("td")] for tr in soup.find_all("tr")[1:] if len(tr.find_all("td")) > 5}
+    assert rows["leak none"][names.index("Victim country")] == "Chile"                  # the newer 'full' analysis wins over the older NULL one
+    th = [t for t in soup.find_all("th") if t.get_text(strip=True) == "Victim country"][0]
+    assert "country" in th["title"] and "victim" in th["title"]

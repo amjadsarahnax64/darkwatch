@@ -25,7 +25,7 @@
 <tr><td>summary</td><td dir="auto">{{ pii(a.summary) }}</td></tr>
 <tr><td>reasoning</td><td dir="auto">{{ pii(a.palestine_reasoning) }}</td></tr>
 <tr><td>evidence (quote)</td><td dir="auto">{{ pii(a.evidence) }}</td></tr>
-<tr><td title="The country (or countries) of the victim named by the analysis; '-' = not named">Victim country</td><td dir="auto">{{ countries_text(a.countries) }}</td></tr>
+<tr><td title="The country (or countries) of the victim named by the analysis; '-' = not named">Victim country</td><td dir="auto">{{ pii(countries_text(a.countries)) }}</td></tr>
 <tr><td>companies / data types</td><td dir="auto">{{ pii(a.companies_mentioned) }} / {{ pii(a.data_types) }}</td></tr>
 <tr><td>watchlist matches</td><td dir="auto">{{ a.matched_watchlist_terms }}</td></tr></table>
 {% else %}<p class="muted">Not analysed yet.</p>{% endfor %}

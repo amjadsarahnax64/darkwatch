@@ -105,3 +105,38 @@ def test_only_palestine_critical_goes_to_discord_the_policy_module_has_no_other_
     import pathlib
     text = (pathlib.Path(config.ROOT) / "core" / "palestine_notify.py").read_text()
     assert text.count("NOTIFY or discord_notify.send_alert") == 1
+
+
+# ---------------------------------------------------------------- audit D-110: failed sends are retried, order is kept, a locked budget cannot cause a second send
+def test_a_failed_first_send_is_queued_and_retried_by_a_later_cycle(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda m: False)                 # Discord is down
+    palestine_pipeline.raise_alert(conn, leak(conn, 1), 9, data_dir=tmp_path)
+    assert palestine_notify.pending_ids(conn) == [1]
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp_path) == [(1, "failed")] and palestine_notify.pending_ids(conn) == [1]     # still down: waits
+    monkeypatch.setattr(palestine_notify, "NOTIFY", lambda m: SENT.append(m) or True)
+    assert palestine_notify.renotify_pending(conn, data_dir=tmp_path) == [(1, "sent")] and len(SENT) == 1
+    assert conn.execute("SELECT value FROM checkpoints WHERE key = 'discord_pending:1'").fetchone()[0] == "done:sent"
+
+
+def test_a_new_critical_leak_does_not_jump_ahead_of_older_waiting_pushes(conn, tmp_path, monkeypatch):
+    cap = config.DISCORD_PALESTINE_MAX_PER_HOUR
+    for i in range(1, cap + 2):
+        palestine_pipeline.raise_alert(conn, leak(conn, i), 9, data_dir=tmp_path)           # leak cap+1 waits
+    assert palestine_notify.pending_ids(conn) == [cap + 1]
+    import sqlite3
+    budget = sqlite3.connect(tmp_path / "request_budget.db")
+    budget.execute("UPDATE request_log SET ts = ts - 3700 WHERE kind = 'discord_palestine'")      # the window has room again
+    budget.commit()
+    budget.close()
+    SENT.clear()
+    palestine_pipeline.raise_alert(conn, leak(conn, cap + 2), 9, data_dir=tmp_path)         # a NEWER critical leak arrives first: the older waiting one goes out before it
+    assert [m for m in SENT if f"leak={cap + 1} " in m + " "] and "leak=%d" % (cap + 1) in SENT[0] and "leak=%d" % (cap + 2) in SENT[1]
+    assert palestine_notify.pending_ids(conn) == []
+
+
+def test_a_locked_budget_database_after_the_send_never_causes_a_second_send(conn, tmp_path, monkeypatch):
+    from core import request_budget
+    monkeypatch.setattr(request_budget, "charge", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("database is locked")))
+    palestine_pipeline.raise_alert(conn, leak(conn, 1), 9, data_dir=tmp_path)
+    palestine_pipeline.raise_alert(conn, leak(conn, 1), 9, data_dir=tmp_path)
+    assert len(SENT) == 1 and conn.execute("SELECT value FROM checkpoints WHERE key = 'discord_palestine:1'").fetchone()[0] == "sent"
