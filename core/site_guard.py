@@ -281,6 +281,8 @@ def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, al
         if port in protected_ports():  # L6-03: a hostile link / redirect must never reach the owner's proxies or the dashboard
             raise RealSiteRefused(f"loopback port {port} is protected (proxy / dashboard): never a request target")
         return
+    from core import analysis_mode
+    analysis_mode.refuse_site(f"a request to {host!r}")      # D-107: analysis-only mode (BLOCKED.flag ignored for local text analysis) never reaches a non-loopback host
     if gate_open(data_dir):
         # L6-02: an open gate allows the FORUM host only (exactly SITE_REAL_BASE_URL's hostname), never "every host":
         # a redirect, a tracker, a scraped link or a wrong --base-url pointing elsewhere stays refused.

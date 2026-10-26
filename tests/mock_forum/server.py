@@ -197,6 +197,10 @@ def create_app(username="mockuser", credential="mock-credential-1"):
     @app.get("/Thread-Synthetic-<tid>")
     @protected
     def real_thread(tid):
+        if state.get("thread_page_type"):          # D-107: answer with one of the page types of tests/mock_forum/page_types.py instead of a thread
+            from tests.mock_forum.page_types import PAGES
+            html, status = PAGES[state["thread_page_type"]]
+            return make_response(html, status)
         locked = tid.isdigit() and int(tid) % 5 == 0  # every 5th thread hides content until the visitor replies
         return render_thread(tid, locked=locked, revealed=locked and (request.cookies.get("mock_sid"), tid) in state["replied"], variants=state.get("variants", False))
 
@@ -308,7 +312,7 @@ def create_app(username="mockuser", credential="mock-credential-1"):
     @app.post("/__mock/control")
     def control():
         data = request.get_json(force=True)
-        for key in ("mode", "total_pages", "offset", "variants", "single_session", "break_new_sessions"):
+        for key in ("mode", "total_pages", "offset", "variants", "single_session", "break_new_sessions", "thread_page_type"):
             if key in data:
                 state[key] = data[key]
         if data.get("expire_sessions"):

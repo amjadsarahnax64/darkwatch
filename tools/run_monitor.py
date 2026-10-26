@@ -184,6 +184,12 @@ def process_new_factory(args, data_dir):
     return process_new
 
 
+def build_session_limits(args, baseline, loopback):
+    """The limits dict of a supervised session (D-107: a REAL host gets the random 8-20 s pause between stage 1 thread reads, the mock none)."""
+    return {"max_leaks": args.session_max_leaks, "max_pages": args.session_max_pages, "baseline": int(baseline), "id": args.session, "watch": bool(args.session_watch),
+            "catchup": args.session_max_catchup if args.session_watch else 0, "catchup_delay": (0, 0) if loopback else config.WATCH_CATCHUP_DELAY_S}
+
+
 def cmd_start(args):
     data_dir = Path(args.data_dir)
     if not 0 <= (args.session_max_catchup or 0) <= config.WATCH_CATCHUP_CEILING:
@@ -263,8 +269,7 @@ def cmd_start(args):
         if checkpoints.get(conn, f"watch_seen:{sid}") is not None and not args.session_watch:
             print(f"REFUSED: session {sid} was started with --watch (its seen-list exists): restart it with --session-watch, or the seen threads would be fetched as new")
             return 2
-        session_limits = {"max_leaks": args.session_max_leaks, "max_pages": args.session_max_pages, "baseline": int(baseline), "id": args.session, "watch": bool(args.session_watch),
-                          "catchup": args.session_max_catchup if args.session_watch else 0}
+        session_limits = build_session_limits(args, baseline, loopback)
     session_path = args.session_path or auth.session_path()
     probe = policy = None
     if session_limits is not None:
@@ -274,7 +279,7 @@ def cmd_start(args):
 
     def cycle(guard):
         llm_client.INTERRUPT = guard  # a hung LLM call must not delay --stop or a KILL flag (L4-07)
-        strict = block_detector.BlockMonitor(data_dir=data_dir, notify=notifier, detector=block_detector.BlockDetector(status_streak_limit=0), expiry_probe=probe)
+        strict = block_detector.BlockMonitor(data_dir=data_dir, db_path=args.db, notify=notifier, detector=block_detector.BlockDetector(status_streak_limit=0), expiry_probe=probe)
         if session_limits is None:
             auth.ensure_session(session_path, base_url=args.base_url, data_dir=data_dir, monitor=strict, notify=notifier)
         else:       # D-086: a supervised session checks the session at the boundary and renews / ends it by the owner's rules (B + C)

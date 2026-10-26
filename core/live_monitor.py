@@ -58,6 +58,8 @@ class CycleResult:
     catchup_leak_ids: list = field(default_factory=list)   # D-103 (watch stage 1): leaks stored by the baseline catch-up
     catchup_failed: list = field(default_factory=list)     # stage 1 candidates whose fetch failed (kept OUT of the seen list so they are retried)
     overflow_deferred: list = field(default_factory=list)   # D-105: overflow rows still eligible but not fetched this cycle because the stage 2 cap (3) was used up
+    stage1_stopped: str = ""                                  # D-107: stage 1 ended early at the first abnormal page ("t-123: ValueError")
+    unfetched: list = field(default_factory=list)             # rows of the stage 1 plan not tried because it stopped
     catchup_overflow: list = field(default_factory=list)   # D-105: eligible rows beyond the stage 1 cap: NOT marked seen, stage 2 picks them up (3 per cycle)
     catchup_candidates: int = 0
     catchup_undated: int = 0                                # rows above the stored maximum without a readable start date: never fetched
@@ -157,10 +159,15 @@ def mark_stale_runs(conn):
         return 0
 
 
-def _fetch_store(conn, site_id, rows, thread_source, guard, result, run_id):
-    """Fetch and store the given rows (one by one, a bad thread never stops the rest). Returns the new leak ids; fills result.stored / duplicates / errors."""
+def _fetch_store(conn, site_id, rows, thread_source, guard, result, run_id, *, on_stored=None, on_attempt=None, pause=None, stop_on_error=False):
+    """Fetch and store the given rows (one by one, a bad thread never stops the rest). Returns the new leak ids; fills result.stored / duplicates / errors.
+    D-107: `on_stored(leak_id, row)` runs RIGHT AFTER each successful store (so a stop in the middle of the loop loses nothing); `on_attempt(done, row, ok)` after every attempt;
+    `pause()` between two fetches (catch-up pacing); `stop_on_error`: the first non-fatal failure (bad / abnormal page, HTTP error, parse error) ends the loop and the rows not tried yet
+    are returned in result.unfetched."""
     new_ids = []
-    for row in rows:
+    for n, row in enumerate(rows):
+        if n and pause is not None:
+            pause()
         guard()
         try:
             data = adopt_row_identity(thread_source(row), row)
@@ -172,12 +179,22 @@ def _fetch_store(conn, site_id, rows, thread_source, guard, result, run_id):
             raise
         except Exception as exc:  # noqa: BLE001 - one bad thread never stops the cycle
             result.errors.append((row.source_post_id, type(exc).__name__))
+            if on_attempt is not None:
+                on_attempt(n + 1, row, False)
+            if stop_on_error:
+                result.stage1_stopped = f"{row.source_post_id}: {type(exc).__name__}"
+                result.unfetched = [r.source_post_id for r in rows[n + 1:]]
+                break
             continue
         if stored.status == "new":
             result.stored += 1
             new_ids.append(stored.leak_id)
+            if on_stored is not None:
+                on_stored(stored.leak_id, row)
         else:
             result.duplicates += 1
+        if on_attempt is not None:
+            on_attempt(n + 1, row, True)
     return new_ids
 
 
@@ -205,9 +222,12 @@ def run_cycle(conn, site_id, list_source, thread_source, **kw):
         raise
     finally:
         try:
+            stored_n = getattr(result, "stored", None)
+            if stored_n is None:      # D-107: the cycle ended by an exception (block, kill, budget): count the rows it REALLY stored, not NULL
+                stored_n = conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE scrape_run_id = ?", (run_id,)).fetchone()[0]
             with conn:
                 conn.execute("UPDATE scrape_runs SET finished_at = ?, leaks_found = ?, leaks_new = ?, status = ?, error_log = ? WHERE id = ?",
-                             (_now(), getattr(result, "new_found", None), getattr(result, "stored", None), status, json.dumps(note), run_id))
+                             (_now(), getattr(result, "new_found", None), stored_n, status, json.dumps(note), run_id))
         except sqlite3.Error:
             pass
 
@@ -232,7 +252,7 @@ def _list_rows(list_source, guard, pages):
 
 
 def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=lambda: None, max_ids=500, thread_source=None, process_new=None,
-              catchup_max=0, catchup_age_days=None, stored_tid_max=0, now=None, catchup_key=None, pages=1, **_ignored):
+              catchup_max=0, catchup_age_days=None, stored_tid_max=0, now=None, catchup_key=None, pages=1, stage1_key=None, catchup_delay=(0, 0), sleeper=None, rng=None, clock=None, **_ignored):
     """D-092 `--watch`, FIRST cycle: read list page(s) 1..`pages` and remember their rows as SEEN. Without catch-up nothing else happens (no thread fetched, nothing stored).
     D-103/D-105 STAGE 1 (catchup_max > 0): up to `catchup_max` rows that are NOT stored and whose start date (from the row) is within `catchup_age_days` are fetched and stored (newest start
     date first; ties by thread id) and analysed like any new thread. There is NO condition on the thread id (D-105): a recent thread with an id below the highest stored one is exactly what a
@@ -265,14 +285,37 @@ def _baseline(conn, site_id, list_source, *, run_id=None, baseline_key, guard=la
         chosen, overflow = ordered[:int(catchup_max)], ordered[int(catchup_max):]
         result.catchup_overflow = [r.source_post_id for r in overflow]
         unseen.update(result.catchup_overflow)
-        new_ids = _fetch_store(conn, site_id, list(reversed(chosen)), thread_source, guard, result, run_id)      # oldest of the chosen first: ids are stored in publication order
+        plan = list(reversed(chosen))                                      # oldest of the chosen first: ids are stored in publication order
+
+        def save_progress(done):
+            if stage1_key:
+                checkpoints.set(conn, stage1_key, json.dumps({"planned": len(plan), "done": done, "stopped": result.stage1_stopped}))
+
+        def record_stored(leak_id, row):            # D-107: the id is recorded the moment the leak is stored (a block / kill / budget stop inside the loop loses nothing)
+            if catchup_key:
+                try:
+                    prior = json.loads(checkpoints.get(conn, catchup_key) or "[]")
+                except ValueError:
+                    prior = []
+                checkpoints.set(conn, catchup_key, json.dumps(sorted(set(i for i in prior if isinstance(i, int)) | {leak_id})))
+
+        def pause():
+            lo, hi = catchup_delay
+            if hi <= 0:
+                return
+            import random as _random
+            import time as _time
+            now_fn = clock or _time.monotonic
+            end = now_fn() + (rng or _random.uniform)(lo, hi)
+            while now_fn() < end:
+                guard()          # a kill flag / stop request / time limit is honoured during the pause (0.5 s slices)
+                (sleeper or _time.sleep)(min(0.5, max(0.0, end - now_fn())))
+        save_progress(0)
+        new_ids = _fetch_store(conn, site_id, plan, thread_source, guard, result, run_id, on_stored=record_stored, on_attempt=lambda n, row, ok: save_progress(n),
+                               pause=pause, stop_on_error=True)
         result.catchup_leak_ids = list(new_ids)
-        if catchup_key and new_ids:             # recorded at once (audit L-a): a kill before the baseline ends must not turn these leaks into ones that count against --leaks
-            try:
-                prior = json.loads(checkpoints.get(conn, catchup_key) or "[]")
-            except ValueError:
-                prior = []
-            checkpoints.set(conn, catchup_key, json.dumps(sorted(set(i for i in prior if isinstance(i, int)) | set(new_ids))))
+        result.catchup_overflow = result.catchup_overflow + list(result.unfetched)      # rows not tried because stage 1 stopped stay UNSEEN for stage 2
+        unseen.update(result.unfetched)
         failed = {e[0] for e in result.errors}
         result.catchup_failed = sorted(failed)
         unseen.update(failed)

@@ -639,3 +639,14 @@ def test_a_plain_no_or_ctrl_c_keeps_the_gate_open_as_documented(tmp_path):
     site_guard.write_signed_flag(tmp_path, site_guard.SESSION_GATE_FLAG, {"session_id": "s1", "allow_relogin": 0})
     assert run_session.confirm_or_close(_args(), tmp_path, "s1", confirm=lambda a: run_session.confirmed(a, input_fn=lambda _: "no", isatty=True)) is False
     assert (tmp_path / site_guard.SESSION_GATE_FLAG).exists() and not (tmp_path / site_guard.SESSION_DONE_FLAG).exists()
+
+
+def test_run_monitor_gives_a_real_host_the_stage_1_pause_and_the_mock_none():
+    """D-107: random 8-20 s between stage 1 thread reads on a REAL host; none on loopback."""
+    import argparse
+    from tools import run_monitor
+    args = argparse.Namespace(session_max_leaks=5, session_max_pages=2, session="s1", session_watch=True, session_max_catchup=3)
+    assert run_monitor.build_session_limits(args, 15, loopback=False)["catchup_delay"] == config.WATCH_CATCHUP_DELAY_S == (8, 20)
+    assert run_monitor.build_session_limits(args, 15, loopback=True)["catchup_delay"] == (0, 0)
+    args.session_watch = False
+    assert run_monitor.build_session_limits(args, 15, loopback=False)["catchup"] == 0

@@ -23,7 +23,7 @@ from urllib.parse import urljoin, urlparse
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
-from core import block_detector, config, rate_limiter, request_budget, site_guard
+from core import analysis_mode, block_detector, config, rate_limiter, request_budget, site_guard
 from core.site_guard import RealSiteRefused
 
 log = logging.getLogger(__name__)
@@ -57,6 +57,7 @@ class BrowserSession:
         self.size_errors = []
 
     def __enter__(self):
+        analysis_mode.refuse_site("a browser session")      # D-107
         self._pw = sync_playwright().start()
         # L6-01: WebRTC sends UDP (STUN/ICE) straight from the browser process, past context.route; both measures are applied
         self._browser = self._pw.chromium.launch(headless=self.headless, args=["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
@@ -137,6 +138,7 @@ def _log_tripwire(state, reason, data_dir):
 
 def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
     state = {"sub": 0, "aborted": 0, "main": 0, "logged": set()}     # one document = one fetch_page = one handler
+    session.route_state = state                                           # D-107: the block evidence reports how many sub-resources the page loaded
 
     def handler(route):
         request = route.request
@@ -166,6 +168,8 @@ def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
                     return
             rtype = "document" if main else ("subdocument" if request.resource_type == "document" else request.resource_type)
             rid = site_guard.note_real_request(url, data_dir, method, "sample capture" if sample_mode else "page read", rtype)
+            if main:
+                session.main_rid = rid                                    # D-107: the ledger id of the (last) main document, for the block evidence
             headers = {**request.headers, "accept-encoding": "identity"}  # no compression: the size on the wire is the real size
             response = route.fetch(max_redirects=0, headers=headers, timeout=NAV_TIMEOUT_MS)
             site_guard.note_real_response(data_dir, rid, response.status)
@@ -227,6 +231,7 @@ def guard_session(session, data_dir=None, sample_mode=False, allow_login_post=Fa
 
 def _post_with_hops(session, url, data, data_dir, sample_mode, allow_login_post, write_ok=False):
     """POST through the API context; follow redirects manually, re-checking every hop."""
+    analysis_mode.refuse_site("a fetch")        # D-107
     hops, method, current, form = [], "POST", url, data
     for _ in range(MAX_REDIRECT_HOPS + 1):
         site_guard.check_url_allowed(current, method, data_dir=data_dir, sample_mode=sample_mode,
@@ -327,6 +332,7 @@ class NotAnImage(RuntimeError):
 def fetch_image_bytes(url, *, session=None, session_path=None, data_dir=None, monitor=None, headless=True, logged_in=True):
     """GET one image through the same safety chain as a page (flags, site guard, limiter + budget, block detector, size cap).
     Returns (bytes, extension). Only png/jpeg/gif/webp up to MAX_IMAGE_BYTES; anything else raises NotAnImage / HttpStatusError."""
+    analysis_mode.refuse_site("a fetch")        # D-107
     block_detector.guard_all_flags(data_dir)
     site_guard.check_url_allowed(url, "GET", data_dir=data_dir)
     if site_guard.active_session() and not site_guard.is_loopback_host(urlparse(url).hostname):
@@ -369,6 +375,7 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
     kind: 'read' (2-5 s spacing) or 'reply' (5-15 s). Raises BlockedError on a block,
     RealSiteRefused when the guard refuses a host, SwitchOff for a reply while the switch is off.
     """
+    analysis_mode.refuse_site("fetch_page")        # D-107: analysis-only mode never fetches, not even from the mock
     method = method.upper()
     block_detector.guard_all_flags(data_dir)
     site_guard.check_url_allowed(url, method, data_dir=data_dir, sample_mode=sample_mode,
@@ -420,7 +427,8 @@ def fetch_page(url, *, kind="read", method="GET", data=None, session=None, sessi
         else:
             raise ValueError(f"unsupported method {method}")
         monitor.check({"status": result.status, "url": url, "final_url": result.final_url,
-                       "html": result.html, "logged_in": logged_in})
+                       "html": result.html, "logged_in": logged_in, "ledger_id": getattr(session, "main_rid", None),
+                       "subresources": (getattr(session, "route_state", None) or {}).get("sub")})
         return result
     except PlaywrightError as exc:
         raise SiteRequestError(_safe_error_text(exc)) from None  # L2-10: the browser's call log contains the request headers (cookies)

@@ -42,7 +42,7 @@ def _interrupt(sensitive=True):
     if INTERRUPT is not None:
         INTERRUPT()
     if sensitive:  # synthetic text (model comparisons, tests) is not stopped by a flag; real leak text always is
-        block_detector.guard_all_flags(None)
+        block_detector.guard_analysis_flags(None)
 
 
 def _call_interruptible(transport, args, deadline, sensitive=True):

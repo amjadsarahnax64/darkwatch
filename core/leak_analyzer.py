@@ -410,7 +410,7 @@ def reanalyze_degraded(conn, entries=None, *, limit=None, call=None, data_dir=No
     result, outages = BatchResult(), 0
     rows = degraded_rows(conn)[: int(limit)] if limit else degraded_rows(conn)
     for old in rows:
-        block_detector.guard_all_flags(data_dir)
+        block_detector.guard_analysis_flags(data_dir)
         leak = conn.execute("SELECT * FROM leaks WHERE id = ?", (old["leak_id"],)).fetchone()
         if leak is None:
             continue
@@ -459,7 +459,7 @@ def run_preliminary(conn, entries=None, *, limit=None, call=None, model=None, da
     result, outages = BatchResult(), 0
     result.gave_up = sorted(given_up)
     for leak in rows:
-        block_detector.guard_all_flags(data_dir)  # L6-15: BLOCKED.flag / any KILL_*.flag stops the batch before the next leak text is sent
+        block_detector.guard_analysis_flags(data_dir)  # L6-15: BLOCKED.flag / any KILL_*.flag stops the batch before the next leak text is sent
         if leak["id"] in given_up:
             continue
         try:
@@ -501,7 +501,7 @@ def run_full(conn, entries=None, *, limit=None, call=None, model=None, data_dir=
     result, outages = BatchResult(), 0
     result.gave_up = sorted(given_up)
     for leak in rows:
-        block_detector.guard_all_flags(data_dir)  # L6-15: BLOCKED.flag / any KILL_*.flag stops the batch before the next leak text is sent
+        block_detector.guard_analysis_flags(data_dir)  # L6-15: BLOCKED.flag / any KILL_*.flag stops the batch before the next leak text is sent
         if leak["id"] in given_up:
             continue
         try:

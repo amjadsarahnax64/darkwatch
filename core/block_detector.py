@@ -29,14 +29,18 @@ _WIDGET_SRC = re.compile(r"recaptcha|hcaptcha|challenges\.cloudflare\.com|/captc
 _CAPTCHA_INPUTS = ("captcha", "imagestring", "g-recaptcha-response", "cf-turnstile-response")
 # Challenge / block wording. Only looked for in page chrome (title, h1/h2) or in a very short page,
 # so a forum post that merely quotes these words cannot stop the system.
-_CHROME_TEXT = re.compile(
-    r"verify\s+(that\s+)?you\s+are\s+(a\s+)?human|are\s+you\s+a\s+robot|أثبت\s+(إنك|أنك|انك)\s+(إنسان|انسان)"
-    r"|just\s+a\s+moment|checking\s+your\s+browser|ddos-guard|attention\s+required|error\s+1020|access\s+denied\s*[-:|]?\s*cloudflare"
-    r"|too\s+many\s+requests|rate\s+limit(ed|\s+exceeded)"
-    r"|you\s+(have\s+been|are)\s+(blocked|banned)|your\s+(account|ip(\s+address)?)\s+(has\s+been|was)\s+"
-    r"(suspended|banned|blocked|disabled)|access\s+has\s+been\s+(blocked|restricted)"
-    r"|تم\s+حظر(ك|\s+حسابك)|تم\s+تعليق\s+حسابك",
-    re.I)
+_CHROME_ALTS = (   # (name for the evidence record, pattern); the combined _CHROME_TEXT below is exactly these joined with "|" (a test pins the combined text)
+    ("verify_human", r"verify\s+(that\s+)?you\s+are\s+(a\s+)?human"), ("are_you_a_robot", r"are\s+you\s+a\s+robot"),
+    ("arabic_prove_human", r"أثبت\s+(إنك|أنك|انك)\s+(إنسان|انسان)"),
+    ("just_a_moment", r"just\s+a\s+moment"), ("checking_your_browser", r"checking\s+your\s+browser"), ("ddos_guard", r"ddos-guard"),
+    ("attention_required", r"attention\s+required"), ("error_1020", r"error\s+1020"), ("access_denied_cloudflare", r"access\s+denied\s*[-:|]?\s*cloudflare"),
+    ("too_many_requests", r"too\s+many\s+requests"), ("rate_limit", r"rate\s+limit(ed|\s+exceeded)"),
+    ("you_are_blocked", r"you\s+(have\s+been|are)\s+(blocked|banned)"),
+    ("account_suspended", r"your\s+(account|ip(\s+address)?)\s+(has\s+been|was)\s+(suspended|banned|blocked|disabled)"),
+    ("access_blocked", r"access\s+has\s+been\s+(blocked|restricted)"),
+    ("arabic_blocked", r"تم\s+حظر(ك|\s+حسابك)"), ("arabic_suspended", r"تم\s+تعليق\s+حسابك"),
+)
+_CHROME_TEXT = re.compile("|".join(p for _, p in _CHROME_ALTS), re.I)
 _CHALLENGE_MARKUP = ("cf-browser-verification", "cf-chl-", "/cdn-cgi/challenge-platform", "ddos-guard.net")
 # A page that carries forum content (thread list rows or posts) is a normal forum page: a challenge / block page of a CDN or WAF never
 # does. Everything a poster can write sits after the first of these markers (L2-02), so only the header part before it is examined.
@@ -47,15 +51,15 @@ STATUS_WINDOW = 10
 STATUS_WINDOW_LIMIT = 5  # 5 of the last 10 responses were 403/429 (catches alternating 403/200)
 
 
-def _scan(html):
-    """One linear pass. Returns (captcha_widget, chrome_parts, visible_text_or_None, challenge_marker) for the part of the page that
-    may be judged: the whole page, or - when it holds forum content - only what comes before the first forum marker."""
+def _scan_detail(html):
+    """One linear pass (D-107: the same logic as before, but it also remembers WHAT it found, for the block evidence). Returns a dict: captcha (bool), captcha_what, chrome_items [(tag, text)],
+    visible (judged text of a short page or None), marker (the challenge-markup string found or None), forum_page, forum_markers (how many forum markers the page holds)."""
     html = html[:MAX_ANALYSED_CHARS]
     low = html.lower()
     cut = min((i for i in (low.find(m) for m in _FORUM_MARKERS) if i >= 0), default=-1)
     forum_page = cut >= 0
     head = html[:cut] if forum_page else html
-    captcha = False
+    captcha, captcha_what = False, None
     chrome, text_bits, in_skip = [], [], None
     last = 0
     for m in _TAG.finditer(head):
@@ -72,22 +76,26 @@ def _scan(html):
             if name == "script" and not captcha:
                 src = _ATTR_SRC.search(body)
                 captcha = bool(src and _WIDGET_SRC.search(src.group(1)))
+                captcha_what = "script_src" if captcha else captcha_what
             in_skip = name
             continue
         if name == "iframe":
             src = _ATTR_SRC.search(body)
-            captcha = captcha or bool(src and _WIDGET_SRC.search(src.group(1)))
+            if bool(src and _WIDGET_SRC.search(src.group(1))):
+                captcha, captcha_what = True, captcha_what or "iframe_src"
         cls = _ATTR_CLASS.search(body)
         if cls and _WIDGET_CLASS.search(cls.group(1)):
-            captcha = True
+            captcha, captcha_what = True, captcha_what or "widget_class"
         if name == "img" and not forum_page:
             src = _ATTR_SRC.search(body)
-            captcha = captcha or bool(src and "captcha" in src.group(1).lower())
+            if bool(src and "captcha" in src.group(1).lower()):
+                captcha, captcha_what = True, captcha_what or "img_src"
         if name == "input":
             nm = _ATTR_NAME.search(body)
-            captcha = captcha or bool(nm and nm.group(1).lower() in _CAPTCHA_INPUTS)
+            if bool(nm and nm.group(1).lower() in _CAPTCHA_INPUTS):
+                captcha, captcha_what = True, captcha_what or "input_name"
         if name in ("title", "h1", "h2"):
-            chrome.append(head[m.end():m.end() + 300].split("<", 1)[0])
+            chrome.append((name, head[m.end():m.end() + 300].split("<", 1)[0]))
     if in_skip is None:
         text_bits.append(head[last:])
     visible = None
@@ -95,8 +103,49 @@ def _scan(html):
         visible = " ".join(" ".join(text_bits).split())
         if len(visible) > SHORT_PAGE_CHARS:
             visible = None
-    marker = (not forum_page) and any(k in low for k in _CHALLENGE_MARKUP)
-    return captcha, chrome + ([visible] if visible else []) if not forum_page else [], marker, forum_page
+    marker = None if forum_page else next((k for k in _CHALLENGE_MARKUP if k in low), None)
+    return {"captcha": captcha, "captcha_what": captcha_what, "chrome_items": chrome, "visible": visible, "marker": marker, "forum_page": forum_page,
+            "forum_markers": sum(1 for m in _FORUM_MARKERS if m in low)}
+
+
+def _scan(html):
+    """Returns (captcha_widget, chrome_parts, challenge_marker, forum_page) for the part of the page that may be judged: the whole page, or - when it holds forum content - only what comes
+    before the first forum marker (and then no text is judged at all)."""
+    d = _scan_detail(html)
+    parts = ([t for _, t in d["chrome_items"]] + ([d["visible"]] if d["visible"] else [])) if not d["forum_page"] else []
+    return d["captcha"], parts, bool(d["marker"]), d["forum_page"]
+
+
+def _clean(text):
+    return "".join(c for c in str(text) if c.isprintable())
+
+
+def explain(html, reason, obs=None):
+    """D-107 block evidence: which rule matched, on which part of the page, a SHORT excerpt (<= 160 chars), and facts about the page. Never the page itself."""
+    import hashlib
+    obs = obs or {}
+    d = _scan_detail(html or "")
+    ev = {"reason": reason, "rule": reason, "part": None, "excerpt": "", "page_chars": len(html or ""), "forum_markers": d["forum_markers"], "forum_page": d["forum_page"],
+          "sha256": hashlib.sha256((html or "").encode("utf-8", "replace")).hexdigest(), "status": obs.get("status"),
+          "path": urlparse(obs.get("final_url") or obs.get("url") or "").path[:200], "ledger_id": obs.get("ledger_id"), "subresources": obs.get("subresources")}
+    if reason == "captcha_or_human_check":
+        ev["rule"], ev["part"] = f"captcha:{d['captcha_what']}", "markup"
+    elif reason == "challenge_or_block_page":
+        if d["marker"]:
+            low = (html or "")[:MAX_ANALYSED_CHARS].lower()
+            at = low.find(d["marker"])
+            ev["rule"], ev["part"] = f"markup:{d['marker']}", "markup"
+            ev["excerpt"] = _clean((html or "")[max(0, at - 60):at + len(d["marker"]) + 60])[:160]
+        else:
+            items = [(tag, text) for tag, text in d["chrome_items"]] + ([("visible_text", d["visible"])] if d["visible"] else [])
+            for part, text in items:
+                m = _CHROME_TEXT.search(text)
+                if m:
+                    name = next((n for n, p in _CHROME_ALTS if re.search(p, m.group(0), re.I)), "unknown")
+                    ev["rule"], ev["part"] = f"chrome_text:{name}", part
+                    ev["excerpt"] = _clean(text[max(0, m.start() - 60):m.end() + 60])[:160]
+                    break
+    return ev
 
 
 def _chrome_text(html):  # kept for callers/tests: the judged text of a page
@@ -143,9 +192,9 @@ class BlockDetector:
             self._streak = 0
         captcha, parts, marker, _forum_page = _scan(html)
         if captcha:
-            return {"blocked": True, "reason": "captcha_or_human_check"}
+            return {"blocked": True, "reason": "captcha_or_human_check", "evidence": explain(html, "captcha_or_human_check", obs)}
         if marker or _CHROME_TEXT.search(" ".join(parts)):
-            return {"blocked": True, "reason": "challenge_or_block_page"}
+            return {"blocked": True, "reason": "challenge_or_block_page", "evidence": explain(html, "challenge_or_block_page", obs)}
         if obs.get("logged_in") and _is_login(final_url) and not _is_login(url):
             return {"blocked": True, "reason": "unexpected_login_redirect_with_valid_session"}
         return {"blocked": False, "reason": None}
@@ -189,19 +238,66 @@ def guard_all_flags(data_dir=None):
         raise KillFlagError(f"{name} exists: the owner stopped everything")
 
 
-def handle_block(reason, *, url="", data_dir=None, db_path=None, notify=None, printer=print):
+def guard_analysis_flags(data_dir=None):
+    """The guard of the LOCAL TEXT analysis (core/llm_client, core/leak_analyzer batches). Normally identical to guard_all_flags; in analysis-only mode (core/analysis_mode) BLOCKED.flag is ignored
+    here - and only here - but any KILL_*.flag still stops everything."""
+    from core import analysis_mode
+    if not analysis_mode.is_on():
+        return guard_all_flags(data_dir)
+    name = kill_flag(data_dir)
+    if name:
+        raise KillFlagError(f"{name} exists: the owner stopped everything")
+
+
+EVIDENCE_DIR = "block_evidence"
+SAVE_HTML_ENV = "DARKWATCH_BLOCK_SAVE_HTML"      # the OWNER sets this to 1 to also keep the page itself (it may contain thread text); off by default
+
+
+def write_evidence(evidence, html, *, data_dir=None, stamp=None):
+    """D-107: data/block_evidence/<time>-<id>.json (directory 0700, file 0600, gitignored): the matched rule, part, a short excerpt and page facts - never the page. The page itself
+    only when DARKWATCH_BLOCK_SAVE_HTML=1. Returns the file name or None (never raises: a failing evidence write must not hide the block)."""
+    import json
+    import os
+    import secrets
+    try:
+        base = (config.DATA_DIR if data_dir is None else Path(data_dir)) / EVIDENCE_DIR
+        base.mkdir(parents=True, exist_ok=True)
+        os.chmod(base, 0o700)
+        name = f"{(stamp or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))}-{secrets.token_hex(3)}"
+        record = {**{k: v for k, v in evidence.items() if not k.startswith("_")}, "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                  "full_html_saved": bool(html) and os.environ.get(SAVE_HTML_ENV, "") == "1"}
+        fd = os.open(base / f"{name}.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(record, fh, ensure_ascii=False, indent=1)
+        if record["full_html_saved"]:
+            fd = os.open(base / f"{name}.html", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as fh:
+                fh.write(html)
+        return f"{name}.json"
+    except OSError:
+        return None
+
+
+def handle_block(reason, *, url="", data_dir=None, db_path=None, notify=None, printer=print, evidence=None, html=None):
     """Full stop effects. Each effect is isolated so one failing cannot skip the others (flag first)."""
     notify = notify or discord_notify.send_alert
     path = flag_path(data_dir)
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    message = f"BLOCK detected ({reason}) on {block_source(url)} site. All scraping stopped; delete BLOCKED.flag after checking."
+    evidence_name = write_evidence(evidence, html, data_dir=data_dir) if evidence else None
+    rule = (evidence or {}).get("rule")
+    message = (f"BLOCK detected ({reason}) on {block_source(url)} site. All scraping stopped; delete BLOCKED.flag after checking."
+               + (f" Matched: {rule} in {evidence.get('part')}." if rule else "") + (f" Evidence: data/{EVIDENCE_DIR}/{evidence_name}" if evidence_name else ""))
     printer("=" * 70)
     printer(f"!!! BLOCK DETECTED: {reason} -- ALL ACTIVITY STOPPED (data/{FLAG_NAME}) !!!")
     printer("=" * 70)
     flag_error = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"source={block_source(url)}\nreason={reason}\ntime={stamp}\n", encoding="utf-8")
+        import os
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(f"source={block_source(url)}\nreason={reason}\ntime={stamp}\n" + (f"rule={rule}\n" if rule else "") + (f"evidence={evidence_name}\n" if evidence_name else ""))
+        os.chmod(path, 0o600)
     except OSError as exc:
         flag_error = exc
         printer(f"COULD NOT WRITE {path}: {exc}")
@@ -240,6 +336,6 @@ class BlockMonitor:
             raise SessionExpired("session expired in the middle of a cycle")      # NOT a block: no BLOCKED.flag, no block alert
         if result["blocked"]:
             handle_block(result["reason"], url=obs.get("url", ""), data_dir=self.data_dir,
-                         db_path=self.db_path, notify=self.notify)
+                         db_path=self.db_path, notify=self.notify, evidence=result.get("evidence"), html=obs.get("html"))
             raise BlockedError(result["reason"])
         return result

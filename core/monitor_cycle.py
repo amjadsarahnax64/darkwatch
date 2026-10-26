@@ -79,7 +79,8 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                     stored_max_before = _db_max_tid(conn)
                     live = live_monitor.run_cycle(conn, site_id, counted(list_source), counted(thread_source), guard=guard, baseline_key=seen_key,
                                                   process_new=process_new, catchup_max=catchup, catchup_age_days=config.WATCH_CATCHUP_MAX_AGE_DAYS, stored_tid_max=stored_max_before, pages=int(session["max_pages"]),
-                                                  catchup_key=f"watch_catchup_ids:{session['id']}")
+                                                  catchup_key=f"watch_catchup_ids:{session['id']}", stage1_key=f"watch_stage1:{session['id']}",
+                                                  catchup_delay=tuple(session.get("catchup_delay") or (0, 0)))
                     page_tids = [t for t in (live_monitor.tid_of(i) for i in json.loads(checkpoints.get(conn, seen_key) or "[]")) if t is not None]
                     checkpoints.set(conn, max_key, max([_db_max_tid(conn), *page_tids]))
                     record_unreadable(conn, session["id"], live)
@@ -90,7 +91,7 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
                         checkpoints.set(conn, f"watch_retry:{session['id']}", json.dumps({k: 1 for k in live.catchup_failed}))      # the first attempt failed: 2 more in later cycles
                     return {"session": True, "watch": "baseline", "marked_seen": live.new_found, "live_pages": live.fetched_pages, "live_new": 0,
                             "catchup_stored": len(live.catchup_leak_ids), "catchup_candidates": live.catchup_candidates, "catchup_undated": live.catchup_undated, "date_unreadable": len(live.date_unreadable), "date_unreadable_samples": live.date_unreadable_samples,
-                            "catchup_failed": live.catchup_failed, "catchup_overflow": len(live.catchup_overflow), "stored_tid_max": stored_max_before,
+                            "catchup_failed": live.catchup_failed, "catchup_overflow": len(live.catchup_overflow), "stage1_stopped": live.stage1_stopped, "stored_tid_max": stored_max_before,
                             "session_leaks_stored": stored_so_far, "live_errors": len(live.errors), "analysed": live.analysed, "requests": counter["n"]}
                 try:
                     ids = json.loads(raw)

@@ -81,7 +81,7 @@ def refusals(args, data_dir, session_id):
 
 
 def _db_numbers(db_path, session_id, since_epoch):
-    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0, "date_unreadable": 0, "date_samples": []}
+    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0, "date_unreadable": 0, "date_samples": [], "stored_session": 0, "analysed_session": 0, "stored_unanalysed": 0}
     if not Path(db_path).is_file():
         return out
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
@@ -108,6 +108,21 @@ def _db_numbers(db_path, session_id, since_epoch):
             pass
         out["leaks"] = max(0, total - int(base[0]) - catchup) if base and str(base[0]).isdigit() else 0
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(since_epoch))
+        # D-107: numbers computed from the DATABASE (the leaks stored by this session's scrape runs), not from what a cycle managed to report before it was cut short
+        runs = [r[0] for r in conn.execute("SELECT id FROM scrape_runs WHERE mode = 'live' AND started_at >= ?", (since,))]
+        if runs:
+            marks = ",".join("?" * len(runs))
+            ids = [r[0] for r in conn.execute(f"SELECT DISTINCT l.id FROM leaks l JOIN raw_leaks r ON r.id = l.raw_leak_id WHERE r.scrape_run_id IN ({marks})", runs)]
+            analysed = {r[0] for r in conn.execute(f"SELECT DISTINCT leak_id FROM leak_analysis WHERE leak_id IN ({','.join('?' * len(ids))})", ids)} if ids else set()
+            out["stored_session"], out["analysed_session"], out["stored_unanalysed"] = len(ids), len(analysed), len(ids) - len(analysed)
+        prog = conn.execute("SELECT value FROM checkpoints WHERE key = ?", (f"watch_stage1:{session_id}",)).fetchone()
+        seen_done = conn.execute("SELECT 1 FROM checkpoints WHERE key = ?", (f"watch_seen:{session_id}",)).fetchone() is not None
+        try:
+            p1 = json.loads(prog[0]) if prog else None
+        except ValueError:
+            p1 = None
+        if p1 and (p1.get("stopped") or not seen_done) and int(p1.get("done", 0)) < int(p1.get("planned", 0)):
+            out["stage1_cut"] = f"{p1.get('done', 0)} من {p1.get('planned', 0)}" + (f" (سبب: {p1['stopped']})" if p1.get("stopped") else "")
         out["analysed"] = conn.execute("SELECT COUNT(DISTINCT leak_id) FROM leak_analysis WHERE analyzed_at >= ?", (since,)).fetchone()[0]
         out["alerts"] = conn.execute("SELECT COUNT(*) FROM alerts WHERE created_at >= ?", (since,)).fetchone()[0]
         out["attention"] = conn.execute("SELECT COUNT(*) FROM leaks WHERE needs_manual_attention = 1").fetchone()[0]
@@ -166,6 +181,8 @@ def catchup_lines(args, fewest, most, per_cycle, top):
     worst = top + args.leaks + c + s2 * (most - 1)
     lines = [f"stage 1 catch-up (baseline cycle): up to {c} extra thread reads (any NOT stored thread that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days, newest first; rows without a readable start date are never fetched); "
              f"they are stored and analysed but do NOT count against the leak cap" if c else "stage 1 catch-up: OFF (--catchup 0): the baseline marks the newest rows as seen without fetching any",
+             (f"stage 1 pacing: a random {config.WATCH_CATCHUP_DELAY_S[0]}-{config.WATCH_CATCHUP_DELAY_S[1]} s pause between two catch-up thread reads on the real site (about {max(0, c - 1) * sum(config.WATCH_CATCHUP_DELAY_S) // 2} s in total for {c} threads); "
+              f"stage 1 stops at the FIRST abnormal page (fetch / parse error): the threads not tried stay unseen for stage 2" if c else "stage 1 pacing: n/a (catch-up off)"),
              f"stage 2 (later cycles): up to {s2} extra thread reads per cycle for never-seen threads below the floor that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days; they count against the leak cap",
              f"stage 1 looks at up to {20 * args.pages} list rows (every NOT stored row that started within {config.WATCH_CATCHUP_MAX_AGE_DAYS} days is a candidate; newest start date first; no condition on the thread id); eligible rows beyond the cap stay UNSEEN and stage 2 takes them, "
              f"{s2} per cycle (they count against the leak cap). Rows that are too old or have no readable date are marked seen (the unreadable ones are counted as date_unreadable)",
@@ -277,7 +294,9 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
                       f"مواضيع ما انحكم عليها لأنه تاريخ بدايتها ناقص أو ما انقرا (ما انجلبت، date_unreadable): {numbers.get('date_unreadable', 0)}" + (f"  [أمثلة من النص: {'; '.join(numbers['date_samples'])}]" if numbers.get('date_samples') else ""),
                       f"مواضيع تجاهلها حارس الـtid (رقم موضوع مش أعلى من أعلى رقم معروف {floor}؛ ما انجلبت ولا انخزنت): {skipped}  [افتراض من بياناتنا (12 من 12)، مش ضمان من الموقع]"]
     rows = [f"الجلسة: {session_id}", f"المدة: {elapsed / 60:.1f} دقيقة من {lim['minutes']}", f"تسريبات انقرأت: {numbers['leaks']}/{lim['leaks']}",
-            f"تسريبات اتحللت (صفوف تحليل جديدة): {numbers['analysed']}", f"قراءات document: {docs}/{lim['reads']}", lines,
+            f"تسريبات اتحللت (صفوف تحليل جديدة): {numbers['analysed']}",
+            f"محسوب من الـDB لهالجلسة: انخزن {numbers['stored_session']} (كل المراحل)، اتحلّل منها {numbers['analysed_session']}، مخزّن بدون تحليل {numbers['stored_unanalysed']}"
+            + (f"  *** المرحلة 1 انقطعت بعد {numbers['stage1_cut']} ***" if numbers.get('stage1_cut') else ""), f"قراءات document: {docs}/{lim['reads']}", lines,
             *watch_line, f"تنبيهات: {numbers['alerts']}", f"تسريبات تحتاج انتباه (الكل): {numbers['attention']}", "الردود: مقفلة (الجلسة قراءة وتحليل فقط)",
             "البوابة: انسكّرت (SESSION_DONE.flag؛ PILOT_DONE.flag ما انلمس)", f"سبب الإنهاء: {reason[:120]}", "أشياء غير عادية: " + ("; ".join(odd) if odd else "ما في")]
     return "\n".join(rows), numbers, docs

@@ -37,3 +37,4 @@ data/SESSION_LAUNCH.json
 # D-103: the HMAC key of the signed gates and the monitor lock are secrets / runtime state, never committed
 data/.gate_key
 data/monitor.lock
+data/block_evidence/

@@ -206,18 +206,21 @@ def test_catch_up_leaks_do_not_count_against_the_leak_cap_but_new_ones_do(env):
     assert session_stored(conn, session) == 1 and fetched(fake)[-1] == "t-121"
 
 
-def test_a_failed_catch_up_fetch_stays_out_of_the_seen_list_and_is_retried_in_a_later_cycle(env):
+def test_a_failed_catch_up_fetch_stops_stage_1_keeps_the_rest_unseen_and_is_retried_later(env):
     conn, site, tmp = env
     store(conn, site, 100)
     fake = DatedSite([page(120, 118)], ages={120: 1, 118: 1})
-    fake.bad = "t-118"
+    fake.bad = "t-118"                                                           # the OLDEST-id chosen row is tried first and fails: an abnormal page ends stage 1 (D-107)
     summary = cycle(env, fake, catchup=5)(lambda: None)
-    assert summary["catchup_failed"] == ["t-118"] and summary["catchup_stored"] == 1
-    assert "t-118" not in json.loads(checkpoints.get(conn, "watch_seen:w1")) and json.loads(checkpoints.get(conn, "watch_retry:w1")) == {"t-118": 1}
+    assert summary["catchup_failed"] == ["t-118"] and summary["catchup_stored"] == 0 and summary["stage1_stopped"].startswith("t-118:")
+    assert fetched(fake) == ["t-118"]                                            # t-120 was NOT tried
+    seen = set(json.loads(checkpoints.get(conn, "watch_seen:w1")))
+    assert "t-118" not in seen and "t-120" not in seen and sorted(json.loads(checkpoints.get(conn, "watch_overflow:w1"))) == ["t-120"]
+    assert json.loads(checkpoints.get(conn, "watch_retry:w1")) == {"t-118": 1}
     fake.bad = None
     fake.calls.clear()
-    cycle(env, fake, catchup=5)(lambda: None)
-    assert fetched(fake) == ["t-118"] and conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id = 't-118'").fetchone()[0] == 1
+    out = cycle(env, fake, catchup=5)(lambda: None)
+    assert sorted(fetched(fake)) == ["t-118", "t-120"] and out["live_new"] == 2      # the retry takes t-118, stage 2 takes the overflow row t-120
 
 
 # ---------------------------------------------------------------- stage 2
@@ -316,7 +319,7 @@ def test_plan_states_the_catch_up_reads_and_warns_when_the_worst_case_exceeds_th
     import argparse
     ns = argparse.Namespace(minutes=90, leaks=5, reads=40, pages=1, watch=True, interval=None, first_delay_max=None, yes=False, plan=False, allow_relogin=0, catchup=5)
     text = run_session.plan_text(ns, "s1", 0)
-    assert "stage 1 catch-up (baseline cycle): up to 5 extra thread reads" in text and "do NOT count against the leak cap" in text and "no condition on the thread id" in text
+    assert "random 8-20 s pause" in text and "FIRST abnormal page" in text and "stage 1 catch-up (baseline cycle): up to 5 extra thread reads" in text and "do NOT count against the leak cap" in text and "no condition on the thread id" in text
     assert "stage 2 (later cycles): up to 3 extra thread reads per cycle" in text and "every fetch succeeds: 27" in text and "WARNING" not in text
     ns.reads = 20
     assert "WARNING" in run_session.plan_text(ns, "s1", 0)
@@ -330,7 +333,7 @@ def test_run_session_defaults_and_ceiling_for_catchup(tmp_path, capsys):
     from tools import run_session
     base = ["--rehearsal", "--plan", "--data-dir", str(tmp_path), "--db", str(tmp_path / "x.db")]
     run_session.main([*base, "--watch"])
-    assert "up to 5 extra thread reads" in capsys.readouterr().out                       # default for --watch
+    assert "up to 3 extra thread reads" in capsys.readouterr().out                       # default for --watch (D-107: 3 for the first run after the block)
     run_session.main([*base])
     assert "catch-up" not in capsys.readouterr().out                                      # not a watch session
     code = run_session.main([*base, "--watch", "--catchup", "11"])
@@ -488,3 +491,62 @@ def test_a_thread_whose_retries_are_used_up_is_given_up_not_retried_by_stage_2_o
     assert attempts == 3                                                             # exactly the 3 attempts of the retry rule, then given up (no read per cycle for ever)
     assert "t-140" in json.loads(checkpoints.get(conn, "watch_skipped:w1"))
     assert conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id = 't-139'").fetchone()[0] == 1       # the healthy overflow row was still taken
+
+
+# ---------------------------------------------------------------- D-107: accounting when the stage 1 loop is cut short, pacing, abnormal page
+def test_a_block_inside_stage_1_keeps_the_ids_the_progress_and_the_run_numbers(env):
+    from core.block_detector import BlockedError
+    from tools import run_session
+    conn, site, tmp = env
+    store(conn, site, 100)
+    ids = [140, 139, 138, 137, 136]
+    fake = DatedSite([page(*ids, fill_from=60)], ages={i: 1 for i in ids})
+    calls = {"n": 0}
+    orig = fake.thread_source
+
+    def blocking(row):
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise BlockedError("challenge_or_block_page")                         # the 3rd stage 1 read hits a block
+        return orig(row)
+    limits = {"max_leaks": 5, "max_pages": 1, "baseline": 1, "id": "w1", "watch": True, "catchup": 5}
+    with pytest.raises(BlockedError):
+        make_cycle(conn, site, fake.list_source, blocking, data_dir=tmp, session=limits)(lambda: None)
+    assert len(catchup_ids(conn, "w1")) == 2                                      # the two leaks stored BEFORE the block are recorded
+    assert json.loads(checkpoints.get(conn, "watch_stage1:w1")) == {"planned": 5, "done": 2, "stopped": ""}
+    assert checkpoints.get(conn, "watch_seen:w1") is None
+    run = conn.execute("SELECT status, leaks_new FROM scrape_runs ORDER BY id DESC LIMIT 1").fetchone()
+    assert (run[0], run[1]) == ("halted_block", 2)                                # leaks_new filled from the real rows, not NULL
+    assert session_stored(conn, {"baseline": 1, "id": "w1"}) == 0                 # they do not count against --leaks
+    n = run_session._db_numbers(str(tmp / "c.db"), "w1", 0)
+    assert (n["stored_session"], n["analysed_session"], n["stored_unanalysed"], n["catchup"], n["leaks"]) == (2, 0, 2, 2, 0)
+    assert n["stage1_cut"].startswith("2 من 5")
+
+
+def test_stage_1_pauses_between_thread_reads_only_and_honours_the_guard_during_the_pause(env):
+    conn, site, tmp = env
+    store(conn, site, 100)
+    ids = [140, 139, 138]
+    fake = DatedSite([page(*ids, fill_from=60)], ages={i: 1 for i in ids})
+    now = {"t": 1000.0}
+    slept = []
+
+    def sleeper(sec):
+        slept.append(sec)
+        now["t"] += sec
+    out = live_monitor.run_cycle(conn, site, fake.list_source, fake.thread_source, baseline_key="watch_seen:w1", catchup_max=5, thread_source_unused=None,
+                                 catchup_delay=(8, 20), rng=lambda lo, hi: 10.0, sleeper=sleeper, clock=lambda: now["t"])
+    assert out.stored == 3 and fetched(fake) == ["t-138", "t-139", "t-140"]
+    assert sum(slept) == pytest.approx(20.0) and max(slept) <= 0.5               # 3 reads = 2 pauses of 10 s, in 0.5 s slices; none before the first read
+    # a guard that raises during a pause (kill flag / time limit) ends it at once
+    fake2 = DatedSite([page(150, 149, fill_from=60)], ages={150: 1, 149: 1})
+    state = {"n": 0}
+
+    def guard():
+        state["n"] += 1
+        if state["n"] > 6:
+            raise live_monitor.MonitorStop("kill flag")
+    with pytest.raises(live_monitor.MonitorStop):
+        live_monitor.run_cycle(conn, site, fake2.list_source, fake2.thread_source, baseline_key="watch_seen:w2", catchup_max=5, guard=guard,
+                               catchup_delay=(8, 20), rng=lambda lo, hi: 10.0, sleeper=sleeper, clock=lambda: now["t"])
+    assert fetched(fake2).count("t-149") <= 1

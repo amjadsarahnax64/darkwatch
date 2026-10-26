@@ -52,6 +52,7 @@ def main(argv=None):
     ap.add_argument("--demo-synthetic", action="store_true")
     ap.add_argument("--db")
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--analysis-only", action="store_true", help="D-107: analyse the STORED leaks with the local text models even while BLOCKED.flag exists. Refuses any KILL_*.flag and every code path that can reach the site")
     ap.add_argument("--full", action="store_true", help="with --demo-synthetic: also reveal two demo leaks (invented hidden part) and run the FULL pass + Palestine pipeline")
     args = ap.parse_args(argv)
     if args.demo_synthetic:
@@ -64,12 +65,16 @@ def main(argv=None):
     else:
         print("nothing to do: pass --demo-synthetic or --db PATH")
         return 0
+    if args.analysis_only:
+        from core import analysis_mode
+        analysis_mode.enable()
+        print("ANALYSIS-ONLY: BLOCKED.flag is ignored for the local text analysis; any KILL_*.flag still stops it; no site request is possible in this process")
     print(f"proxy {config.LLM_PROXY_URL}; sensitive allow-list {', '.join(config.llm_sensitive_allowlist())}")
     data_dir = Path(args.db).parent if args.db else None  # the flags of the database's own folder (L5-14)
     try:
         return _run(args, conn, labels, data_dir)
     except block_detector.BlockedError as exc:
-        print("STOPPED:", type(exc).__name__, "- BLOCKED.flag or a KILL_*.flag exists; no further leak text is sent")
+        print("STOPPED:", type(exc).__name__, "- BLOCKED.flag or a KILL_*.flag exists (use --analysis-only to ignore BLOCKED.flag for local analysis); no further leak text is sent")
         return 2
 
 

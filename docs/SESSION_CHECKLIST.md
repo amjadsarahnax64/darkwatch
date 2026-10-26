@@ -133,3 +133,32 @@
 - **الأسوأ لـ`--catchup 10 --pages 2 --leaks 5`:** 90 دقيقة = **36 قراءة** (يغطيها `--reads 40`)، 120 دقيقة = **48** (يحتاج `--reads 50`؛ الخطة بتطبع WARNING وبتحكي الرقم). سطور الـledger: حوالي 117-540 لـ90 دقيقة، 156-720 لـ120.
 - **تفاعل الصفحة 2 مع الباقي:** صفوف الصفحة 2 بتدخل بنفس المنطق: baseline بيعلّمها "شوهد" (إلا المؤهَّل overflow/الفاشل)، المرحلة 1 بتشوفها، وبالدورات اللاحقة حارس الـtid والمرحلة 2 بينطبقوا عليها زي صفحة 1.
 - **تحذير:** مواضيع المرحلة 2 (بما فيها الـoverflow) **بتنعدّ على `--leaks 5`**: لو الـoverflow كبير ممكن الجلسة تنتهي بالسقف بعد دورتين أو تلاتة. بعدها `--leaks` بيحدد.
+
+
+## هـ-3) بعد حظر (D-107): حذف `BLOCKED.flag` والجلسة المراقَبة التالية — خطواتك إنت (أنا ما بحذف الفلاغ)
+> الجلسة `s20261026T004534Z` وقفت بـ`challenge_or_block_page` (`evidence/block_stop_2026-10-26.md`). **من الآن كل حظر بيكتب** `data/block_evidence/<وقت>.json` (0600، خارج git: القاعدة اللي طابقت، الجزء، مقتطف ≤160 حرف، طول الصفحة، عدد علامات المنتدى، sha256، الحالة، المسار بدون query، id الـledger، عدد css/js اللي انحمّلوا) + سطر `rule=` و`evidence=` داخل `BLOCKED.flag` (0600) + صف تنبيه `system_block` بالـDB. الصفحة نفسها بس إذا حطيت `DARKWATCH_BLOCK_SAVE_HTML=1` قبل التشغيل (ممكن فيها نص موضوع).
+**أ) قبل ما تحذف الفلاغ (اختياري، ما بيلمس الموقع):** تحليل الثمانية المخزّنة (16-23) بالموديلات المحلية فقط، والفلاغ موجود:
+```
+.venv/bin/python tools/run_analysis.py --db data/darkwatch.db --analysis-only
+```
+المتوقع: سطر `ANALYSIS-ONLY: BLOCKED.flag is ignored for the local text analysis; any KILL_*.flag still stops it; no site request is possible in this process` ثم `analyzed=8 ...`. أي `KILL_*.flag` بيوقفه. بدون `--analysis-only` بيطبع `STOPPED ... (use --analysis-only ...)`. ما في أي طلب موقع ممكن بهالوضع (اختبارات بتفشل لو صار).
+**ب) شروط حذف الفلاغ (كلها):** (1) فتحت المنتدى بمتصفح عادي من نفس الاتصال وما ظهر تحدٍّ ولا captcha ← **أنت عملتها**؛ (2) فتحت الـthread التاسع يدوياً وسجّلت شو بيعرض (اختياري لكن مفيد: الأول بعد `t-107032` بمجموعة "Yesterday"، أو التالي بالترتيب)؛ (3) المراجعة اللي بدك إياها خلصت؛ (4) نسخة احتياطية: `.venv/bin/python tools/backup_db.py --db data/darkwatch.db` (المتوقع `backup` + `integrity ok`).
+**ج) الحذف (إنت بس):**
+```
+cat data/BLOCKED.flag            # سجّل السبب والوقت عندك
+rm data/BLOCKED.flag
+ls data/*.flag                   # لازم بس PILOT_DONE.flag و SESSION_DONE.flag
+```
+**د) الجلسة التالية (60 دقيقة، صفحة قائمة وحدة، catch-up 3):** كل أمر من `cd /home/Tesla/DarkWebProject/build_claude`، و3 نوافذ:
+| # | النافذة | الأمر | المتوقع |
+|---|---|---|---|
+| 1 | 1 | `git status --short; git log -1 --oneline` | نظيف |
+| 2 | 1 | `.venv/bin/python tools/preflight_window.py --db data/darkwatch.db --data-dir data --session` | كل السطور OK/WARN وآخرها `READY` |
+| 3 | 1 | `.venv/bin/python tools/open_pilot_gate.py --session` | كل البنود `[OK]` و`all checks green (dry run: nothing written; use --open)` |
+| 4 | 1 | `.venv/bin/python tools/open_pilot_gate.py --session --open` | `SESSION GATE OPEN: ... session id: s...` |
+| 5 | 2 | `.venv/bin/python tools/watchdog.py --db data/darkwatch.db` | `[ok]`/`[waiting]` كل دقيقة |
+| 6 | 1 | `.venv/bin/python tools/run_session.py --watch --pages 1 --catchup 3 --minutes 60 --leaks 5 --reads 40 --plan` | الخطة: دورات 2-3، قراءات بدون جديد 4-6، أسوأ حالة **20** (يغطيها `--reads 40`)، pause عشوائي 8-20 ث بين قراءات المرحلة 1 (حوالي 28 ث لـ3)، توقف المرحلة 1 عند أول صفحة غير طبيعية، ledger حوالي 52-300، وآخر سطر `no refusal` |
+| 7 | 1 | نفس الأمر بدون `--plan` | بيعيد الخطة وبيسأل `type yes to start:` (حروف لاتينية بس) |
+| 8 | 3 | `tail -f data/logs/session-<id>.log` | سطور `cycle ok:` |
+| 9 | 1 | Ctrl-C مرة وحدة للإيقاف المبكر | الملخص العربي |
+**هـ) شو تتأكد منه بعد الجلسة (جديد):** الملخص بيطبع الآن سطر **"محسوب من الـDB لهالجلسة: انخزن X (كل المراحل)، اتحلّل منها Y، مخزّن بدون تحليل Z"**؛ وإذا المرحلة 1 انقطعت: `*** المرحلة 1 انقطعت بعد N من M (سبب: ...) ***`؛ و`scrape_runs.leaks_new` بيتعبّى من الصفوف الحقيقية حتى لو الدورة انقطعت. **إذا انحظرت مرة ثانية:** لا تحذف الفلاغ؛ افتح `data/block_evidence/*.json` (القاعدة/الجزء/المقتطف/sha256/عدد css-js) وبعتلي هالملف قبل أي تشغيل.
