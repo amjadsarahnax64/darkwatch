@@ -265,6 +265,7 @@ def cmd_start(args):
         if baseline is None:                                                  # the first start of this session; a restart keeps its baseline AND its start time (no extra time)
             baseline = conn.execute("SELECT COUNT(*) FROM leaks WHERE origin = 'live'").fetchone()[0]
             checkpoints.set(conn, f"session_baseline:{sid}", baseline)
+            checkpoints.set(conn, "monitor_failures", 0)          # D-112 audit M3: a new session starts with a clean failure count (the previous session's failed cycles must not shorten this one)
             checkpoints.set(conn, f"session_started:{sid}", f"{time.time():.0f}")
         started = float(checkpoints.get(conn, f"session_started:{sid}", time.time()))
         deadline = started + args.session_max_minutes * 60

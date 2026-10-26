@@ -35,6 +35,11 @@ UNFETCHED_WHY = {"catchup_cap": "فوق سقف --catchup", "stage1_stopped": "ا
                  "abnormal_stop": "قاطع الصفحات غير الطبيعية", "retry_waiting": "فشل جلبهم وبينعاد"}
 
 
+def is_clean_end(code, reason, numbers):
+    """A session ends cleanly only when the monitor exited normally, the end reason is a planned one, and it is not the case that cycles failed while no list was ever read (D-112)."""
+    return code in (0, None) and reason.startswith(OK_ENDS) and not (numbers.get("cycles_failed") and not numbers.get("lists_read"))
+
+
 def limits(args):
     return {"minutes": args.minutes, "leaks": args.leaks, "reads": args.reads, "pages": args.pages}
 
@@ -443,7 +448,7 @@ def main(argv=None, runner=subprocess.run):
         except OSError as exc:
             text += f"\nتحذير: ما قدرت أكتب SESSION_DONE.flag ({type(exc).__name__}): سكّر البوابة يدوياً (open_pilot_gate.py --session --close)"
     print(text)
-    return 0 if code in (0, None) and reason.startswith(OK_ENDS) and not (numbers["cycles_failed"] and not numbers["lists_read"]) else 1
+    return 0 if is_clean_end(code, reason, numbers) else 1
 
 
 if __name__ == "__main__":

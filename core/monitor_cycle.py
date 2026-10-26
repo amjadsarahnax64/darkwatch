@@ -72,7 +72,17 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
             return call
         if ensure_session is not None:
             guard()
-            ensure_session()
+            try:
+                ensure_session()
+            except Exception as exc:  # noqa: BLE001 - re-raised below; D-112 audit M2: a cycle that dies at the session check must leave a failed run row (the session summary reads scrape_runs)
+                if not isinstance(exc, (live_monitor.FATAL + (live_monitor.MonitorStop, live_monitor.MonitorDone))) and type(exc).__name__ not in ("PilotCapReached", "KillFlagError"):
+                    try:
+                        with conn:
+                            conn.execute("INSERT INTO scrape_runs (site_id, mode, started_at, finished_at, status, error_log) VALUES (?, 'live', datetime('now'), datetime('now'), 'failed', ?)",
+                                         (site_id, json.dumps({"note": f"{type(exc).__name__}: {str(exc)[:120]} (at the session check)"})))
+                    except Exception:  # noqa: BLE001
+                        pass
+                raise
         try:
             palestine_notify.renotify_pending(conn, data_dir=data_dir)      # D-109 audit M4: pushes deferred by analysis-only mode go out at the start of ANY cycle (also a quiet one)
         except Exception:  # noqa: BLE001 - never stops the cycle

@@ -756,3 +756,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: http/monitor/session/block tests pass
 - Decisions: D-112
 - Next: auditor, then gates
+
+## [2026-10-26 18:26] Phase 13 -- D-112 audit fixes + report saved
+- What: D-112 audit fixes + report saved
+- Files: core/ tools/ tests/ DECISIONS_LOCAL.md evidence/
+- Tests: http/monitor/session tests pass
+- Decisions: D-112
+- Next: final gate

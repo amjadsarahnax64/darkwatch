@@ -259,3 +259,94 @@ def test_a_cycle_ended_on_purpose_by_a_cap_is_not_counted_as_a_failed_read_but_s
     assert n["cycles_failed"] == 0 and n["cycles_stopped"] == 1 and n["lists_read"] == 0
     text = run_session.summary(type("A", (), {"minutes": 60, "leaks": 5, "reads": 3, "pages": 1, "watch": False, "db": str(path)})(), tmp_path, "s1", since, "finished: session complete", 0)[0]
     assert "no list was read" in text and "دورات فاشلة: 0" in text
+
+
+# ---------------------------------------------------------------- audit D-112 follow-ups
+def test_the_evidence_excerpt_never_contains_the_navigation_username_script_text_tokens_or_control_characters():
+    html = ("<html><head><title>Unavail\x1bable</title><script>var my_post_key = \"0123456789abcdef\"; var loginname=\"alice\";</script></head><body><div class='nav'>Welcome back, JohnDoe_Analyst. "
+            "You have 3 unread messages</div><p>Authorization: Bearer abc.def.ghi</p></body></html>" + "<p>filler text</p>" * 300)
+    ev = bd.http_evidence(html, 503, {}, {})
+    assert "JohnDoe" not in ev["excerpt"] and "alice" not in ev["excerpt"] and "0123456789abcdef" not in ev["excerpt"] and "\x1b" not in ev["excerpt"] and ev["excerpt"] == "Unavailable"
+    token = bd.http_evidence("<html><head><title>Bearer abc.def.ghi failed eyJhbGciOiJI.eyJzdWIiOiIx.sig</title></head><body></body></html>", 500, {}, {})
+    assert "abc.def.ghi" not in token["excerpt"] and "eyJhbGci" not in token["excerpt"]
+    bare = bd.http_evidence("<html><body>Maintenance, back soon.</body></html>", 503, {}, {})
+    assert bare["excerpt"] == "Maintenance, back soon."                                      # a short bare page: its text
+    no_title_themed = bd.http_evidence("<html><body><div>Welcome back, JohnDoe_Analyst</div>" + "<p>x</p>" * 400 + "</body></html>", 503, {}, {})
+    assert no_title_themed["excerpt"] == ""                                                   # no error element and a long page: no excerpt at all rather than the nav
+
+
+def test_the_headers_of_the_final_response_after_a_redirect_hop_decide_the_block(chromium_http):
+    site, mock, session_path = chromium_http
+    requests.post(mock.base_url + "/__mock/control", json={"mode": "503_cf_after_redirect"}, timeout=5)
+    monitor = bd.BlockMonitor(data_dir=site, detector=bd.BlockDetector(status_streak_limit=0), notify=lambda m: None)
+    with pytest.raises(bd.BlockedError):
+        fetch.fetch_page(mock.base_url + "/listredir?page=1", session_path=session_path, data_dir=site, monitor=monitor, logged_in=True)       # 302 -> 503 + cf-mitigated
+    assert "rule=header:cf-mitigated" in (site / "BLOCKED.flag").read_text()
+    ev = [json.loads(p.read_text()) for p in evidence_files(site)]
+    assert any(e.get("kind") == "http_error" and e["status"] == 503 and e["headers"].get("cf-mitigated") == "challenge" for e in ev)
+
+
+def test_a_4xx_answer_to_the_session_check_also_raises_and_is_not_a_valid_session(tmp_path, monkeypatch):
+    session = tmp_path / "s.json"
+    session.write_text("{}")
+    marker = auth.selectors.load()["logged_in_marker"]
+    for status in (404, 410, 500):
+        monkeypatch.setattr(fetch, "fetch_page", lambda *a, _s=status, **k: fetch.FetchResult(_s, "u", "u", f"<html>{marker}</html>"))
+        with pytest.raises(fetch.HttpStatusError) as exc:
+            auth.check_session(str(session), base_url="http://127.0.0.1:1", data_dir=tmp_path)
+        assert exc.value.status == status
+
+
+def test_is_clean_end_requires_a_normal_exit_a_planned_reason_and_no_failed_run_without_a_list():
+    from tools import run_session
+    ok = {"cycles_failed": 0, "lists_read": 0}
+    assert run_session.is_clean_end(0, "finished: session complete", ok) is True
+    assert run_session.is_clean_end(1, "finished: session complete", ok) is False
+    assert run_session.is_clean_end(0, "stopped: site unavailable (HTTP 503 ...)", ok) is False
+    assert run_session.is_clean_end(0, "stopped: session time limit reached", {"cycles_failed": 2, "lists_read": 0}) is False         # failed cycles, no list: not clean
+    assert run_session.is_clean_end(0, "stopped: session time limit reached", {"cycles_failed": 1, "lists_read": 2}) is True            # one failure but lists were read
+
+
+def test_a_cycle_that_dies_at_the_session_check_leaves_a_failed_run_row_but_a_planned_stop_does_not(env):
+    from core import dedup, live_monitor
+    from core.monitor_cycle import make_cycle
+    conn, tmp = env
+    site = dedup.ensure_site(conn)
+
+    def check_503():
+        raise e503()
+
+    def check_stop():
+        raise live_monitor.MonitorStop("stop requested")
+    list_source = lambda n: None             # noqa: E731 - never reached
+    with pytest.raises(fetch.HttpStatusError):
+        make_cycle(conn, site, list_source, list_source, data_dir=tmp, ensure_session=check_503)(lambda: None)
+    with pytest.raises(live_monitor.MonitorStop):
+        make_cycle(conn, site, list_source, list_source, data_dir=tmp, ensure_session=check_stop)(lambda: None)
+    rows = conn.execute("SELECT status, error_log FROM scrape_runs").fetchall()
+    assert len(rows) == 1 and rows[0][0] == "failed" and "HttpStatusError: HTTP 503 (at the session check)" in rows[0][1]
+
+
+def test_a_new_supervised_session_starts_with_a_clean_failure_count(tmp_path, monkeypatch):
+    from core import checkpoints, config as cfg
+    from tools import run_monitor
+    path = tmp_path / "m.db"
+    db.init_db(path)
+    c = db.connect(path)
+    checkpoints.set(c, "monitor_failures", 2)                                             # left over from the 503 session
+    c.close()
+
+    class Stub:
+        def __init__(self, *a, **k):
+            pass
+
+        def install_signal_handlers(self):
+            pass
+
+        def run(self, max_cycles=None):
+            return "finished: stub"
+    monkeypatch.setattr(run_monitor.scheduler, "Monitor", Stub)
+    assert run_monitor.main(["--start", "--session", "s1", "--db", str(path), "--data-dir", str(tmp_path), "--base-url", cfg.SITE_BASE_URL]) == 0
+    c = db.connect(path)
+    assert checkpoints.get(c, "monitor_failures") in (0, "0")
+    c.close()

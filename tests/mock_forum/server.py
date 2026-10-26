@@ -119,6 +119,8 @@ def create_app(username="mockuser", credential="mock-credential-1"):
             return make_response("<h1>Forbidden</h1>", 403)
         if mode == "429":
             return make_response("<h1>Slow down</h1>", 429)
+        if mode == "503_cf_after_redirect" and request.path.startswith("/Forum-Databases"):      # D-112: only the TARGET of a redirect answers 503 + cf-mitigated (the real session pattern: 3xx then 5xx)
+            return make_response("<html><head><title>Unavailable</title></head><body>down</body></html>", 503, {"Server": "mock-edge", "cf-mitigated": "challenge"})
         if mode in ("503_plain", "503_cfmitigated", "503_challenge_body", "429_retry_after"):      # D-111: error answers with headers (incl. a cookie that must never reach the evidence)
             from tests.mock_forum.page_types import themed
             headers = {"Server": "mock-edge", "Retry-After": "120", "CF-Ray": "abc123-FRA", "Set-Cookie": "secretcookie=SECRETVALUE; Path=/", "Location-Hint": "x"}

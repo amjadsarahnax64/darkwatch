@@ -144,6 +144,7 @@ def _log_tripwire(state, reason, data_dir):
 
 def _install_route_guard(session, data_dir, sample_mode, allow_login_post):
     state = {"sub": 0, "aborted": 0, "main": 0, "logged": set(), "seen_sub": 0}     # one document = one fetch_page = one handler
+    session.main_headers, session.main_rid = {}, None                     # D-112 audit L1: nothing of a previous page on a shared session (a stale rate-limit header must not fake a block)
     session.route_state = state                                           # D-107: the block evidence reports how many sub-resources the page loaded
 
     def handler(route):

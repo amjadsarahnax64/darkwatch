@@ -191,13 +191,15 @@ def http_evidence(html, status, headers, obs=None):
             if re.search(pattern, text, re.I):
                 markers.append(f"chrome_text:{name}")
     markers += header_markers(headers, status)
-    title = d["chrome_items"][0][1] if d["chrome_items"] else ""
-    text = d["visible"] or title or re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", html[:2000]))
+    # audit M1: ONLY error-text elements (title / h1 / h2) or a SHORT bare page's text; never the navigation of a themed page (it carries the logged-in user's name) and never raw HTML
+    heads = " | ".join(t.strip() for _, t in d["chrome_items"] if t.strip())
+    text = heads or (d["visible"] if d["visible"] and len(d["visible"]) <= 300 else "")
     try:
         from core import pii_mask
         text = pii_mask.mask(text)
     except Exception:  # noqa: BLE001
         pass
+    text = re.sub(r"(?i)\bbearer\s+[\w.\-~+/=]+|\beyJ[\w\-]{8,}\.[\w\-]{8,}\.[\w\-]*", "[token]", text)
     return {"kind": "http_error", "reason": f"http_{status}", "rule": f"http_{status}:" + (",".join(sorted(set(markers))) or "no_markers"), "part": "response", "status": status,
             "headers": safe_headers(headers), "markers": sorted(set(markers)), "retry_after_s": retry_after_seconds(headers), "body_len": len(html.encode("utf-8", "replace")), "page_chars": len(html),
             "forum_markers": d["forum_markers"], "excerpt": _clean(" ".join(str(text).split()))[:160], "sha256": hashlib.sha256(html.encode("utf-8", "replace")).hexdigest(),
