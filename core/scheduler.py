@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core import checkpoints, config, discord_notify
-from core.block_detector import BlockedError, KillFlagError
+from core.block_detector import SiteMaintenance, BlockedError, KillFlagError
 from core.live_monitor import FATAL, MonitorDone, MonitorStop, SessionExpired, SessionTimeUp, mark_stale_runs
 from core.request_budget import BudgetExhausted, PilotCapReached
 from core.site_guard import RealSiteRefused
@@ -290,6 +290,9 @@ class Monitor:
         except KillFlagError as exc:  # a kill flag appeared inside a request: same as a flag found by the guard
             reason = f"stopped: {exc}"
             self._alert(str(exc))
+        except SiteMaintenance as exc:   # D-113: the site's own closed-board page: a SAFE stop at the first detection (no BLOCKED.flag, the evidence JSON was written by the monitor)
+            reason = "stopped: site under maintenance (the site's own closed-board page; not a block, BLOCKED.flag was not written): " + str(exc)[:120]
+            self._record_unavailable(reason)
         except BlockedError as exc:  # the block detector already raised the red alert, wrote BLOCKED.flag and told Discord
             reason = f"stopped: block detected ({exc})"
         except RealSiteRefused as exc:
@@ -320,7 +323,7 @@ class Monitor:
             self._set("monitor_cycles", int(self._get("monitor_cycles", 0) or 0) + 1)
             self._set("monitor_last_result", json.dumps({"finished": str(exc)[:200]}))
             raise
-        except (BlockedError, RealSiteRefused, MonitorStop):
+        except (BlockedError, SiteMaintenance, RealSiteRefused, MonitorStop):
             raise
         except SessionExpired as exc:
             message = f"session expired in the middle of a cycle ({exc}); the cycle ended cleanly, no block"

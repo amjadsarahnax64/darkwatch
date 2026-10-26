@@ -104,7 +104,8 @@ def _scan_detail(html):
         if len(visible) > SHORT_PAGE_CHARS:
             visible = None
     marker = None if forum_page else next((k for k in _CHALLENGE_MARKUP if k in low), None)
-    return {"captcha": captcha, "captcha_what": captcha_what, "chrome_items": chrome, "visible": visible, "marker": marker, "forum_page": forum_page,
+    all_text = "" if forum_page else " ".join(" ".join(text_bits).split())[:20000]       # D-113: the whole visible text of a non-forum page (for the closed-board markers), never of a page with posts
+    return {"all_text": all_text, "captcha": captcha, "captcha_what": captcha_what, "chrome_items": chrome, "visible": visible, "marker": marker, "forum_page": forum_page,
             "forum_markers": sum(1 for m in _FORUM_MARKERS if m in low)}
 
 
@@ -200,10 +201,28 @@ def http_evidence(html, status, headers, obs=None):
     except Exception:  # noqa: BLE001
         pass
     text = re.sub(r"(?i)\bbearer\s+[\w.\-~+/=]+|\beyJ[\w\-]{8,}\.[\w\-]{8,}\.[\w\-]*", "[token]", text)
+    text = _LINK.sub("[link]", text)
     return {"kind": "http_error", "reason": f"http_{status}", "rule": f"http_{status}:" + (",".join(sorted(set(markers))) or "no_markers"), "part": "response", "status": status,
             "headers": safe_headers(headers), "markers": sorted(set(markers)), "retry_after_s": retry_after_seconds(headers), "body_len": len(html.encode("utf-8", "replace")), "page_chars": len(html),
             "forum_markers": d["forum_markers"], "excerpt": _clean(" ".join(str(text).split()))[:160], "sha256": hashlib.sha256(html.encode("utf-8", "replace")).hexdigest(),
             "path": _clean(urlparse(obs.get("final_url") or obs.get("url") or "").path)[:200], "ledger_id": obs.get("ledger_id"), "subresources": obs.get("subresources")}
+
+
+_LINK = re.compile(r"(?i)\b(?:https?://|www\.|t\.me/|tg://)\S+|@\w{3,}")
+
+
+def _maintenance_excerpt(html, names):
+    """<= 160 characters around the first closed-board phrase; links, handles and personal data masked (the page's own links are never used)."""
+    text = _scan_detail(html or "")["all_text"]
+    pattern = dict(_MAINTENANCE)[names[0]]
+    m = re.search(pattern, text, re.I)
+    window = text[max(0, m.start() - 40):m.end() + 100] if m else text[:160]
+    try:
+        from core import pii_mask
+        window = pii_mask.mask(window)
+    except Exception:  # noqa: BLE001
+        pass
+    return _clean(_LINK.sub("[link]", window))[:160]
 
 
 def _safe_explain(html, reason, obs):
@@ -244,6 +263,23 @@ def explain(html, reason, obs=None):
 
 def _chrome_text(html):  # kept for callers/tests: the judged text of a page
     return " ".join(_scan(html)[1])
+
+
+_MAINTENANCE = (("bulletin_board_closed", r"bulletin\s+board\s+is\s+currently\s+closed"), ("currently_closed", r"currently\s+closed"),
+                ("under_maintenance", r"under\s+maintenance"), ("back_soon", r"be\s+back\s+soon"))
+
+
+class SiteMaintenance(RuntimeError):
+    """D-113: the site's OWN closed-board / maintenance page (a MyBB 'This bulletin board is currently closed' page). NOT a block and not a failure of our code: the session stops safely at the
+    first one (no BLOCKED.flag), the evidence is written. Challenge or rate-limit markers always win over this (a mixed page is a block)."""
+
+
+def maintenance_markers(html, status=None):
+    """Names of the closed-board markers on a NON-forum page answered with 200 or 503 (text of the page, scripts and styles excluded); [] otherwise. Links in the page are never followed or used."""
+    if status not in (200, 503, None):
+        return []
+    text = _scan_detail(html or "")["all_text"]
+    return [name for name, pattern in _MAINTENANCE if re.search(pattern, text, re.I)]
 
 
 class BlockedError(RuntimeError):
@@ -294,6 +330,12 @@ class BlockDetector:
             return {"blocked": True, "reason": "captcha_or_human_check", "evidence": _safe_explain(html, "captcha_or_human_check", obs)}
         if marker or _CHROME_TEXT.search(" ".join(parts)):
             return {"blocked": True, "reason": "challenge_or_block_page", "evidence": _safe_explain(html, "challenge_or_block_page", obs)}
+        maint = maintenance_markers(html, status)
+        if maint:                                                      # D-113: only reached when NO challenge / rate-limit marker matched above
+            ev = http_evidence(html, status, obs.get("headers"), obs)
+            ev.update({"kind": "site_maintenance", "reason": "site_maintenance", "rule": "site_maintenance:" + ",".join(maint), "markers": maint, "part": "text"})
+            ev["excerpt"] = _maintenance_excerpt(html, maint)
+            return {"blocked": False, "reason": None, "maintenance": ev}
         if obs.get("logged_in") and _is_login(final_url) and not _is_login(url):
             return {"blocked": True, "reason": "unexpected_login_redirect_with_valid_session"}
         return {"blocked": False, "reason": None}
@@ -445,6 +487,9 @@ class BlockMonitor:
         if result["blocked"] and result["reason"] == "unexpected_login_redirect_with_valid_session" and self.expiry_probe is not None and self.expiry_probe(obs):
             from core.live_monitor import SessionExpired            # local import: live_monitor imports this module
             raise SessionExpired("session expired in the middle of a cycle")      # NOT a block: no BLOCKED.flag, no block alert
+        if result.get("maintenance"):
+            write_evidence(result["maintenance"], None, data_dir=self.data_dir, tag="maintenance")
+            raise SiteMaintenance("site under maintenance: " + ",".join(result["maintenance"]["markers"]))
         if result["blocked"]:
             handle_block(result["reason"], url=obs.get("url", ""), data_dir=self.data_dir,
                          db_path=self.db_path, notify=self.notify, evidence=result.get("evidence"), html=obs.get("html"))

@@ -91,7 +91,7 @@ def refusals(args, data_dir, session_id):
 
 
 def _db_numbers(db_path, session_id, since_epoch):
-    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0, "date_unreadable": 0, "date_samples": [], "stored_session": 0, "analysed_session": 0, "stored_unanalysed": 0, "cycles_failed": 0, "cycles_ok": 0, "fail_reasons": {}, "lists_read": 0, "unfetched_last": {}, "unfetched_cycle": None, "unfetched_peak": 0, "unfetched_overflow_left": 0}
+    out = {"leaks": 0, "analysed": 0, "alerts": 0, "attention": 0, "catchup": 0, "stage2": 0, "date_unreadable": 0, "date_samples": [], "stored_session": 0, "analysed_session": 0, "stored_unanalysed": 0, "cycles_failed": 0, "maintenance": 0, "cycles_ok": 0, "fail_reasons": {}, "lists_read": 0, "unfetched_last": {}, "unfetched_cycle": None, "unfetched_peak": 0, "unfetched_overflow_left": 0}
     if not Path(db_path).is_file():
         return out
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
@@ -130,6 +130,9 @@ def _db_numbers(db_path, session_id, since_epoch):
                     note = json.loads(log_text or "{}").get("note") or status
                 except ValueError:
                     note = status
+                if str(note).startswith("SiteMaintenance"):          # D-113: the site's own closed-board page: counted apart, not a failed read and not our failure
+                    out["maintenance"] = out.get("maintenance", 0) + 1
+                    continue
                 if str(note).startswith(PLANNED_STOPS):           # a cap / time limit / stop request that ended the cycle on purpose is not a failed read
                     out["cycles_stopped"] = out.get("cycles_stopped", 0) + 1
                     continue
@@ -329,6 +332,8 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
     flag = scheduler.scan_flags(data_dir)
     if flag:
         odd.append(f"فلاغ توقف: {flag}")
+    if numbers.get("maintenance"):
+        odd.append("الموقع تحت الصيانة (صفحة المنتدى المغلق عند الموقع نفسه): الجلسة وقفت بأمان عند أول كشف، مش حظر ومش خطأ بالكود")
     if numbers["cycles_failed"]:
         odd.append(f"دورات فاشلة: {numbers['cycles_failed']}" + (" ولا قائمة انقرت" if not numbers["lists_read"] else ""))
     if numbers["alerts"]:
@@ -350,10 +355,11 @@ def summary(args, data_dir, session_id, started, reason, exit_code):
                 f"أعلى رقم بدورة وحدة {numbers['unfetched_peak']}؛ لسا غير مخزّن بقائمة الانتظار (overflow) بنهاية الجلسة: {numbers['unfetched_overflow_left']}" if numbers.get('unfetched_cycle') else ("ما في بيانات: ما انقرت ولا قائمة (دورات فاشلة)" if numbers["cycles_failed"] and not numbers["lists_read"] else "ما في بيانات (الجلسة ما وصلت دورة watch)")), f"قراءات document: {docs}/{lim['reads']}", lines,
             f"دورات فاشلة: {numbers['cycles_failed']}" + (" (" + "؛ ".join(f"{k} ×{v}" for k, v in numbers["fail_reasons"].items()) + ")" if numbers["fail_reasons"] else " (ولا واحدة)")
             + f"  |  دورات ناجحة: {numbers['cycles_ok']}",
+            ("الموقع تحت الصيانة (site under maintenance): صفحة المنتدى المغلق، مش حظر؛ الجلسة وقفت بأمان" if numbers.get("maintenance") else ""),
             ("ما انقرت ولا قائمة (no list was read): ما في بيانات جديدة من الموقع بهالجلسة؛ هاد مش جلسة نظيفة" if not numbers["lists_read"] else f"قوائم انقرت: {numbers['lists_read']} دورة ناجحة"),
             *watch_line, f"تنبيهات: {numbers['alerts']}", f"تسريبات تحتاج انتباه (الكل): {numbers['attention']}", "الردود: مقفلة (الجلسة قراءة وتحليل فقط)",
             "البوابة: انسكّرت (SESSION_DONE.flag؛ PILOT_DONE.flag ما انلمس)", f"سبب الإنهاء: {reason[:120]}", "أشياء غير عادية: " + ("; ".join(odd) if odd else "ما في")]
-    return "\n".join(rows), numbers, docs
+    return "\n".join(r for r in rows if r), numbers, docs
 
 
 def main(argv=None, runner=subprocess.run):

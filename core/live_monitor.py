@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from core import catchup_rank, checkpoints, config, dedup
-from core.block_detector import BlockedError
+from core.block_detector import BlockedError, SiteMaintenance
 from core.request_budget import BudgetExhausted
 from core.site_guard import RealSiteRefused
 
@@ -41,7 +41,7 @@ class SessionTimeUp(MonitorStop):
     """D-083: the owner-set maximum duration of a supervised session is over. A stop like any other (it interrupts a running analysis cleanly), but not an alarm."""
 
 
-FATAL = (BlockedError, RealSiteRefused, BudgetExhausted, SessionExpired)  # stop the whole monitor; never counted as an item failure
+FATAL = (BlockedError, SiteMaintenance, RealSiteRefused, BudgetExhausted, SessionExpired)  # stop the whole monitor; never counted as an item failure
 
 
 @dataclass

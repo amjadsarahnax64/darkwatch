@@ -45,3 +45,12 @@ PAGES = {
     "challenge_captcha_widget": ("<html><head><title>Security check</title></head><body><div class='h-captcha' data-sitekey='x'></div></body></html>", 200),
     "challenge_verify_human_h1_long": ("<html><head><title>Check</title></head><body><h1>Verify you are human</h1>" + ("filler text " * 300) + "</body></html>", 200),
 }
+
+
+# D-113: the site's own closed-board page (owner observation 2026-10-26). The Telegram link is a placeholder; nothing may ever follow it.
+CLOSED_BOARD_MESSAGE = ("This bulletin board is currently closed. The Administrator has specified the reason as to why below.<br>Forums is under Maintenance, we will be back soon. "
+                        "For Updates: <a href='https://t.me/example_channel'>t.me/example_channel</a>")
+
+
+def closed_board(extra=""):
+    return themed("DarkForums - Board Closed", CLOSED_BOARD_MESSAGE + extra)

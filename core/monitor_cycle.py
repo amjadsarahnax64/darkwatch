@@ -75,7 +75,7 @@ def make_cycle(conn, site_id, list_source, thread_source, *, data_dir, process_n
             try:
                 ensure_session()
             except Exception as exc:  # noqa: BLE001 - re-raised below; D-112 audit M2: a cycle that dies at the session check must leave a failed run row (the session summary reads scrape_runs)
-                if not isinstance(exc, (live_monitor.FATAL + (live_monitor.MonitorStop, live_monitor.MonitorDone))) and type(exc).__name__ not in ("PilotCapReached", "KillFlagError"):
+                if (not isinstance(exc, (live_monitor.FATAL + (live_monitor.MonitorStop, live_monitor.MonitorDone))) or isinstance(exc, live_monitor.SiteMaintenance)) and type(exc).__name__ not in ("PilotCapReached", "KillFlagError"):
                     try:
                         with conn:
                             conn.execute("INSERT INTO scrape_runs (site_id, mode, started_at, finished_at, status, error_log) VALUES (?, 'live', datetime('now'), datetime('now'), 'failed', ?)",

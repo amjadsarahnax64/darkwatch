@@ -763,3 +763,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: http/monitor/session tests pass
 - Decisions: D-112
 - Next: final gate
+
+## [2026-10-26 21:23] Phase 13 -- D-113 site_maintenance classification, evidence and decision
+- What: D-113 site_maintenance classification, evidence and decision
+- Files: core/block_detector.py core/live_monitor.py core/scheduler.py core/monitor_cycle.py tools/run_session.py tests/ docs/ evidence/session_503_2026-10-26.md
+- Tests: maintenance/http/block/session tests pass
+- Decisions: D-113
+- Next: auditor, then gates
