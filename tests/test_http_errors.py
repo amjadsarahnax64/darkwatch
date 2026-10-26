@@ -346,7 +346,11 @@ def test_a_new_supervised_session_starts_with_a_clean_failure_count(tmp_path, mo
         def run(self, max_cycles=None):
             return "finished: stub"
     monkeypatch.setattr(run_monitor.scheduler, "Monitor", Stub)
-    assert run_monitor.main(["--start", "--session", "s1", "--db", str(path), "--data-dir", str(tmp_path), "--base-url", cfg.SITE_BASE_URL]) == 0
+    monkeypatch.setattr(site_guard, "_ACTIVE_SESSION", None)             # run_monitor activates the session and configures the limiter for it: put both back (they are process-wide)
+    try:
+        assert run_monitor.main(["--start", "--session", "s1", "--db", str(path), "--data-dir", str(tmp_path), "--base-url", cfg.SITE_BASE_URL]) == 0
+    finally:
+        rate_limiter.configure(None)
     c = db.connect(path)
     assert checkpoints.get(c, "monitor_failures") in (0, "0")
     c.close()
