@@ -120,6 +120,14 @@ def _clean(text):
     return "".join(c for c in str(text) if c.isprintable())
 
 
+def _safe_explain(html, reason, obs):
+    """explain() can never hide a block (audit H1/M1): any error inside it gives a minimal record."""
+    try:
+        return explain(html, reason, obs)
+    except Exception as exc:  # noqa: BLE001
+        return {"reason": reason, "rule": "unknown", "part": None, "excerpt": "", "explain_error": type(exc).__name__}
+
+
 def explain(html, reason, obs=None):
     """D-107 block evidence: which rule matched, on which part of the page, a SHORT excerpt (<= 160 chars), and facts about the page. Never the page itself."""
     import hashlib
@@ -127,7 +135,7 @@ def explain(html, reason, obs=None):
     d = _scan_detail(html or "")
     ev = {"reason": reason, "rule": reason, "part": None, "excerpt": "", "page_chars": len(html or ""), "forum_markers": d["forum_markers"], "forum_page": d["forum_page"],
           "sha256": hashlib.sha256((html or "").encode("utf-8", "replace")).hexdigest(), "status": obs.get("status"),
-          "path": urlparse(obs.get("final_url") or obs.get("url") or "").path[:200], "ledger_id": obs.get("ledger_id"), "subresources": obs.get("subresources")}
+          "path": _clean(urlparse(obs.get("final_url") or obs.get("url") or "").path)[:200], "ledger_id": obs.get("ledger_id"), "subresources": obs.get("subresources")}
     if reason == "captcha_or_human_check":
         ev["rule"], ev["part"] = f"captcha:{d['captcha_what']}", "markup"
     elif reason == "challenge_or_block_page":
@@ -192,9 +200,9 @@ class BlockDetector:
             self._streak = 0
         captcha, parts, marker, _forum_page = _scan(html)
         if captcha:
-            return {"blocked": True, "reason": "captcha_or_human_check", "evidence": explain(html, "captcha_or_human_check", obs)}
+            return {"blocked": True, "reason": "captcha_or_human_check", "evidence": _safe_explain(html, "captcha_or_human_check", obs)}
         if marker or _CHROME_TEXT.search(" ".join(parts)):
-            return {"blocked": True, "reason": "challenge_or_block_page", "evidence": explain(html, "challenge_or_block_page", obs)}
+            return {"blocked": True, "reason": "challenge_or_block_page", "evidence": _safe_explain(html, "challenge_or_block_page", obs)}
         if obs.get("logged_in") and _is_login(final_url) and not _is_login(url):
             return {"blocked": True, "reason": "unexpected_login_redirect_with_valid_session"}
         return {"blocked": False, "reason": None}
@@ -202,7 +210,10 @@ class BlockDetector:
 
 def block_source(url):
     """'mock' for loopback hosts, 'real' otherwise (decided from the host)."""
-    host = urlparse(url or "").hostname or ""
+    try:
+        host = urlparse(url or "").hostname or ""
+    except ValueError:        # a malformed URL ('http://[bad') must not stop the block handling: treat it as the real site (fail toward caution)
+        return "real"
     try:
         return "mock" if ipaddress.ip_address(host).is_loopback else "real"
     except ValueError:
@@ -250,12 +261,15 @@ def guard_analysis_flags(data_dir=None):
 
 
 EVIDENCE_DIR = "block_evidence"
+import itertools as _it
+_EVIDENCE_COUNTER = _it.count(1)
 SAVE_HTML_ENV = "DARKWATCH_BLOCK_SAVE_HTML"      # the OWNER sets this to 1 to also keep the page itself (it may contain thread text); off by default
 
 
 def write_evidence(evidence, html, *, data_dir=None, stamp=None):
     """D-107: data/block_evidence/<time>-<id>.json (directory 0700, file 0600, gitignored): the matched rule, part, a short excerpt and page facts - never the page. The page itself
     only when DARKWATCH_BLOCK_SAVE_HTML=1. Returns the file name or None (never raises: a failing evidence write must not hide the block)."""
+    import itertools
     import json
     import os
     import secrets
@@ -263,7 +277,7 @@ def write_evidence(evidence, html, *, data_dir=None, stamp=None):
         base = (config.DATA_DIR if data_dir is None else Path(data_dir)) / EVIDENCE_DIR
         base.mkdir(parents=True, exist_ok=True)
         os.chmod(base, 0o700)
-        name = f"{(stamp or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))}-{secrets.token_hex(3)}"
+        name = f"{(stamp or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))}-{os.getpid()}-{next(_EVIDENCE_COUNTER)}-{secrets.token_hex(3)}"
         record = {**{k: v for k, v in evidence.items() if not k.startswith("_")}, "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                   "full_html_saved": bool(html) and os.environ.get(SAVE_HTML_ENV, "") == "1"}
         fd = os.open(base / f"{name}.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -274,7 +288,7 @@ def write_evidence(evidence, html, *, data_dir=None, stamp=None):
             with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as fh:
                 fh.write(html)
         return f"{name}.json"
-    except OSError:
+    except Exception:  # noqa: BLE001 - OSError, UnicodeEncodeError (a lone surrogate), anything: a failing evidence write must never skip BLOCKED.flag (audit H1)
         return None
 
 
@@ -283,10 +297,8 @@ def handle_block(reason, *, url="", data_dir=None, db_path=None, notify=None, pr
     notify = notify or discord_notify.send_alert
     path = flag_path(data_dir)
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    evidence_name = write_evidence(evidence, html, data_dir=data_dir) if evidence else None
     rule = (evidence or {}).get("rule")
-    message = (f"BLOCK detected ({reason}) on {block_source(url)} site. All scraping stopped; delete BLOCKED.flag after checking."
-               + (f" Matched: {rule} in {evidence.get('part')}." if rule else "") + (f" Evidence: data/{EVIDENCE_DIR}/{evidence_name}" if evidence_name else ""))
+    message = f"BLOCK detected ({reason}) on {block_source(url)} site. All scraping stopped; delete BLOCKED.flag after checking." + (f" Matched: {_clean(rule)} in {_clean(evidence.get('part'))}." if rule else "")
     printer("=" * 70)
     printer(f"!!! BLOCK DETECTED: {reason} -- ALL ACTIVITY STOPPED (data/{FLAG_NAME}) !!!")
     printer("=" * 70)
@@ -296,11 +308,19 @@ def handle_block(reason, *, url="", data_dir=None, db_path=None, notify=None, pr
         import os
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(f"source={block_source(url)}\nreason={reason}\ntime={stamp}\n" + (f"rule={rule}\n" if rule else "") + (f"evidence={evidence_name}\n" if evidence_name else ""))
+            fh.write(f"source={block_source(url)}\nreason={reason}\ntime={stamp}\n" + (f"rule={_clean(rule)}\n" if rule else ""))
         os.chmod(path, 0o600)
     except OSError as exc:
         flag_error = exc
         printer(f"COULD NOT WRITE {path}: {exc}")
+    evidence_name = write_evidence(evidence, html, data_dir=data_dir) if evidence else None       # AFTER the flag: a failing evidence write can never skip the stop
+    if evidence_name:
+        message += f" Evidence: data/{EVIDENCE_DIR}/{evidence_name}"
+        try:
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(f"evidence={evidence_name}\n")
+        except OSError:
+            pass
     if db_path is not None:
         try:
             from core import db

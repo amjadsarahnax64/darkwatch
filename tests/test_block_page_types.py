@@ -136,3 +136,48 @@ def test_chromium_path_verdict_and_evidence_for_page_types(chromium_pages, name)
     assert f"rule={RULE_PREFIX[name]}" in text
     record = json.loads(next((site / bd.EVIDENCE_DIR).glob("*.json")).read_text())
     assert record["ledger_id"] and isinstance(record["subresources"], int) and record["path"] == "/Thread-Synthetic-3"
+
+
+# ---------------------------------------------------------------- audit D-107: evidence can never hide a block
+def _block_obs(url, html):
+    return {"status": 200, "url": url, "final_url": url, "html": html, "logged_in": True}
+
+
+def test_a_lone_surrogate_in_the_url_cannot_skip_the_flag(tmp_path):
+    html, _ = PAGES["rate_limit_text_bare"]
+    with pytest.raises(bd.BlockedError):
+        bd.BlockMonitor(data_dir=tmp_path, notify=lambda m: None).check(_block_obs("https://forum.example/Thread-\ud800", html))
+    assert (tmp_path / "BLOCKED.flag").exists()
+
+
+def test_a_malformed_final_url_still_blocks_and_writes_the_flag(tmp_path):
+    html, _ = PAGES["rate_limit_text_bare"]
+    for bad in ("http://[bad", "http://a[b]c/", "//[::1"):
+        flag = tmp_path / "BLOCKED.flag"
+        flag.unlink(missing_ok=True)
+        with pytest.raises(bd.BlockedError):
+            bd.BlockMonitor(data_dir=tmp_path, notify=lambda m: None).check(_block_obs(bad, html))
+        assert flag.exists(), bad
+
+
+def test_two_blocks_in_the_same_second_keep_both_evidence_files(tmp_path):
+    html, status = PAGES["rate_limit_text_bare"]
+    for _ in range(3):
+        (tmp_path / "BLOCKED.flag").unlink(missing_ok=True)
+        with pytest.raises(bd.BlockedError):
+            bd.BlockMonitor(data_dir=tmp_path, notify=lambda m: None).check(_block_obs("https://forum.example/T", html))
+    assert len(list((tmp_path / bd.EVIDENCE_DIR).glob("*.json"))) == 3
+
+
+def test_the_flag_is_0600_even_with_a_permissive_umask_and_the_alert_row_needs_db_path(tmp_path):
+    html, _ = PAGES["rate_limit_text_bare"]
+    old = os.umask(0)
+    try:
+        with pytest.raises(bd.BlockedError):
+            bd.BlockMonitor(data_dir=tmp_path, notify=lambda m: None).check(_block_obs("https://forum.example/T", html))
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE((tmp_path / "BLOCKED.flag").stat().st_mode) == 0o600
+    import inspect
+    from tools import run_monitor
+    assert "BlockMonitor(data_dir=data_dir, db_path=args.db" in inspect.getsource(run_monitor.cmd_start)         # the session monitor writes the system_block alert row

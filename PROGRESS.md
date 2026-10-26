@@ -721,3 +721,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: no code changed, no tests run (owner: only if code changes)
 - Decisions: D-106
 - Next: owner decides fixes and the flag
+
+## [2026-10-26 03:39] Phase 13 -- D-107 audit fixes + report saved
+- What: D-107 audit fixes + report saved
+- Files: core/block_detector.py core/discord_notify.py core/live_monitor.py tools/run_session.py tests/ docs/SESSION_CHECKLIST.md DECISIONS_LOCAL.md RESUME.md evidence/
+- Tests: block/analysis/watch/session/safety tests 163 passed
+- Decisions: D-107
+- Next: final gate

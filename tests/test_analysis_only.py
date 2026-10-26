@@ -131,3 +131,19 @@ def test_the_cli_flag_runs_the_analysis_on_a_blocked_folder_and_the_default_refu
     assert run_analysis.main(["--db", str(path), "--analysis-only"]) == 0
     out = capsys.readouterr().out
     assert "ANALYSIS-ONLY" in out and "analyzed=2" in out and attempts == []
+
+
+def test_analysis_only_sends_no_discord_message_even_for_a_palestinian_critical_label(world, monkeypatch):
+    """Audit M2: leak_analyzer -> palestine_pipeline -> palestine_notify -> discord_notify -> requests.post must not happen in this mode (BLOCKED.flag is when the owner expects silence)."""
+    from core import discord_notify
+    tmp, conn, path = world
+    attempts = forbid_network(monkeypatch)
+    analysis_mode.enable()
+    assert discord_notify.send_alert_status("hello", webhook_url="https://discord.example/webhook")[0] is False
+    assert discord_notify.send_alert("hello") is False
+    palestinian = lambda model, messages, max_tokens=0, **kw: (llm_client._interrupt(True), classifier(0.97, 9))[1]       # noqa: E731
+    leak_analyzer.run_preliminary(conn, [], call=palestinian, data_dir=tmp)
+    assert attempts == []
+    analysis_mode.disable()
+    sent = []
+    assert discord_notify.send_alert_status("hello", sender=lambda url, text: sent.append(text) or 204, webhook_url="https://discord.example/webhook") == (True, "HTTP 204") and sent == ["hello"]

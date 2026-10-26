@@ -190,7 +190,10 @@ def _fetch_store(conn, site_id, rows, thread_source, guard, result, run_id, *, o
             result.stored += 1
             new_ids.append(stored.leak_id)
             if on_stored is not None:
-                on_stored(stored.leak_id, row)
+                try:
+                    on_stored(stored.leak_id, row)
+                except Exception as exc:  # noqa: BLE001 - the leak IS stored; a failing record must not abort the cycle after it (the DB-computed summary still counts it)
+                    result.errors.append((row.source_post_id, f"record:{type(exc).__name__}"))
         else:
             result.duplicates += 1
         if on_attempt is not None:

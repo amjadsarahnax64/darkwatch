@@ -157,7 +157,7 @@ ls data/*.flag                   # لازم بس PILOT_DONE.flag و SESSION_DONE
 | 3 | 1 | `.venv/bin/python tools/open_pilot_gate.py --session` | كل البنود `[OK]` و`all checks green (dry run: nothing written; use --open)` |
 | 4 | 1 | `.venv/bin/python tools/open_pilot_gate.py --session --open` | `SESSION GATE OPEN: ... session id: s...` |
 | 5 | 2 | `.venv/bin/python tools/watchdog.py --db data/darkwatch.db` | `[ok]`/`[waiting]` كل دقيقة |
-| 6 | 1 | `.venv/bin/python tools/run_session.py --watch --pages 1 --catchup 3 --minutes 60 --leaks 5 --reads 40 --plan` | الخطة: دورات 2-3، قراءات بدون جديد 4-6، أسوأ حالة **20** (يغطيها `--reads 40`)، pause عشوائي 8-20 ث بين قراءات المرحلة 1 (حوالي 28 ث لـ3)، توقف المرحلة 1 عند أول صفحة غير طبيعية، ledger حوالي 52-300، وآخر سطر `no refusal` |
+| 6 | 1 | `.venv/bin/python tools/run_session.py --watch --pages 1 --catchup 3 --minutes 60 --leaks 5 --reads 40 --plan` | الخطة: دورات 2-3، قراءات بدون جديد 4-6، أسوأ حالة **20** (يغطيها `--reads 40`)، pause عشوائي 8-20 ث بين قراءات المرحلة 1 (حوالي 28 ث لـ3)، توقف المرحلة 1 عند أول خطأ جلب أو parse (صفحة بدون post: محذوف/صلاحيات/خطأ)؛ صفحة بتنقرا لكن شكلها غريب (بدون css/js أو بدون عنوان) **ما بتوقفها**، ledger حوالي 52-300، وآخر سطر `no refusal` |
 | 7 | 1 | نفس الأمر بدون `--plan` | بيعيد الخطة وبيسأل `type yes to start:` (حروف لاتينية بس) |
 | 8 | 3 | `tail -f data/logs/session-<id>.log` | سطور `cycle ok:` |
 | 9 | 1 | Ctrl-C مرة وحدة للإيقاف المبكر | الملخص العربي |

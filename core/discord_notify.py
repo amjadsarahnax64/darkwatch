@@ -37,7 +37,11 @@ def _default_sender(url, content):
 
 def send_alert_status(message, *, sender=None, webhook_url=None):
     """Send `message` as is. Returns (ok, detail); detail is 'HTTP <code>' or an exception class name.
-    DARKWATCH_DISCORD_MODE=dryrun (rehearsals): the message is appended to DARKWATCH_DISCORD_DRYRUN_FILE (if set) and NOTHING is sent; .env is not even read."""
+    DARKWATCH_DISCORD_MODE=dryrun (rehearsals): the message is appended to DARKWATCH_DISCORD_DRYRUN_FILE (if set) and NOTHING is sent; .env is not even read.
+    D-107: in analysis-only mode (BLOCKED.flag ignored for local text analysis) nothing is sent either - no network at all."""
+    from core import analysis_mode
+    if analysis_mode.is_on():
+        return False, "analysis-only: no network"
     if os.environ.get("DARKWATCH_DISCORD_MODE", "").strip().lower() == "dryrun" and sender is None and webhook_url is None:
         from core import site_guard
         if site_guard.gate_open(None):        # a dry-run left in the environment must never swallow a REAL alert while the pilot gate is open (audit M4)

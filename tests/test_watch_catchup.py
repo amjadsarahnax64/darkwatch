@@ -319,7 +319,7 @@ def test_plan_states_the_catch_up_reads_and_warns_when_the_worst_case_exceeds_th
     import argparse
     ns = argparse.Namespace(minutes=90, leaks=5, reads=40, pages=1, watch=True, interval=None, first_delay_max=None, yes=False, plan=False, allow_relogin=0, catchup=5)
     text = run_session.plan_text(ns, "s1", 0)
-    assert "random 8-20 s pause" in text and "FIRST abnormal page" in text and "stage 1 catch-up (baseline cycle): up to 5 extra thread reads" in text and "do NOT count against the leak cap" in text and "no condition on the thread id" in text
+    assert "random 8-20 s pause" in text and "FIRST fetch or parse error" in text and "stage 1 catch-up (baseline cycle): up to 5 extra thread reads" in text and "do NOT count against the leak cap" in text and "no condition on the thread id" in text
     assert "stage 2 (later cycles): up to 3 extra thread reads per cycle" in text and "every fetch succeeds: 27" in text and "WARNING" not in text
     ns.reads = 20
     assert "WARNING" in run_session.plan_text(ns, "s1", 0)
@@ -333,7 +333,7 @@ def test_run_session_defaults_and_ceiling_for_catchup(tmp_path, capsys):
     from tools import run_session
     base = ["--rehearsal", "--plan", "--data-dir", str(tmp_path), "--db", str(tmp_path / "x.db")]
     run_session.main([*base, "--watch"])
-    assert "up to 3 extra thread reads" in capsys.readouterr().out                       # default for --watch (D-107: 3 for the first run after the block)
+    assert "stage 1 catch-up (baseline cycle): up to 3 extra thread reads" in capsys.readouterr().out         # default for --watch (D-107: 3 for the first run after the block)
     run_session.main([*base])
     assert "catch-up" not in capsys.readouterr().out                                      # not a watch session
     code = run_session.main([*base, "--watch", "--catchup", "11"])
@@ -550,3 +550,23 @@ def test_stage_1_pauses_between_thread_reads_only_and_honours_the_guard_during_t
         live_monitor.run_cycle(conn, site, fake2.list_source, fake2.thread_source, baseline_key="watch_seen:w2", catchup_max=5, guard=guard,
                                catchup_delay=(8, 20), rng=lambda lo, hi: 10.0, sleeper=sleeper, clock=lambda: now["t"])
     assert fetched(fake2).count("t-149") <= 1
+
+
+def test_a_failing_stage_1_record_does_not_abort_the_cycle_after_the_leak_is_stored(env, monkeypatch):
+    import sqlite3
+    conn, site, tmp = env
+    store(conn, site, 100)
+    fake = DatedSite([page(140, 139, fill_from=60)], ages={140: 1, 139: 1})
+    real_set = checkpoints.set
+    failures = {"n": 0}
+
+    def flaky(c, key, value):
+        if key.startswith("watch_catchup_ids") and failures["n"] < 2:           # the two per-leak records fail (disk I/O error)
+            failures["n"] += 1
+            raise sqlite3.OperationalError("disk I/O error")
+        return real_set(c, key, value)
+    monkeypatch.setattr(checkpoints, "set", flaky)
+    out = cycle(env, fake, catchup=5)(lambda: None)
+    assert failures["n"] == 2 and out["live_errors"] == 2                          # reported as errors, not fatal
+    assert conn.execute("SELECT COUNT(*) FROM raw_leaks WHERE source_post_id IN ('t-139', 't-140')").fetchone()[0] == 2        # both stored, the cycle did not die
+    assert len(catchup_ids(conn, "w1")) == 2                                      # and the end-of-cycle record (union) still registered them
