@@ -344,6 +344,6 @@ def test_the_plan_states_priority_auto_page_abnormal_page_and_the_extra_worst_ca
     assert "abnormal page: a thread page that parses but shows no css/js" in text and "a stop, not a block" in text
     ns.pages = 1
     one = run_session.plan_text(ns, "s1", 0)
-    assert "automatic extra list page: off for this plan" in one and "reported as list_boundary_crossed" in one
+    assert "automatic extra list page: off for this plan" in one and "REPORTED as list_boundary_crossed" in one
     ns.pages = 3
     assert "automatic extra list page: off" in run_session.plan_text(ns, "s1", 0)
