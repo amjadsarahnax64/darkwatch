@@ -1,12 +1,15 @@
 """D-114: a hash of the CODE (tracked files, content ids from git) used to reuse a green acceptance result while nothing that matters has changed.
-Documentation and evidence (docs/, evidence/, phases/, *.md, *.txt) are not code; everything else tracked is."""
+Everything tracked counts except the evidence folder's data and notes (audit M4); ../acceptance and ../scripts are hashed too."""
 import hashlib
 import subprocess
 
 from core import config
 
-NOT_CODE_PREFIXES = ("docs/", "evidence/", "phases/", "supervisor/")
-NOT_CODE_SUFFIXES = (".md", ".txt")
+# audit M4: strict. Only the evidence folder's data and notes are left out; every other tracked file (docs, *.md, *.txt, requirements, patches) counts, because the acceptance run
+# reads wording in some of them. A needless re-run costs minutes; a stale green would cost trust. The acceptance checkers and the workspace scripts count too.
+NOT_CODE_PREFIXES = ()
+EVIDENCE_PREFIX = "evidence/"
+EVIDENCE_CODE_SUFFIXES = (".py", ".sh")
 ACCEPTANCE_FLAG = "ACCEPTANCE_OK.flag"
 
 
@@ -27,10 +30,17 @@ def code_hash():
     lines = []
     for line in r.stdout.splitlines():
         meta, _, path = line.partition("\t")
-        if not path or path.startswith(NOT_CODE_PREFIXES) or path.endswith(NOT_CODE_SUFFIXES):
+        if not path or (path.startswith(EVIDENCE_PREFIX) and not path.endswith(EVIDENCE_CODE_SUFFIXES)):
             continue
         lines.append(f"{meta.split()[0]} {meta.split()[1]} {path}")
-    return hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()
+    digest = hashlib.sha256("\n".join(sorted(lines)).encode())
+    for folder in ("acceptance", "scripts"):                       # the judge and the workspace scripts live next to the build
+        base = config.ROOT.parent / folder
+        for f in sorted(base.rglob("*")) if base.is_dir() else []:
+            if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc":
+                digest.update(f"{folder}/{f.relative_to(base)}".encode())
+                digest.update(f.read_bytes())
+    return digest.hexdigest()
 
 
 def acceptance_cached(data_dir):

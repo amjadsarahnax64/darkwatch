@@ -777,3 +777,10 @@ A step = one small unit of work (one file, one function, one fix). The entry bel
 - Tests: 69 related tests passed; full gate pending
 - Decisions: D-113 follow-up
 - Next: full suite + both gates, then STOP
+
+## [2026-10-30 05:18] Phase 13 -- D-114 dev window + safe_push + audit fixes, D-115 design note
+- What: D-114 dev window + safe_push + audit fixes, D-115 design note
+- Files: core/site_guard.py core/code_hash.py tools/open_dev_window.py tools/dev_probe.py tools/safe_push.py tests/ docs/THIRD_PARTY_FETCH_DESIGN.md evidence/
+- Tests: 74 related tests passed; full gate pending
+- Decisions: D-114
+- Next: gates, push

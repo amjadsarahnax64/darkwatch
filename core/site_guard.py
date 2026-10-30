@@ -225,7 +225,7 @@ def close_session(data_dir=None, reason="session complete", session_id=None, sum
 # (ledger, site lock, rate limiter, evidence capture, global read budget) for development and layout checks. It is NOT gate_open(): the pilot / session consumers (replies, vision,
 # image fetch, Discord) never see it. GET / HEAD of the forum host only, from the process that activated it (tools/dev_probe.py). A hard stop closes it for the rest of the UTC day.
 DEV_WINDOW_FLAG = "DEV_WINDOW_OPEN.flag"
-DEV_DAY_STOP = "DEV_DAY_STOP.json"
+DEV_DAY_STOP = "DEV_DAY_STOP.flag"
 _ACTIVE_DEV_WINDOW = None
 
 
@@ -251,25 +251,58 @@ def active_dev_window():
     return _ACTIVE_DEV_WINDOW
 
 
+_MEM_DAY_STOP = {}      # fallback when the stop file cannot be written: this process still refuses
+DEV_STREAK_FILE = "DEV_5XX_STREAK.json"
+
+
 def dev_day_stop(data_dir=None, today=None):
-    """The reason of today's (UTC) hard stop, or None. A stop written on an earlier day no longer counts."""
-    try:
-        rec = json.loads((_base(data_dir) / DEV_DAY_STOP).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    """The reason of today's (UTC) hard stop, or None. FAIL CLOSED (audit M5): the record is signed; a file that exists but is unreadable or has a wrong MAC counts as a stop (only the owner
+    deletes it); a stop written on an earlier day no longer counts."""
     day = today or time.strftime("%Y-%m-%d", time.gmtime())
-    return str(rec.get("reason") or "stopped") if isinstance(rec, dict) and rec.get("date") == day else None
+    base = _base(data_dir)
+    mem = _MEM_DAY_STOP.get(str(base.resolve()))
+    if mem and mem[0] == day:
+        return mem[1]
+    path = base / DEV_DAY_STOP
+    if not os.path.lexists(path):
+        return None
+    if not signed_flag_valid(base, DEV_DAY_STOP):
+        return "stop record unreadable or not signed correctly (treated as stopped; the owner removes data/" + DEV_DAY_STOP + " after looking)"
+    try:
+        info = json.loads(path.read_text(encoding="utf-8")).get("info") or {}
+    except (OSError, ValueError):
+        return "stop record unreadable (treated as stopped)"
+    return str(info.get("reason") or "stopped") if info.get("date") == day else None
 
 
 def write_dev_day_stop(data_dir, reason):
-    """A hard stop (block, maintenance, challenge, two consecutive 5xx): the window refuses every request until the next UTC day. Never raises."""
+    """A hard stop (block, maintenance, challenge, two consecutive 5xx): the window refuses every request until the next UTC day. A failed write still stops this process (memory)."""
     base = _base(data_dir)
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    _MEM_DAY_STOP[str(base.resolve())] = (day, str(reason)[:300])
     try:
-        base.mkdir(parents=True, exist_ok=True)
-        path = base / DEV_DAY_STOP
+        write_signed_flag(base, DEV_DAY_STOP, {"date": day, "reason": str(reason)[:300]})
+    except OSError:
+        pass
+
+
+def dev_5xx_streak(data_dir=None):
+    """Consecutive HTTP 5xx answers counted ACROSS probe runs (audit M5). An unreadable file counts as 1 (cautious)."""
+    path = _base(data_dir) / DEV_STREAK_FILE
+    if not os.path.lexists(path):
+        return 0
+    try:
+        return max(0, int(json.loads(path.read_text(encoding="utf-8")).get("n")))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 1
+
+
+def set_dev_5xx_streak(data_dir, n):
+    path = _base(data_dir) / DEV_STREAK_FILE
+    try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps({"date": time.strftime("%Y-%m-%d", time.gmtime()), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reason": str(reason)[:300]}))
+            handle.write(json.dumps({"n": int(n), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}))
     except OSError:
         pass
 

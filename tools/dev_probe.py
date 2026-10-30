@@ -91,9 +91,10 @@ def probe(paths, *, data_dir, base_url, session_path, note="probe", session_chec
         raise ProbeRefused("the site lock is not held by claude (bash ../scripts/site_lock.sh status)")
     paths = [safe_path(p) for p in paths]
     site_guard.activate_dev_window(info["window_id"])
+    os.environ["DARKWATCH_LEDGER_PHASE"] = "devwindow:" + info["window_id"]       # audit L4: window reads are told apart from live monitor reads in the ledger
     rate_limiter.configure(data_dir)                      # global budget only (120 reads/h, 1500/day) + the read interval; no probe-specific caps
     result = {"window_id": info["window_id"], "rows": [], "stopped": None, "hard": False, "ledger_before": _ledger_total(data_dir)}
-    consecutive_5xx = 0
+    consecutive_5xx = site_guard.dev_5xx_streak(data_dir)       # persisted: two runs with one 5xx each are two consecutive 5xx
     try:
         if session_check:
             from adapters.darkforums import auth
@@ -151,6 +152,7 @@ def probe(paths, *, data_dir, base_url, session_path, note="probe", session_chec
                 row["saved"] = name
             result["rows"].append(row)
     finally:
+        site_guard.set_dev_5xx_streak(data_dir, 0 if result["stopped"] and result["hard"] else consecutive_5xx)     # a day stop starts the next day's count fresh
         result["ledger_after"] = _ledger_total(data_dir)
         if result["stopped"] and result["hard"]:
             site_guard.write_dev_day_stop(data_dir, result["stopped"])

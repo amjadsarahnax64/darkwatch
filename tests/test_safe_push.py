@@ -62,7 +62,8 @@ def test_a_secret_in_an_added_line_aborts_the_push_and_is_masked(repo, line, cap
     commit(repo, {"core/c.py": line + "\n"})
     problems = safe_push.check()
     assert any("secret-looking" in p for p in problems)
-    assert "a" * 30 not in " ".join(problems) and "secretpw" not in " ".join(problems)
+    joined = " ".join(problems)
+    assert "a" * 30 not in joined and "secretpw" not in joined and "sk-" not in joined and "webhooks" not in joined and "xox" not in joined and "AKIA" not in joined   # file + pattern name only (audit M2)
 
 
 def test_a_new_top_level_directory_needs_an_explicit_allowance(repo):
@@ -97,3 +98,24 @@ def test_a_tracked_data_file_other_than_the_long_tracked_flag_aborts(repo):
 def test_the_push_output_mask_hides_tokens_and_userinfo():
     out = safe_push.mask("remote: https://user:tok@github.com/x ghp_" + "z" * 30 + " Bearer abc.def")
     assert "tok@" not in out and "ghp_zzz" not in out and "abc.def" not in out
+
+
+def test_audit_h1_a_secret_or_forbidden_file_added_in_one_commit_and_removed_in_the_next_is_still_caught(repo):
+    commit(repo, {"core/t.py": "t = 'ghp_" + "q" * 36 + "'\n", "data/x.db": "x"})
+    git(repo, "rm", "-q", "-f", "core/t.py", "data/x.db")
+    git(repo, "commit", "-m", "remove again")
+    problems = safe_push.check()
+    assert any("github token" in p and "core/t.py" in p for p in problems) and any("forbidden path" in p and "data/x.db" in p for p in problems)
+
+
+def test_audit_m1_non_ascii_directory_names_do_not_hide_a_forbidden_file(repo):
+    commit(repo, {"\u00e9/.env": "A=1", "\u00e9/x.db": "x", "core/\u00e9.pem": "x"})
+    problems = " ".join(safe_push.check())
+    assert ".env" in problems and "x.db" in problems and ".pem" in problems
+
+
+def test_audit_m3_only_the_checked_branch_may_be_pushed(repo):
+    git(repo, "checkout", "-q", "-b", "other")
+    commit(repo, {"core/o.py": "1\n"})
+    assert any("current branch" in p for p in safe_push.check())
+    assert safe_push.main(["--push"]) == 1

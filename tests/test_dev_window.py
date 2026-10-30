@@ -18,6 +18,7 @@ REAL = "forum.example"
 
 @pytest.fixture(autouse=True)
 def _clean_state(monkeypatch):
+    monkeypatch.delenv("DARKWATCH_LEDGER_PHASE", raising=False)
     monkeypatch.setattr(site_guard, "_ACTIVE_DEV_WINDOW", None)
     monkeypatch.setattr(site_guard, "_ACTIVE_SESSION", None)
     monkeypatch.setattr(site_guard, "real_host", lambda: REAL)
@@ -308,10 +309,56 @@ def test_chromium_the_window_reads_with_get_writes_the_ledger_and_refuses_a_post
     before = site_guard.ledger_total(site)[0]
     out = dev_probe.probe(["/Forum-Databases?page=1"], data_dir=site, base_url=mock.base_url, session_path=session_path, session_check=False, note_dir=tmp_path / "n")
     assert out["stopped"] is None and out["rows"][0]["status"] == 200 and out["ledger_after"] > before
-    assert any(r.get("purpose") == "page read" for r in site_guard.ledger_read(site))
+    assert any(r.get("purpose") == "page read" and r.get("phase") == "devwindow:wc" for r in site_guard.ledger_read(site))
     with pytest.raises(site_guard.RealSiteRefused):
         fetch.fetch_page(mock.base_url + "/member.php", method="POST", data={"a": "b"}, session_path=session_path, data_dir=site, allow_login_post=True)
     requests.post(mock.base_url + "/__mock/control", json={"mode": "maintenance_503"}, timeout=5)
     out = dev_probe.probe(["/Forum-Databases?page=1", "/Forum-Databases?page=2"], data_dir=site, base_url=mock.base_url, session_path=session_path, session_check=False, note_dir=tmp_path / "n")
     assert out["hard"] and out["stopped"].startswith("maintenance") and len(out["rows"]) == 1 and site_guard.dev_day_stop(site)
     assert not (site / "BLOCKED.flag").exists()
+
+
+# ---------------------------------------------------------------- audit M5: the day stop fails closed, the 5xx streak persists
+def test_audit_m5_an_unreadable_or_forged_stop_file_counts_as_a_stop_and_a_failed_write_still_stops_this_process(tmp_path, monkeypatch):
+    open_window(tmp_path)
+    (tmp_path / site_guard.DEV_DAY_STOP).write_text("")
+    assert "treated as stopped" in site_guard.dev_day_stop(tmp_path) and not site_guard.dev_window_gate_open(tmp_path)
+    (tmp_path / site_guard.DEV_DAY_STOP).write_text(json.dumps({"name": site_guard.DEV_DAY_STOP, "info": {"date": "2000-01-01", "reason": "old"}, "mac": "0" * 64, "nonce": "n", "opened_at": "x"}))
+    assert site_guard.dev_day_stop(tmp_path)                                                       # forged "old" record is not believed
+    (tmp_path / site_guard.DEV_DAY_STOP).unlink()
+    assert site_guard.dev_window_gate_open(tmp_path)
+    monkeypatch.setattr(site_guard, "write_signed_flag", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    site_guard.write_dev_day_stop(tmp_path, "block")
+    assert site_guard.dev_day_stop(tmp_path) == "block" and not site_guard.dev_window_gate_open(tmp_path)
+
+
+def test_audit_m5_one_5xx_in_each_of_two_runs_is_two_consecutive_5xx(tmp_path):
+    open_window(tmp_path)
+    out, _ = run(tmp_path, ["/a"], [503])
+    assert out["stopped"] is None and site_guard.dev_5xx_streak(tmp_path) == 1
+    out, _ = run(tmp_path, ["/b", "/c"], [502, 200])
+    assert out["stopped"] == "2 consecutive HTTP 5xx" and out["hard"] and site_guard.dev_5xx_streak(tmp_path) == 0   # a day stop starts the next day fresh
+
+
+def test_audit_m5_a_good_page_resets_the_streak_and_a_corrupt_streak_file_counts_as_one(tmp_path):
+    open_window(tmp_path)
+    run(tmp_path, ["/a"], [503])
+    run(tmp_path, ["/b"], [200])
+    assert site_guard.dev_5xx_streak(tmp_path) == 0
+    (tmp_path / site_guard.DEV_STREAK_FILE).write_text("garbage")
+    assert site_guard.dev_5xx_streak(tmp_path) == 1
+
+
+def test_audit_m4_the_code_hash_counts_docs_and_requirements_but_not_evidence_notes(monkeypatch):
+    seen = {}
+
+    def fake_git(args):
+        from types import SimpleNamespace
+        return SimpleNamespace(returncode=0, stdout="100644 aaa 0\tcore/a.py\n100644 bbb 0\tdocs/x.md\n100644 ccc 0\trequirements.txt\n100644 ddd 0\tevidence/note.md\n100644 eee 0\tevidence/tool.py\n")
+    monkeypatch.setattr(code_hash, "_git", fake_git)
+    base = code_hash.code_hash()
+    for changed in ("docs/x.md", "requirements.txt", "evidence/tool.py"):
+        monkeypatch.setattr(code_hash, "_git", lambda a, c=changed: __import__("types").SimpleNamespace(returncode=0, stdout=fake_git(a).stdout.replace(f"\t{c}", f"\t{c}").replace("aaa", "aaa") .replace({"docs/x.md": "bbb", "requirements.txt": "ccc", "evidence/tool.py": "eee"}[c], "zzz")))
+        assert code_hash.code_hash() != base, changed
+    monkeypatch.setattr(code_hash, "_git", lambda a: __import__("types").SimpleNamespace(returncode=0, stdout=fake_git(a).stdout.replace("ddd", "zzz")))
+    assert code_hash.code_hash() == base                                                           # an evidence note changes nothing
