@@ -38,3 +38,9 @@ data/SESSION_LAUNCH.json
 data/.gate_key
 data/monitor.lock
 data/block_evidence/
+
+# D-114: development window artefacts (pages read from the real forum are DATA and never committed; fixtures are made from them by masking)
+data/dev_pages/
+data/DEV_WINDOW_OPEN.flag
+data/DEV_DAY_STOP.json
+data/ACCEPTANCE_OK.flag

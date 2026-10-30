@@ -138,9 +138,9 @@ def flag_age_seconds(data_dir, name, now=None):
     return (time.time() if now is None else now) - opened
 
 
-def _fresh(data_dir, name):
+def _fresh(data_dir, name, ttl=None):
     age = flag_age_seconds(data_dir, name)
-    return age is not None and -300 <= age <= config.PILOT_GATE_TTL_S       # older than the TTL (6 h, D-061) or dated in the future = not open
+    return age is not None and -300 <= age <= (config.PILOT_GATE_TTL_S if ttl is None else ttl)       # older than the TTL (6 h, D-061) or dated in the future = not open
 
 
 def gate_open(data_dir=None):
@@ -220,6 +220,75 @@ def close_session(data_dir=None, reason="session complete", session_id=None, sum
     return done
 
 
+# ---------------------------------------------------------------- D-114: the DEVELOPMENT WINDOW
+# The owner opens it ONCE (tools/open_dev_window.py --open): a signed flag valid up to config.DEV_WINDOW_TTL_S (8 h). It lets the BUILDER read the real forum through our own fetcher
+# (ledger, site lock, rate limiter, evidence capture, global read budget) for development and layout checks. It is NOT gate_open(): the pilot / session consumers (replies, vision,
+# image fetch, Discord) never see it. GET / HEAD of the forum host only, from the process that activated it (tools/dev_probe.py). A hard stop closes it for the rest of the UTC day.
+DEV_WINDOW_FLAG = "DEV_WINDOW_OPEN.flag"
+DEV_DAY_STOP = "DEV_DAY_STOP.json"
+_ACTIVE_DEV_WINDOW = None
+
+
+def dev_window_info(data_dir=None):
+    """The signed info of an open development window (window_id, ...) or None: signed, owned by us, not older than 8 h."""
+    base = _base(data_dir)
+    if not _fresh(base, DEV_WINDOW_FLAG, config.DEV_WINDOW_TTL_S):
+        return None
+    try:
+        info = json.loads((base / DEV_WINDOW_FLAG).read_text(encoding="utf-8")).get("info") or {}
+    except (OSError, ValueError):
+        return None
+    return info if isinstance(info, dict) and str(info.get("window_id") or "") else None
+
+
+def activate_dev_window(window_id):
+    """Declare that THIS process is the development probe of window `window_id` (tools/dev_probe.py after checking the signed flag). Other processes get nothing from the window."""
+    global _ACTIVE_DEV_WINDOW
+    _ACTIVE_DEV_WINDOW = str(window_id) if window_id else None
+
+
+def active_dev_window():
+    return _ACTIVE_DEV_WINDOW
+
+
+def dev_day_stop(data_dir=None, today=None):
+    """The reason of today's (UTC) hard stop, or None. A stop written on an earlier day no longer counts."""
+    try:
+        rec = json.loads((_base(data_dir) / DEV_DAY_STOP).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    day = today or time.strftime("%Y-%m-%d", time.gmtime())
+    return str(rec.get("reason") or "stopped") if isinstance(rec, dict) and rec.get("date") == day else None
+
+
+def write_dev_day_stop(data_dir, reason):
+    """A hard stop (block, maintenance, challenge, two consecutive 5xx): the window refuses every request until the next UTC day. Never raises."""
+    base = _base(data_dir)
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        path = base / DEV_DAY_STOP
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"date": time.strftime("%Y-%m-%d", time.gmtime()), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reason": str(reason)[:300]}))
+    except OSError:
+        pass
+
+
+def dev_window_gate_open(data_dir=None):
+    """The window exists (signed, fresh) AND this process is its probe AND no hard stop was written today. The only case where the development window lets a GET to the forum out."""
+    info = dev_window_info(data_dir)
+    return info is not None and _ACTIVE_DEV_WINDOW == info["window_id"] and dev_day_stop(data_dir) is None
+
+
+def close_dev_window(data_dir=None):
+    """Remove the window flag (idempotent). A running probe is refused at its next request."""
+    try:
+        (_base(data_dir) / DEV_WINDOW_FLAG).unlink(missing_ok=True)
+    except OSError:
+        return False
+    return True
+
+
 def reply_switch_on(data_dir=None):
     """The runtime reply switch: a signed REPLY_ON.flag (written by open_pilot_gate.py only). OFF otherwise. Expires with the gate (6 h)."""
     return _fresh(_base(data_dir), REPLY_ON_FLAG)
@@ -296,6 +365,10 @@ def check_url_allowed(url, method="GET", *, data_dir=None, sample_mode=False, al
         if method == "GET" or (method == "POST" and allow_login_post):
             return
         raise RealSiteRefused(f"sample-capture mode allows GET (and the login POST) only, got {method}")
+    if dev_window_gate_open(data_dir):            # D-114: GET / HEAD of the forum host only, never a write, never another host
+        if host and host == real_host() and str(method).upper() in ("GET", "HEAD"):
+            return
+        raise RealSiteRefused(f"the development window allows GET / HEAD of the forum host only, got {str(method).upper()} {host!r}")
     raise RealSiteRefused(f"non-loopback host {host!r} refused (no {GATE_FLAG}, no sample-capture mode)")
 
 

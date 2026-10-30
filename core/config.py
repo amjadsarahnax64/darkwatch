@@ -138,6 +138,7 @@ BACKFILL_SLICE_REQUESTS = 40  # at most this many requests per backfill slice be
 
 # --- the PILOT inside the monitor (owner, phase 12 review): hard caps, active only with `run_monitor.py --pilot` ----------------
 PILOT_GATE_TTL_S = 6 * 3600     # D-061: a signed gate / reply flag older than this is NOT open (auto-expiry)
+DEV_WINDOW_TTL_S = 8 * 3600       # D-114: the owner's one-command DEVELOPMENT WINDOW (signed, GET-only, own fetcher only) is open at most this long
 PILOT_MAX_LEAKS = 3  # at most this many leaks stored during the whole pilot
 PILOT_MAX_REQUESTS = 25  # lifetime cap of site reads for the whole pilot (session checks + list pages + threads)
 # D-073: the caps above (and READ_MAX_PER_HOUR / DAY) count DOCUMENT reads (one fetch_page = one read). The sub-resources a browser loads with a page
