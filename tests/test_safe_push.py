@@ -56,7 +56,7 @@ def test_a_forbidden_path_aborts_the_push(repo, name):
     assert git(repo, "rev-parse", "HEAD").stdout != git(repo, "rev-parse", "origin/main").stdout
 
 
-@pytest.mark.parametrize("line", ["WEBHOOK = 'https://discord.com/api/webhooks/123456789/AbCdEf_ghIJ-klmn'", "t = 'ghp_" + "a" * 36 + "'", "t = 'github_pat_" + "b" * 30 + "'",
+@pytest.mark.parametrize("line", ["WEBHOOK = 'https://discord.com/api/" + "webhooks/123456789/AbCdEf_ghIJ-klmn'", "t = 'ghp_" + "a" * 36 + "'", "t = 'github_pat_" + "b" * 30 + "'",
                                   "h = 'Authorization: Bearer abcdefghijklmnop'", "-----BEGIN RSA PRIVATE KEY-----", "u = 'https://user:secretpw@host.example/x'", "k = 'sk-" + "c" * 30 + "'"])
 def test_a_secret_in_an_added_line_aborts_the_push_and_is_masked(repo, line, capsys):
     commit(repo, {"core/c.py": line + "\n"})
