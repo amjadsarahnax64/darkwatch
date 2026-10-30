@@ -30,6 +30,9 @@ SECRET_PATTERNS = [
     ("authorization header", re.compile(r"[Aa]uthorization\s*[:=]\s*['\"]?(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}")),
     ("url with credentials", re.compile(r"https?://[^/\s:@]+:[^/\s@]{3,}@")),
 ]
+# D-116: the checker's own test file holds FAKE secrets on purpose (fixtures for the patterns above; already in local history, which is never rewritten). Only secret-pattern hits in
+# exactly this file are ignored; its PATH rules still apply, and every other file is scanned.
+FIXTURE_FILES = {"tests/test_safe_push.py"}
 MASK = re.compile(r"(https?://)[^/\s@]*@|gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|(?i:bearer)\s+\S+")
 
 
@@ -96,6 +99,8 @@ def check(branch="main", remote="origin", allow_new_toplevel=()):
         if top not in toplevel_known and top not in allow_new_toplevel and "/" in name:
             problems.append(f"new top-level directory not allowed: {top}/ (use --allow-new-toplevel {top} if it is intended)")
     for file, pattern in secret_hits(base):
+        if file in FIXTURE_FILES:
+            continue
         problems.append(f"secret-looking ADDED line ({pattern}) in {file} (the line is not shown)")
     for tracked in git("-c", "core.quotepath=off", "ls-files", "data/").stdout.splitlines():
         if tracked not in ALLOWED_TRACKED_DATA:

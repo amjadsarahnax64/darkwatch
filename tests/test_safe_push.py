@@ -119,3 +119,11 @@ def test_audit_m3_only_the_checked_branch_may_be_pushed(repo):
     commit(repo, {"core/o.py": "1\n"})
     assert any("current branch" in p for p in safe_push.check())
     assert safe_push.main(["--push"]) == 1
+
+
+def test_d116_only_the_checkers_own_fixture_file_may_hold_fake_secrets(repo):
+    fake = "t = 'ghp_" + "w" * 36 + "'\n"
+    commit(repo, {"tests/test_safe_push.py": fake})
+    assert safe_push.check(allow_new_toplevel=("tests",)) == []
+    commit(repo, {"tests/test_other.py": fake})
+    assert any("github token" in p and "test_other.py" in p for p in safe_push.check(allow_new_toplevel=("tests",)))
